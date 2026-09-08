@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: payment}
+  template:
+    metadata:
+      labels: {app: payment}
+    spec:
+      containers:
+        - name: payment
+          image: incidentgpt-demo/payment:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          resources:
+            # Intentionally low memory limit (Phase 1.3): `payment` is the
+            # Phase 7 memory-exhaustion chaos target. A tight limit means
+            # a StressChaos/in-process fault run pushes it to OOMKilled
+            # quickly and reliably, without needing a huge stress payload.
+            requests: {cpu: "50m", memory: "32Mi"}
+            limits: {cpu: "250m", memory: "64Mi"}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payment
+  namespace: demo
+spec:
+  selector: {app: payment}
+  ports: [{port: 8000, targetPort: 8000}]
