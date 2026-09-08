@@ -19,6 +19,9 @@ build/
 datasets/snapshots/*
 !datasets/snapshots/.gitkeep
 
+# Local agent/session state
+.claude/
+
 # OS / editor
 .DS_Store
 Thumbs.db

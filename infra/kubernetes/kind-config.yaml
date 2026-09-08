@@ -1,0 +1,15 @@
+# IncidentGPT dev/eval cluster. Multiple worker nodes so the
+# Infrastructure Topology Graph (Service -> EndpointSlice -> Pod ->
+# ReplicaSet -> Deployment, and Pod -> Node) has more than one node to
+# resolve against. Note: kind nodes are containers on one physical
+# host with limited isolation between "nodes" -- fine for these
+# controlled topology experiments, not representative of real
+# multi-host node failure behavior (see design spec's Explicit
+# Limitations).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: incidentgpt
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
