@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "evaluation"
+version = "0.1.0"
+description = "IncidentGPT Evaluation Harness: live experiment mode and offline replay mode, scoring, reports"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evaluation"]

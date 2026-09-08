@@ -1,0 +1,13 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "incidentgpt"
+version = "0.1.0"
+description = "IncidentGPT Core: detector, context builder, correlation engine, reasoning engine, RAG, remediation planner, policy engine, verification"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/incidentgpt"]

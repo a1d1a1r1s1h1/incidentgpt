@@ -1,0 +1,10 @@
+[tool.pytest.ini_options]
+testpaths = [
+    "apps/core/incidentgpt/tests",
+    "apps/watcher/tests",
+    "apps/evaluation/tests",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
