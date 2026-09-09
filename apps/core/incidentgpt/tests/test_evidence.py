@@ -200,7 +200,183 @@ def test_build_evidence_summary_returns_all_features_with_refs():
         "error_rate_delta",
         "recent_deploy_diff",
         "dependency_error_correlation",
+        "downstream_latency_share",
+        "downstream_error_origin",
+        "container_start_failures",
+        "deploy_symptom_lag_seconds",
     }
     assert summary["oom_killed_count"]["value"] == 1
     assert summary["memory_peak_ratio"]["value"] == 0.97
     assert all("evidence_refs" in feature for feature in summary.values())
+
+
+# --- span-shape features (Phase 11) ---------------------------------
+
+
+def _span(span_id, parent, start, end, error=False):
+    span = {
+        "spanId": span_id,
+        "parentSpanId": parent,
+        "startTimeUnixNano": _ns(start),
+        "endTimeUnixNano": _ns(end),
+    }
+    if error:
+        span["status"] = {"code": 2}
+    return span
+
+
+def _service_trace(trace_id, by_service):
+    """by_service: {service_name: [span, ...]} -> one Tempo trace entry."""
+    return {
+        "traceID": trace_id,
+        "trace": {
+            "batches": [
+                {
+                    "resource": {
+                        "attributes": [
+                            {"key": "service.name", "value": {"stringValue": service}}
+                        ]
+                    },
+                    "scopeSpans": [{"spans": spans}],
+                }
+                for service, spans in by_service.items()
+            ]
+        },
+    }
+
+
+def test_downstream_latency_share_measures_time_spent_waiting():
+    # checkout root spans 100ms; 90ms of it is the payment call.
+    trace = _service_trace(
+        "t1",
+        {
+            "checkout": [_span("a", None, 1, 1.1)],
+            "payment": [_span("b", "a", 1.005, 1.095)],
+        },
+    )
+    feature = evidence.extract_downstream_latency_share([trace], DETECTED_AT)
+    assert 0.88 < feature["value"] < 0.92
+    assert feature["evidence_refs"] == ["tempo:t1"]
+
+
+def test_downstream_latency_share_is_low_when_the_caller_does_the_work():
+    """The CPU-throttling shape: same elevated latency, but the time is
+    spent locally, so this must not look like a network problem."""
+    trace = _service_trace(
+        "t2",
+        {
+            "checkout": [_span("a", None, 1, 1.1)],
+            "payment": [_span("b", "a", 1.0, 1.005)],
+        },
+    )
+    assert evidence.extract_downstream_latency_share([trace], DETECTED_AT)["value"] < 0.10
+
+
+def test_downstream_latency_share_ignores_same_service_children():
+    """An internal child span is the service's own work, not a wait."""
+    trace = _service_trace("t3", {"checkout": [_span("a", None, 1, 1.1), _span("b", "a", 1.0, 1.09)]})
+    assert evidence.extract_downstream_latency_share([trace], DETECTED_AT)["value"] == 0.0
+
+
+def test_downstream_latency_share_ignores_pre_incident_traces():
+    trace = _service_trace(
+        "t4",
+        {"checkout": [_span("a", None, -300, -299.9)], "payment": [_span("b", "a", -300, -299.9)]},
+    )
+    feature = evidence.extract_downstream_latency_share([trace], DETECTED_AT)
+    assert feature["value"] is None
+    assert feature["evidence_refs"] == []
+
+
+def test_downstream_error_origin_flags_errors_from_below():
+    trace = _service_trace(
+        "t5",
+        {
+            "checkout": [_span("a", None, 1, 1.1, error=True)],
+            "payment": [_span("b", "a", 1.0, 1.09, error=True)],
+        },
+    )
+    feature = evidence.extract_downstream_error_origin([trace], DETECTED_AT)
+    assert feature["value"] == 1.0
+    assert feature["detail"] == {"erroring_traces": 1, "downstream_origin": 1}
+
+
+def test_downstream_error_origin_does_not_blame_a_dependency_for_local_errors():
+    """The entry point errored and the dependency answered fine -- this
+    is the service's own fault, and must not read as an outage."""
+    trace = _service_trace(
+        "t6",
+        {
+            "checkout": [_span("a", None, 1, 1.1, error=True)],
+            "payment": [_span("b", "a", 1.0, 1.01)],
+        },
+    )
+    assert evidence.extract_downstream_error_origin([trace], DETECTED_AT)["value"] == 0.0
+
+
+def test_downstream_error_origin_is_none_when_nothing_errored():
+    """No errors is no signal -- not evidence that dependencies are
+    healthy, which would let a silent gap argue against an outage."""
+    trace = _service_trace(
+        "t7", {"checkout": [_span("a", None, 1, 1.1)], "payment": [_span("b", "a", 1.0, 1.09)]}
+    )
+    assert evidence.extract_downstream_error_origin([trace], DETECTED_AT)["value"] is None
+
+
+# --- rollout features (Phase 11) ------------------------------------
+
+
+def _waiting_pod_row(row_id, waiting_reason, offset_seconds=0):
+    row = _pod_row(row_id, reason=waiting_reason, offset_seconds=offset_seconds)
+    row["observed_state"]["container_statuses"][0]["waiting_reason"] = waiting_reason
+    return row
+
+
+def test_container_start_failures_counts_image_and_config_errors():
+    rows = [
+        _waiting_pod_row(1, "ImagePullBackOff"),
+        _waiting_pod_row(2, "CreateContainerConfigError"),
+        _pod_row(3, "OOMKilled"),
+    ]
+    feature = evidence.extract_container_start_failures(rows)
+    assert feature["value"] == 2
+    assert feature["detail"]["reasons"] == ["CreateContainerConfigError", "ImagePullBackOff"]
+    assert "k8s_resource_event:3" not in feature["evidence_refs"]
+
+
+def test_crashloopbackoff_is_not_counted_as_a_start_failure():
+    """A container OOMKilled mid-run also backs off. Counting that here
+    would hand every memory-exhaustion trial failed_deployment evidence."""
+    rows = [_waiting_pod_row(1, "CrashLoopBackOff"), _pod_row(2, "OOMKilled")]
+    assert evidence.extract_container_start_failures(rows)["value"] == 0
+
+
+def test_deploy_symptom_lag_measures_from_the_spec_change():
+    rows = [
+        _deployment_row(1, ["payment:1.0"], 1, -600),
+        _deployment_row(2, ["payment:bad"], 1, -60),
+        _waiting_pod_row(3, "ImagePullBackOff", offset_seconds=-30),
+    ]
+    feature = evidence.extract_deploy_symptom_lag(rows, DETECTED_AT)
+    assert feature["value"] == 30.0
+    assert feature["detail"]["first_symptom_reason"] == "ImagePullBackOff"
+
+
+def test_deploy_symptom_lag_is_negative_when_the_symptom_came_first():
+    """Order is the whole point: a failure that predates the rollout
+    cannot have been caused by it, however close the timestamps are."""
+    rows = [
+        _deployment_row(1, ["payment:1.0"], 1, -600),
+        _pod_row(2, "OOMKilled", offset_seconds=-120),
+        _deployment_row(3, ["payment:1.1"], 1, -60),
+    ]
+    assert evidence.extract_deploy_symptom_lag(rows, DETECTED_AT)["value"] == -60.0
+
+
+def test_deploy_symptom_lag_is_none_without_a_spec_change():
+    rows = [
+        _deployment_row(1, ["payment:1.0"], 1, -600),
+        _deployment_row(2, ["payment:1.0"], 1, -60),
+        _pod_row(3, "OOMKilled", offset_seconds=-30),
+    ]
+    assert evidence.extract_deploy_symptom_lag(rows, DETECTED_AT)["value"] is None

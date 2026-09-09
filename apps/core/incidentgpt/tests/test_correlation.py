@@ -144,7 +144,12 @@ def test_engine_ranks_memory_above_cpu_for_an_oom_incident():
         error_rate_delta=(None, []),
     )
     result = engine.correlate(summary)
-    assert [h["category"] for h in result["hypotheses"]] == ["memory_exhaustion", "cpu_throttling"]
+    ranked = [h["category"] for h in result["hypotheses"]]
+    assert ranked[:2] == ["memory_exhaustion", "cpu_throttling"]
+    # Every registered category is ranked, including ones with no
+    # evidence -- a category missing from the list would be
+    # indistinguishable from one that scored zero.
+    assert set(ranked) == set(rules.RULES)
     assert result["decision"] == "candidate"
     assert result["top_category"] == "memory_exhaustion"
     assert result["correlation_version"] == engine.CORRELATION_VERSION
@@ -163,7 +168,7 @@ def test_engine_abstains_below_threshold_but_keeps_the_ranking():
     # The named category must be absent so "declined to diagnose" can
     # never be read as "diagnosed the top-ranked category".
     assert result["top_category"] is None
-    assert len(result["hypotheses"]) == 2
+    assert len(result["hypotheses"]) == len(rules.RULES)
 
 
 def test_engine_handles_empty_summary():
@@ -197,3 +202,210 @@ def test_ranking_updates_when_evidence_changes_between_ticks():
     assert first["top_category"] == "cpu_throttling"
     assert second["top_category"] == "memory_exhaustion"
     assert second["top_score"] > first["top_score"]
+
+
+# --- network_latency (Phase 11) -------------------------------------
+
+
+def test_network_latency_clear_positive_scores_high():
+    summary = _summary(
+        p99_latency_delta=(2.5, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_latency_share=(0.92, ["tempo:t1"]),
+        downstream_error_origin=(None, []),
+    )
+    assert _score("network_latency", summary) >= 0.95
+
+
+def test_network_latency_clear_negative_scores_zero():
+    summary = _summary(
+        p99_latency_delta=(0.02, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_latency_share=(0.11, ["tempo:t1"]),
+        downstream_error_origin=(None, []),
+    )
+    assert _score("network_latency", summary) == 0.0
+
+
+def test_network_latency_borderline_lands_between():
+    summary = _summary(
+        p99_latency_delta=(0.5, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_latency_share=(0.58, ["tempo:t1"]),
+        downstream_error_origin=(None, []),
+    )
+    score = _score("network_latency", summary)
+    assert 0.30 < score < 0.70
+
+
+def test_slow_local_work_does_not_score_as_network_latency():
+    """The CPU-throttling shape. Latency is just as high, but the
+    service is busy rather than blocked, so the two categories have to
+    separate on span shape alone."""
+    summary = _summary(
+        p99_latency_delta=(2.5, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_latency_share=(0.05, ["tempo:t1"]),
+        downstream_error_origin=(None, []),
+        cpu_throttled_pct=(0.85, ["prometheus:cpu_throttled_pct"]),
+        cpu_usage_ratio=(0.99, ["prometheus:cpu_usage_ratio"]),
+    )
+    assert _score("cpu_throttling", summary) > _score("network_latency", summary)
+
+
+# --- dependency_outage (Phase 11) -----------------------------------
+
+
+def test_dependency_outage_clear_positive_scores_high():
+    summary = _summary(
+        downstream_error_origin=(0.95, ["tempo:t1"]),
+        dependency_error_correlation=(True, ["k8s_resource_event:9"]),
+        error_rate_delta=(4.0, ["loki:demo"]),
+    )
+    assert _score("dependency_outage", summary) >= 0.95
+
+
+def test_dependency_outage_clear_negative_scores_zero():
+    summary = _summary(
+        downstream_error_origin=(None, []),
+        dependency_error_correlation=(False, []),
+        error_rate_delta=(None, []),
+    )
+    assert _score("dependency_outage", summary) == 0.0
+
+
+def test_dependency_outage_borderline_lands_between():
+    """Errors are up and one downstream pod looks unhappy, but most
+    errors still originate at the entry point."""
+    summary = _summary(
+        downstream_error_origin=(0.45, ["tempo:t1"]),
+        dependency_error_correlation=(True, ["k8s_resource_event:9"]),
+        error_rate_delta=(0.9, ["loki:demo"]),
+    )
+    score = _score("dependency_outage", summary)
+    assert 0.30 < score < 0.75
+
+
+def test_a_services_own_errors_do_not_score_as_a_dependency_outage():
+    """Same error spike, but the traces show it originating at the
+    entry point -- the dependency answered fine."""
+    summary = _summary(
+        downstream_error_origin=(0.0, ["tempo:t1"]),
+        dependency_error_correlation=(False, []),
+        error_rate_delta=(4.0, ["loki:demo"]),
+    )
+    assert _score("dependency_outage", summary) < engine.ABSTAIN_THRESHOLD
+
+
+def test_a_slow_but_healthy_dependency_reads_as_latency_not_outage():
+    """The pair the taxonomy has to keep apart: both put the blame
+    downstream, and only whether the dependency still answers
+    separates them."""
+    summary = _summary(
+        p99_latency_delta=(3.0, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_latency_share=(0.90, ["tempo:t1"]),
+        downstream_error_origin=(None, []),
+        dependency_error_correlation=(False, []),
+    )
+    assert _score("network_latency", summary) > _score("dependency_outage", summary)
+
+    failing = {
+        **summary,
+        "downstream_error_origin": {"value": 0.95, "evidence_refs": ["tempo:t1"]},
+        "error_rate_delta": {"value": 4.0, "evidence_refs": ["loki:demo"]},
+        "dependency_error_correlation": {
+            "value": True,
+            "evidence_refs": ["k8s_resource_event:9"],
+        },
+    }
+    assert _score("dependency_outage", failing) > _score("network_latency", failing)
+
+
+# --- failed_deployment (Phase 11) -----------------------------------
+
+
+def _deploy_summary(lag, start_failures, within_window=True, changed=True):
+    return {
+        "recent_deploy_diff": {
+            "value": changed,
+            "evidence_refs": ["k8s_resource_event:1"],
+            "detail": {"within_incident_window": within_window},
+        },
+        "deploy_symptom_lag_seconds": {
+            "value": lag,
+            "evidence_refs": ["k8s_resource_event:2"],
+        },
+        "container_start_failures": {
+            "value": start_failures,
+            "evidence_refs": ["k8s_resource_event:3"],
+        },
+    }
+
+
+def test_failed_deployment_clear_positive_scores_high():
+    assert _score("failed_deployment", _deploy_summary(20, 3)) >= 0.95
+
+
+def test_failed_deployment_clear_negative_scores_zero():
+    assert _score("failed_deployment", _deploy_summary(None, 0, changed=False)) == 0.0
+
+
+def test_failed_deployment_borderline_lands_between():
+    """A rollout happened and one container failed to start, but the
+    symptom trails it by five minutes."""
+    score = _score("failed_deployment", _deploy_summary(300, 1))
+    assert 0.30 < score < 0.85
+
+
+def test_a_symptom_predating_the_rollout_earns_no_causal_credit():
+    """Causality, not proximity: the failure was already under way
+    when the deploy landed, so the deploy cannot explain it."""
+    before = _score("failed_deployment", _deploy_summary(-30, 0))
+    after = _score("failed_deployment", _deploy_summary(30, 0))
+    assert before < after
+    assert before < engine.ABSTAIN_THRESHOLD
+
+
+def test_an_oom_incident_does_not_accumulate_failed_deployment_evidence():
+    """Regression guard for the taxonomy as a whole: OOM kills produce
+    restarts and back-offs, and if those counted as start failures
+    every memory trial would grow a competing deployment hypothesis."""
+    summary = _summary(
+        oom_killed_count=(5, ["k8s_resource_event:1"]),
+        memory_peak_ratio=(0.98, ["prometheus:memory_ratio"]),
+        restart_delta=(4, ["k8s_resource_event:2"]),
+        container_start_failures=(0, []),
+        deploy_symptom_lag_seconds=(None, []),
+        recent_deploy_diff=(False, []),
+    )
+    result = engine.correlate(summary)
+    assert result["top_category"] == "memory_exhaustion"
+    scores = {h["category"]: h["hypothesis_score"] for h in result["hypotheses"]}
+    assert scores["failed_deployment"] == 0.0
+
+
+def test_every_category_stays_below_threshold_on_a_quiet_cluster():
+    """The negative-control shape, now that five categories can fire.
+    Nothing was injected, so nothing may cross the threshold -- a
+    confident call here is the most serious failure the harness
+    records, and adding categories is exactly when it could start."""
+    quiet = _summary(
+        oom_killed_count=(0, []),
+        memory_peak_ratio=(0.62, ["prometheus:memory_ratio"]),
+        restart_delta=(0, []),
+        cpu_throttled_pct=(0.34, ["prometheus:cpu_throttled_pct"]),
+        cpu_usage_ratio=(0.21, ["prometheus:cpu_usage_ratio"]),
+        p99_latency_delta=(0.04, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_latency_share=(0.42, ["tempo:t1"]),
+        downstream_error_origin=(None, []),
+        dependency_error_correlation=(False, []),
+        recent_deploy_diff=(False, []),
+        container_start_failures=(0, []),
+        deploy_symptom_lag_seconds=(None, []),
+    )
+    result = engine.correlate(quiet)
+    assert result["decision"] == "no_diagnosis"
+    assert result["top_category"] is None
+    assert result["top_score"] < engine.ABSTAIN_THRESHOLD

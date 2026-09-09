@@ -92,6 +92,72 @@ def _latency_degraded_without_errors(summary: dict[str, Any]) -> float:
     return ramp(feature_value(summary, "p99_latency_delta"), 0.25, 1.0)
 
 
+def _latency_wait_dominates(summary: dict[str, Any]) -> float:
+    """Time spent waiting on a downstream call, not computing locally.
+
+    This is the signal that separates network latency from CPU
+    throttling: both raise p99, but a throttled service is busy and a
+    network-delayed one is blocked. Below 0.50 the caller is doing most
+    of the work itself, so it earns nothing here.
+    """
+    return ramp(feature_value(summary, "downstream_latency_share"), 0.50, 0.85)
+
+
+def _downstream_slow_but_healthy(summary: dict[str, Any]) -> float:
+    """The dependency answers -- just slowly.
+
+    A slow-and-succeeding downstream is network latency; a
+    slow-and-failing one is a dependency outage. `downstream_error_origin`
+    is None when nothing errored at all, which is the ordinary
+    network-delay case, so None counts here while a measured downstream
+    error origin does not.
+    """
+    share = feature_value(summary, "downstream_latency_share")
+    if share is None or share < 0.50:
+        return 0.0
+    origin = feature_value(summary, "downstream_error_origin")
+    return 1.0 if origin is None or origin < 0.20 else 0.0
+
+
+def _downstream_errors_dominate(summary: dict[str, Any]) -> float:
+    return ramp(feature_value(summary, "downstream_error_origin"), 0.30, 0.80)
+
+
+def _dependency_error_correlation(summary: dict[str, Any]) -> float:
+    return 1.0 if feature_value(summary, "dependency_error_correlation") else 0.0
+
+
+def _error_rate_spike(summary: dict[str, Any]) -> float:
+    return ramp(feature_value(summary, "error_rate_delta"), 0.50, 3.00)
+
+
+def _deploy_in_incident_window(summary: dict[str, Any]) -> float:
+    """A spec change is only a suspect if it landed inside the window
+    under investigation -- last week's rollout explains nothing."""
+    feature = summary.get("recent_deploy_diff") or {}
+    if not feature.get("value"):
+        return 0.0
+    return 1.0 if (feature.get("detail") or {}).get("within_incident_window") else 0.3
+
+
+def _deploy_precedes_symptom(summary: dict[str, Any]) -> float:
+    """Full weight when the first symptom follows the rollout closely,
+    decaying to nothing by ten minutes.
+
+    A negative lag scores zero, and that asymmetry is the point: a
+    symptom that started *before* the rollout cannot have been caused
+    by it, however close together the two happen to be.
+    """
+    lag = feature_value(summary, "deploy_symptom_lag_seconds")
+    if lag is None or lag < 0:
+        return 0.0
+    return 1.0 - ramp(lag, 120.0, 600.0)
+
+
+def _container_start_failures(summary: dict[str, Any]) -> float:
+    return ramp(feature_value(summary, "container_start_failures"), 0.0, 2.0)
+
+
 MEMORY_EXHAUSTION_SIGNALS: tuple[Signal, ...] = (
     Signal("oom_killed", 0.45, ("oom_killed_count",), _oom_killed),
     Signal("memory_pressure", 0.35, ("memory_peak_ratio",), _memory_pressure),
@@ -109,9 +175,70 @@ CPU_THROTTLING_SIGNALS: tuple[Signal, ...] = (
     ),
 )
 
+NETWORK_LATENCY_SIGNALS: tuple[Signal, ...] = (
+    Signal(
+        "latency_degraded_without_errors",
+        0.40,
+        ("p99_latency_delta", "error_rate_delta"),
+        _latency_degraded_without_errors,
+    ),
+    Signal(
+        "wait_dominates_compute", 0.35, ("downstream_latency_share",), _latency_wait_dominates
+    ),
+    Signal(
+        "downstream_slow_but_healthy",
+        0.25,
+        ("downstream_latency_share", "downstream_error_origin"),
+        _downstream_slow_but_healthy,
+    ),
+)
+
+DEPENDENCY_OUTAGE_SIGNALS: tuple[Signal, ...] = (
+    Signal(
+        "downstream_errors_dominate",
+        0.45,
+        ("downstream_error_origin",),
+        _downstream_errors_dominate,
+    ),
+    Signal(
+        "dependency_error_correlation",
+        0.30,
+        ("dependency_error_correlation",),
+        _dependency_error_correlation,
+    ),
+    Signal("error_rate_spike", 0.25, ("error_rate_delta",), _error_rate_spike),
+)
+
+# Weighted so the mere existence of a rollout cannot reach a diagnosis
+# by itself. At an even 0.35 it did: a deploy inside the window, no
+# start failures, and a symptom that *predated* the change still
+# scored exactly the abstention threshold. "Something was deployed" is
+# circumstantial -- deployments are routine and most of them are fine
+# -- so the two causal signals carry the weight instead. Unlike the CPU
+# ramp this bound is environment-independent, but it is frozen on the
+# same terms: set before the held-out evaluation, never after seeing it.
+FAILED_DEPLOYMENT_SIGNALS: tuple[Signal, ...] = (
+    Signal("deploy_in_incident_window", 0.25, ("recent_deploy_diff",), _deploy_in_incident_window),
+    Signal(
+        "deploy_precedes_symptom",
+        0.40,
+        ("deploy_symptom_lag_seconds",),
+        _deploy_precedes_symptom,
+    ),
+    Signal(
+        "container_start_failures",
+        0.35,
+        ("container_start_failures",),
+        _container_start_failures,
+    ),
+)
+
 RULES: dict[str, tuple[Signal, ...]] = {
     "memory_exhaustion": MEMORY_EXHAUSTION_SIGNALS,
     "cpu_throttling": CPU_THROTTLING_SIGNALS,
+    "network_latency": NETWORK_LATENCY_SIGNALS,
+    "dependency_outage": DEPENDENCY_OUTAGE_SIGNALS,
+    "failed_deployment": FAILED_DEPLOYMENT_SIGNALS,
 }
 
 

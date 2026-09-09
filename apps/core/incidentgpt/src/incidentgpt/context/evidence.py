@@ -226,6 +226,235 @@ def extract_dependency_error_correlation(
     return _feature(bool(refs), refs)
 
 
+# --- span-shape features ---------------------------------------------
+#
+# These exist to separate failure classes that look identical in scalar
+# metrics. Elevated p99 alone cannot tell CPU throttling from a slow
+# network hop from a failing dependency -- all three raise it. The
+# discriminator is the *shape* of the trace: where the time went, and
+# where the errors originated.
+
+
+def _service_by_span_id(
+    trace: dict[str, Any],
+) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
+    services: dict[str, str] = {}
+    spans: dict[str, dict[str, Any]] = {}
+    for batch in trace.get("batches", []):
+        service_name = None
+        for attr in (batch.get("resource") or {}).get("attributes", []):
+            if attr.get("key") == "service.name":
+                service_name = (attr.get("value") or {}).get("stringValue")
+        for scope_span in batch.get("scopeSpans", []):
+            for span in scope_span.get("spans", []):
+                span_id = span.get("spanId")
+                if not span_id:
+                    continue
+                spans[span_id] = span
+                if service_name:
+                    services[span_id] = service_name
+    return services, spans
+
+
+def _span_bounds(span: dict[str, Any]) -> tuple[float, float] | None:
+    try:
+        return float(span["startTimeUnixNano"]), float(span["endTimeUnixNano"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _is_error_span(span: dict[str, Any]) -> bool:
+    code = (span.get("status") or {}).get("code")
+    return code in (2, "STATUS_CODE_ERROR")
+
+
+def extract_downstream_latency_share(
+    traces: list[dict[str, Any]], split_at: datetime.datetime
+) -> dict[str, Any]:
+    """Of the time a request spent at its entry point, how much was
+    spent waiting on another service.
+
+    A high share means the caller was blocked, not busy -- the shape of
+    a network or dependency problem. A low share with the same elevated
+    latency means the caller itself was slow, which is what CPU
+    throttling looks like. Only incident-window roots are measured, so
+    this stays None until an enrichment tick has traces to read.
+    """
+    split_ns = split_at.timestamp() * 1e9
+    shares: list[float] = []
+    refs: list[str] = []
+
+    for entry in traces:
+        trace = entry.get("trace") or {}
+        services, spans = _service_by_span_id(trace)
+        used = False
+        for span_id, span in spans.items():
+            if span.get("parentSpanId"):
+                continue
+            bounds = _span_bounds(span)
+            if bounds is None or bounds[0] < split_ns:
+                continue
+            root_duration = bounds[1] - bounds[0]
+            if root_duration <= 0:
+                continue
+            root_service = services.get(span_id)
+            waited = 0.0
+            for child_id, child in spans.items():
+                if child.get("parentSpanId") != span_id:
+                    continue
+                if services.get(child_id) == root_service:
+                    continue
+                child_bounds = _span_bounds(child)
+                if child_bounds is not None:
+                    waited += child_bounds[1] - child_bounds[0]
+            shares.append(min(waited / root_duration, 1.0))
+            used = True
+        if used and entry.get("traceID"):
+            refs.append(f"tempo:{entry['traceID']}")
+
+    if not shares:
+        return _feature(None, [])
+    return _feature(sum(shares) / len(shares), refs, {"traces_measured": len(shares)})
+
+
+def extract_downstream_error_origin(
+    traces: list[dict[str, Any]], split_at: datetime.datetime
+) -> dict[str, Any]:
+    """Share of erroring incident-window traces whose error originates
+    below the entry point rather than at it.
+
+    This is what "errors originate downstream" means concretely. A
+    service failing on its own and a service failing because its
+    dependency is down produce the same error rate at the edge; only
+    the origin separates them. None when nothing errored -- an absence
+    of errors is no signal for this feature, not evidence that every
+    dependency is healthy.
+    """
+    split_ns = split_at.timestamp() * 1e9
+    erroring_traces = 0
+    downstream_origin = 0
+    refs: list[str] = []
+
+    for entry in traces:
+        trace = entry.get("trace") or {}
+        services, spans = _service_by_span_id(trace)
+        roots = [
+            span_id
+            for span_id, span in spans.items()
+            if not span.get("parentSpanId")
+            and (_span_bounds(span) or (0.0, 0.0))[0] >= split_ns
+        ]
+        if not roots:
+            continue
+
+        error_services = {
+            services.get(span_id) for span_id, span in spans.items() if _is_error_span(span)
+        }
+        error_services.discard(None)
+        if not error_services:
+            continue
+
+        erroring_traces += 1
+        if error_services - {services.get(span_id) for span_id in roots}:
+            downstream_origin += 1
+        if entry.get("traceID"):
+            refs.append(f"tempo:{entry['traceID']}")
+
+    if erroring_traces == 0:
+        return _feature(None, [])
+    return _feature(
+        downstream_origin / erroring_traces,
+        refs,
+        {"erroring_traces": erroring_traces, "downstream_origin": downstream_origin},
+    )
+
+
+# --- rollout features ------------------------------------------------
+
+# Deliberately excludes CrashLoopBackOff: a container that starts fine
+# and is then OOMKilled also backs off, so counting it here would let
+# every memory-exhaustion trial quietly accumulate failed_deployment
+# evidence. These reasons can only arise while *starting* a container,
+# which is what a bad rollout breaks.
+START_FAILURE_REASONS = frozenset(
+    {
+        "ImagePullBackOff",
+        "ErrImagePull",
+        "InvalidImageName",
+        "CreateContainerConfigError",
+        "CreateContainerError",
+    }
+)
+
+
+def extract_container_start_failures(k8s_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    refs: list[str] = []
+    reasons: list[str] = []
+    for row in k8s_rows:
+        matched = row["reason"] if row.get("reason") in START_FAILURE_REASONS else None
+        if matched is None:
+            for status in _container_statuses(row):
+                if status.get("waiting_reason") in START_FAILURE_REASONS:
+                    matched = status["waiting_reason"]
+                    break
+        if matched:
+            refs.append(f"k8s_resource_event:{row['id']}")
+            reasons.append(matched)
+    detail = {"reasons": sorted(set(reasons))} if reasons else None
+    return _feature(len(refs), refs, detail)
+
+
+def extract_deploy_symptom_lag(
+    k8s_rows: list[dict[str, Any]], split_at: datetime.datetime
+) -> dict[str, Any]:
+    """Seconds from the last deployment spec change to the first pod
+    failure that followed it.
+
+    Order matters more than proximity here: a symptom that *precedes*
+    the change cannot have been caused by it, so a negative lag is
+    returned rather than collapsed to a magnitude. None when either
+    side is missing -- a deploy with no subsequent symptom is not a
+    failed deploy.
+    """
+    deploys = sorted(
+        (row for row in k8s_rows if row.get("resource_kind") == "Deployment"),
+        key=lambda row: row["timestamp"],
+    )
+    symptoms = sorted(
+        (row for row in k8s_rows if row.get("resource_kind") == "Pod" and row.get("reason")),
+        key=lambda row: row["timestamp"],
+    )
+    if len(deploys) < 2 or not symptoms:
+        return _feature(None, [])
+
+    changed = None
+    previous = deploys[0]
+    for row in deploys[1:]:
+        before = previous.get("observed_state") or {}
+        after = row.get("observed_state") or {}
+        if any(before.get(field) != after.get(field) for field in ("images", "replicas_spec")):
+            changed = row
+        previous = row
+    if changed is None:
+        return _feature(None, [])
+
+    first_symptom = symptoms[0]
+    lag = (first_symptom["timestamp"] - changed["timestamp"]).total_seconds()
+    refs = [
+        f"k8s_resource_event:{changed['id']}",
+        f"k8s_resource_event:{first_symptom['id']}",
+    ]
+    return _feature(
+        lag,
+        refs,
+        {
+            "deploy_changed_at": _as_isoformat(changed["timestamp"]),
+            "first_symptom_at": _as_isoformat(first_symptom["timestamp"]),
+            "first_symptom_reason": first_symptom.get("reason"),
+        },
+    )
+
+
 def build_evidence_summary(
     raw: RawEvidence,
     detected_at: datetime.datetime,
@@ -246,4 +475,8 @@ def build_evidence_summary(
         "dependency_error_correlation": extract_dependency_error_correlation(
             rows, downstream_pods or set()
         ),
+        "downstream_latency_share": extract_downstream_latency_share(raw.traces, detected_at),
+        "downstream_error_origin": extract_downstream_error_origin(raw.traces, detected_at),
+        "container_start_failures": extract_container_start_failures(rows),
+        "deploy_symptom_lag_seconds": extract_deploy_symptom_lag(rows, detected_at),
     }
