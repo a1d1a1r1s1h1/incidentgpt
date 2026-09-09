@@ -13,7 +13,7 @@ import time
 import psycopg
 from kubernetes import client, watch
 
-from watcher import db, mapping
+from watcher import db, mapping, trigger
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,7 @@ def watch_pods(v1: client.CoreV1Api, conn: psycopg.Connection, namespace: str) -
             for event in w.stream(v1.list_namespaced_pod, namespace=namespace):
                 row = mapping.pod_to_row(event["type"], event["object"].to_dict())
                 db.insert_row(conn, row)
+                trigger.maybe_send_trigger(row)
         except Exception:
             logger.exception("pod watch stream failed, reconnecting")
             time.sleep(_RECONNECT_DELAY_SECONDS)
@@ -40,6 +41,7 @@ def watch_events(v1: client.CoreV1Api, conn: psycopg.Connection, namespace: str)
                 row = mapping.event_to_row(event["type"], event["object"].to_dict())
                 if row is not None:
                     db.insert_row(conn, row)
+                    trigger.maybe_send_trigger(row)
         except Exception:
             logger.exception("event watch stream failed, reconnecting")
             time.sleep(_RECONNECT_DELAY_SECONDS)

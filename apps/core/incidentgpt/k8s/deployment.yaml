@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incidentgpt-core
+  namespace: incidentgpt
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: incidentgpt-core}
+  template:
+    metadata:
+      labels: {app: incidentgpt-core}
+    spec:
+      serviceAccountName: incidentgpt-core
+      containers:
+        - name: incidentgpt-core
+          image: incidentgpt/core:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          env:
+            - name: DATABASE_URL
+              value: "postgresql://incidentgpt:incidentgpt-dev-password@postgres.incidentgpt.svc.cluster.local:5432/incidentgpt"
+          resources:
+            requests: {cpu: "100m", memory: "128Mi"}
+            limits: {cpu: "500m", memory: "256Mi"}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incidentgpt-core
+  namespace: incidentgpt
+spec:
+  selector: {app: incidentgpt-core}
+  ports: [{port: 8000, targetPort: 8000}]

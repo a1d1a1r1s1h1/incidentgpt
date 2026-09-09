@@ -20,7 +20,11 @@ spec:
         value: memory_exhaustion
         matchType: "="
   receivers:
+    # Repointed to IncidentGPT Core's real trigger endpoint (Phase
+    # 4.2a) now that it exists -- the webhook-receiver stub from
+    # Phase 2.4 already proved the alert/webhook plumbing works and is
+    # left deployed but unused rather than deleted.
     - name: webhook-receiver
       webhookConfigs:
-        - url: "http://webhook-receiver.monitoring.svc.cluster.local:8000/webhook"
+        - url: "http://incidentgpt-core.incidentgpt.svc.cluster.local:8000/internal/incidents/trigger"
           sendResolved: true

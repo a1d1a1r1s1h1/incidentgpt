@@ -1,0 +1,73 @@
+"""Trigger normalization and the open/dedup decision. The two trigger
+sources (Watcher, Alertmanager) have different native payload shapes;
+normalizing both into NormalizedTrigger here keeps the fingerprinting
+and repository logic source-agnostic.
+"""
+from __future__ import annotations
+
+import datetime
+from typing import Any
+
+import psycopg
+
+from incidentgpt.detector import fingerprint, repository
+from incidentgpt.detector.schemas import NormalizedTrigger
+
+
+def normalize_watcher_payload(payload: dict[str, Any]) -> NormalizedTrigger:
+    return NormalizedTrigger(
+        source="watcher",
+        namespace=payload["namespace"],
+        workload=payload["workload"],
+        failure_family=payload["failure_family"],
+        reason=payload.get("reason"),
+        detected_at=payload["detected_at"],
+        raw=payload,
+    )
+
+
+def normalize_alertmanager_payload(payload: dict[str, Any]) -> list[NormalizedTrigger]:
+    """Alertmanager's webhook body always carries a top-level `alerts`
+    list; only currently-firing alerts become triggers here (a
+    `resolved` status feeds Verification in a later phase, not
+    detection)."""
+    triggers = []
+    for alert in payload.get("alerts", []):
+        if alert.get("status") != "firing":
+            continue
+        labels = alert.get("labels", {})
+        triggers.append(
+            NormalizedTrigger(
+                source="alertmanager",
+                namespace=labels.get("namespace", "unknown"),
+                workload=labels.get("pod", labels.get("alertname", "unknown")),
+                failure_family=labels.get("failure_family", "unknown"),
+                reason=labels.get("alertname"),
+                detected_at=alert.get("startsAt") or datetime.datetime.now(datetime.timezone.utc),
+                raw=alert,
+            )
+        )
+    return triggers
+
+
+def handle_trigger(conn: psycopg.Connection, trigger: NormalizedTrigger) -> tuple[str, bool]:
+    """Returns (incident_id, created) -- created=False means an open
+    incident with the same fingerprint already existed and this
+    trigger was recorded against it instead of opening a duplicate."""
+    fp = fingerprint.compute_fingerprint(
+        trigger.namespace, trigger.workload, trigger.failure_family, trigger.detected_at
+    )
+    existing = repository.find_open_incident_by_fingerprint(conn, fp)
+    if existing is not None:
+        repository.append_event(
+            conn, existing, "trigger_received", actor_type="system", payload=trigger.model_dump(mode="json")
+        )
+        conn.commit()
+        return str(existing), False
+
+    incident_id = repository.create_incident(conn, fp, trigger.detected_at)
+    repository.append_event(
+        conn, incident_id, "detected", actor_type="system", payload=trigger.model_dump(mode="json")
+    )
+    conn.commit()
+    return str(incident_id), True

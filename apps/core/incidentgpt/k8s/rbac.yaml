@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: incidentgpt-core
+  namespace: incidentgpt
+---
+# Read-only, scoped to the demo namespace -- Core needs to resolve
+# Pod -> ReplicaSet -> Deployment and Pod -> Service (via
+# EndpointSlice) for the Infrastructure Topology Graph (Phase 4.3).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: incidentgpt-core-demo-reader
+  namespace: demo
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: incidentgpt-core-demo-reader-binding
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: incidentgpt-core
+    namespace: incidentgpt
+roleRef:
+  kind: Role
+  name: incidentgpt-core-demo-reader
+  apiGroup: rbac.authorization.k8s.io
