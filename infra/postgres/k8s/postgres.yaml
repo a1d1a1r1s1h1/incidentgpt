@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: incidentgpt
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-credentials
+  namespace: incidentgpt
+type: Opaque
+stringData:
+  # Dev-cluster credentials only (local kind cluster, not internet-
+  # reachable) -- not a real secret management setup.
+  POSTGRES_USER: incidentgpt
+  POSTGRES_PASSWORD: incidentgpt-dev-password
+  POSTGRES_DB: incidentgpt
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: incidentgpt
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: incidentgpt
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          # pgvector's official image (postgres + the vector extension
+          # precompiled) -- ADR-003 needs `CREATE EXTENSION vector` in
+          # Phase 10, easier to start on this image than swap later.
+          image: pgvector/pgvector:pg16
+          envFrom:
+            - secretRef: {name: postgres-credentials}
+          ports: [{containerPort: 5432}]
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data, subPath: pgdata}
+          resources:
+            requests: {cpu: "100m", memory: "256Mi"}
+            limits: {cpu: "500m", memory: "512Mi"}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "incidentgpt"]}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: incidentgpt
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432, targetPort: 5432}]

@@ -7,7 +7,10 @@ name = "watcher"
 version = "0.1.0"
 description = "IncidentGPT Watcher: watches Pods/Events/Deployments/ReplicaSets, persists to k8s_resource_events, triggers the Incident Detector"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "kubernetes==31.0.0",
+    "psycopg[binary]==3.2.3",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/watcher"]
