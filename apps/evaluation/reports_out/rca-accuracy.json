@@ -1,0 +1,2444 @@
+{
+  "summary": {
+    "total_trials": 12,
+    "excluded_trials": [
+      {
+        "trial_id": "TRIAL-0002",
+        "experiment_id": "negative-control",
+        "reason": "negative control ran with fault evidence still inside the lookback window"
+      },
+      {
+        "trial_id": "TRIAL-0004",
+        "experiment_id": "negative-control",
+        "reason": "negative control ran with fault evidence still inside the lookback window"
+      }
+    ],
+    "fault_trials": {
+      "trials": 10,
+      "passed": 10,
+      "failed": 0,
+      "abstained": 0,
+      "pass_rate": 1.0,
+      "wilson_lower": 0.7224672001371107,
+      "wilson_upper": 0.9999999999999999,
+      "confidence": 0.95
+    },
+    "negative_controls": {
+      "trials": 2,
+      "passed": 2,
+      "failed": 0,
+      "abstained": 0,
+      "pass_rate": 1.0,
+      "wilson_lower": 0.34238022750665303,
+      "wilson_upper": 1.0,
+      "confidence": 0.95
+    },
+    "false_positives": 0,
+    "by_experiment": {
+      "memory-exhaustion-100MB": {
+        "trials": 4,
+        "passed": 4,
+        "failed": 0,
+        "abstained": 0,
+        "pass_rate": 1.0,
+        "wilson_lower": 0.5101091635454027,
+        "wilson_upper": 1.0,
+        "confidence": 0.95
+      },
+      "memory-exhaustion-150MB": {
+        "trials": 3,
+        "passed": 3,
+        "failed": 0,
+        "abstained": 0,
+        "pass_rate": 1.0,
+        "wilson_lower": 0.43850296824495455,
+        "wilson_upper": 1.0,
+        "confidence": 0.95
+      },
+      "memory-exhaustion-80MB": {
+        "trials": 3,
+        "passed": 3,
+        "failed": 0,
+        "abstained": 0,
+        "pass_rate": 1.0,
+        "wilson_lower": 0.43850296824495455,
+        "wilson_upper": 1.0,
+        "confidence": 0.95
+      },
+      "negative-control-inventory": {
+        "trials": 2,
+        "passed": 2,
+        "failed": 0,
+        "abstained": 0,
+        "pass_rate": 1.0,
+        "wilson_lower": 0.34238022750665303,
+        "wilson_upper": 1.0,
+        "confidence": 0.95
+      }
+    },
+    "correlation_versions": [
+      "1.0"
+    ],
+    "abstain_thresholds": [
+      0.35
+    ]
+  },
+  "trials": [
+    {
+      "trial_id": "TRIAL-0001",
+      "started_at": "2026-09-09T20:19:01.124306+00:00",
+      "completed_at": "2026-09-09T20:20:21.705650+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-100MB",
+        "description": "StressChaos memory stressor of 100MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "100MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-100mb-54cf764b",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": true,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": true,
+            "restart_count": 8
+          }
+        ]
+      },
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "5ac97572-888b-464c-ba3a-f4ea2d8d0040",
+        "e910991c-c19b-44dc-b564-86a446b22a88"
+      ],
+      "prediction_incident_id": "5ac97572-888b-464c-ba3a-f4ea2d8d0040",
+      "evidence_snapshot_id": "EVT-5ac97572-888b-464c-ba3a-f4ea2d8d0040-v1",
+      "snapshot_hash": "b9d9479ddad0ba7028a67d4fe1940d82a4bfcf1075aec2c712cba6e68235abc3",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.6587,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.3107,
+                "contribution": 0.1087
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.6587,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:263",
+              "k8s_resource_event:267",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [
+              {
+                "name": "cpu_throttling",
+                "activation": 0.0609,
+                "contribution": 0.0304
+              }
+            ],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0304,
+            "supporting_evidence_refs": [
+              "prometheus:cpu_throttled_pct"
+            ]
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 9,
+            "min": 8
+          },
+          "evidence_refs": [
+            "k8s_resource_event:263",
+            "k8s_resource_event:267"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.18452123333333328,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 2,
+          "evidence_refs": [
+            "k8s_resource_event:263",
+            "k8s_resource_event:267"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.5243445692883896,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.8121337890625,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0002",
+      "started_at": "2026-09-09T20:41:59.067250+00:00",
+      "completed_at": "2026-09-09T20:42:44.894947+00:00",
+      "experiment": {
+        "experiment_id": "negative-control",
+        "description": "No fault injected; an investigation is opened on a healthy payment pod"
+      },
+      "ground_truth": {
+        "category": null,
+        "taxonomy_status": "known",
+        "acceptable_labels": []
+      },
+      "fault": {
+        "injected": false,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {},
+        "chaos_resource": null,
+        "investigated_pod": "payment-568dc9d476-6586z"
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 15
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": false,
+        "recent_fault_rows": 23
+      },
+      "excluded": true,
+      "excluded_reason": "negative control ran with fault evidence still inside the lookback window",
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 4,
+      "incident_ids": [
+        "c0afb679-74ad-4d1c-8979-d11f570c5529",
+        "22f76232-b531-46fd-a5ab-2dbcb809c3ba",
+        "41fb2be4-f648-4a64-9229-50b24c1fc8de",
+        "4666016f-bafc-472f-af19-ab06d23831b1"
+      ],
+      "prediction_incident_id": "c0afb679-74ad-4d1c-8979-d11f570c5529",
+      "evidence_snapshot_id": "EVT-c0afb679-74ad-4d1c-8979-d11f570c5529-v1",
+      "snapshot_hash": "55d513d6ce0719de45e8aecd1b8262ff33916a5664ae97c0efaa46c76038f724",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.7588,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.311,
+                "contribution": 0.1088
+              },
+              {
+                "name": "restart_spike",
+                "activation": 1.0,
+                "contribution": 0.2
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.7588,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:279",
+              "k8s_resource_event:283",
+              "k8s_resource_event:284",
+              "k8s_resource_event:288",
+              "k8s_resource_event:291",
+              "k8s_resource_event:292",
+              "k8s_resource_event:296",
+              "k8s_resource_event:299",
+              "k8s_resource_event:300",
+              "k8s_resource_event:304",
+              "k8s_resource_event:321",
+              "k8s_resource_event:322",
+              "k8s_resource_event:326",
+              "k8s_resource_event:344",
+              "k8s_resource_event:361",
+              "k8s_resource_event:365",
+              "k8s_resource_event:382",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [
+              {
+                "name": "cpu_throttling",
+                "activation": 0.1346,
+                "contribution": 0.0673
+              }
+            ],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0673,
+            "supporting_evidence_refs": [
+              "prometheus:cpu_throttled_pct"
+            ]
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 5,
+          "detail": {
+            "max": 15,
+            "min": 10
+          },
+          "evidence_refs": [
+            "k8s_resource_event:279",
+            "k8s_resource_event:361"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.11928265136867451,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 17,
+          "evidence_refs": [
+            "k8s_resource_event:279",
+            "k8s_resource_event:283",
+            "k8s_resource_event:284",
+            "k8s_resource_event:288",
+            "k8s_resource_event:291",
+            "k8s_resource_event:292",
+            "k8s_resource_event:296",
+            "k8s_resource_event:299",
+            "k8s_resource_event:300",
+            "k8s_resource_event:304",
+            "k8s_resource_event:321",
+            "k8s_resource_event:322",
+            "k8s_resource_event:326",
+            "k8s_resource_event:344",
+            "k8s_resource_event:361",
+            "k8s_resource_event:365",
+            "k8s_resource_event:382"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.5538461538461539,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.81219482421875,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "FAIL",
+        "rca_correct": false,
+        "abstained": false,
+        "false_positive": true,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0003",
+      "started_at": "2026-09-09T20:42:44.923490+00:00",
+      "completed_at": "2026-09-09T20:43:30.751823+00:00",
+      "experiment": {
+        "experiment_id": "negative-control-inventory",
+        "description": "No fault injected; investigation opened on inventory, a never-faulted service"
+      },
+      "ground_truth": {
+        "category": null,
+        "taxonomy_status": "known",
+        "acceptable_labels": []
+      },
+      "fault": {
+        "injected": false,
+        "namespace": "demo",
+        "service": "inventory",
+        "parameters": {},
+        "chaos_resource": null,
+        "investigated_pod": "inventory-865796864c-8rg2s"
+      },
+      "baseline": {
+        "healthy": true,
+        "pods": [
+          {
+            "pod": "inventory-865796864c-8rg2s",
+            "ready": true,
+            "restart_count": 1
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 1,
+      "incident_ids": [
+        "61aea717-1ef6-4b8f-b0cb-cd03f7108e9d"
+      ],
+      "prediction_incident_id": "61aea717-1ef6-4b8f-b0cb-cd03f7108e9d",
+      "evidence_snapshot_id": "EVT-61aea717-1ef6-4b8f-b0cb-cd03f7108e9d-v1",
+      "snapshot_hash": "f5d02a6325fb05a7b889fab42b782361b921d8784296be1de53373f5f6c018c2",
+      "correlation_result": {
+        "decision": "no_diagnosis",
+        "top_score": 0.0,
+        "hypotheses": [
+          {
+            "signals": [],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": null,
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "cpu_usage_ratio": {
+          "value": 0.007155809346229993,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 0,
+          "evidence_refs": []
+        },
+        "cpu_throttled_pct": {
+          "value": 0.0,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.578582763671875,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": true,
+        "false_positive": false,
+        "predicted_category": null
+      }
+    },
+    {
+      "trial_id": "TRIAL-0004",
+      "started_at": "2026-09-09T20:58:31.420083+00:00",
+      "completed_at": "2026-09-09T20:59:17.180853+00:00",
+      "experiment": {
+        "experiment_id": "negative-control",
+        "description": "No fault injected; an investigation is opened on a healthy payment pod"
+      },
+      "ground_truth": {
+        "category": null,
+        "taxonomy_status": "known",
+        "acceptable_labels": []
+      },
+      "fault": {
+        "injected": false,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {},
+        "chaos_resource": null,
+        "investigated_pod": "payment-568dc9d476-6586z"
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 17
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": false,
+        "recent_fault_rows": 10
+      },
+      "excluded": true,
+      "excluded_reason": "negative control ran with fault evidence still inside the lookback window",
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "b48b753f-a130-48d7-b4cb-0512db223fc5",
+        "f6d16887-d489-483a-a427-20a3897d8c62"
+      ],
+      "prediction_incident_id": "b48b753f-a130-48d7-b4cb-0512db223fc5",
+      "evidence_snapshot_id": "EVT-b48b753f-a130-48d7-b4cb-0512db223fc5-v1",
+      "snapshot_hash": "29c4707b48e35c0f90d455e344627d0d7a270fca5f24f58fca060291b6599054",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.6589,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.3113,
+                "contribution": 0.1089
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.6589,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:413",
+              "k8s_resource_event:448",
+              "k8s_resource_event:452",
+              "k8s_resource_event:455",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 17,
+            "min": 16
+          },
+          "evidence_refs": [
+            "k8s_resource_event:413",
+            "k8s_resource_event:448"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.08581874300851242,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 4,
+          "evidence_refs": [
+            "k8s_resource_event:413",
+            "k8s_resource_event:448",
+            "k8s_resource_event:452",
+            "k8s_resource_event:455"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.2367120082218975,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.812255859375,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "FAIL",
+        "rca_correct": false,
+        "abstained": false,
+        "false_positive": true,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0005",
+      "started_at": "2026-09-09T20:59:17.193416+00:00",
+      "completed_at": "2026-09-09T21:00:57.710280+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-80MB",
+        "description": "StressChaos memory stressor of 80MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "80MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-80mb-88934cfc",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 17
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "0251d7f2-e871-4be8-866c-53dc67bf5938",
+        "7bd0d675-6f02-473c-9ef9-2b5ba5d600ed"
+      ],
+      "prediction_incident_id": "0251d7f2-e871-4be8-866c-53dc67bf5938",
+      "evidence_snapshot_id": "EVT-0251d7f2-e871-4be8-866c-53dc67bf5938-v1",
+      "snapshot_hash": "96f7df56bc10941a6658ed94565458b3b67a5955d22ab6a4b7a1fbc1a782d8f8",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.6589,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.3113,
+                "contribution": 0.1089
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.6589,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:448",
+              "k8s_resource_event:452",
+              "k8s_resource_event:455",
+              "k8s_resource_event:506",
+              "k8s_resource_event:510",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 18,
+            "min": 17
+          },
+          "evidence_refs": [
+            "k8s_resource_event:448",
+            "k8s_resource_event:506"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.08749926666666667,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 5,
+          "evidence_refs": [
+            "k8s_resource_event:448",
+            "k8s_resource_event:452",
+            "k8s_resource_event:455",
+            "k8s_resource_event:506",
+            "k8s_resource_event:510"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.23684210526315788,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.812255859375,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0006",
+      "started_at": "2026-09-09T21:00:57.723781+00:00",
+      "completed_at": "2026-09-09T21:02:33.140543+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-100MB",
+        "description": "StressChaos memory stressor of 100MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "100MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-100mb-d509a343",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 18
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 3,
+      "incident_ids": [
+        "e84428f3-2fdb-46a2-aa65-f6033b7c7fdb",
+        "67ac1949-758e-468b-91d1-6262ec1958c6",
+        "99258a93-b18f-47ca-9f75-488de9f81845"
+      ],
+      "prediction_incident_id": "e84428f3-2fdb-46a2-aa65-f6033b7c7fdb",
+      "evidence_snapshot_id": "EVT-e84428f3-2fdb-46a2-aa65-f6033b7c7fdb-v1",
+      "snapshot_hash": "f40d70d69fd6ada655eee5ef6fc0ce6a1f9257ef072e930385b7ed44d647c56b",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.6589,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.3113,
+                "contribution": 0.1089
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.6589,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:448",
+              "k8s_resource_event:452",
+              "k8s_resource_event:455",
+              "k8s_resource_event:506",
+              "k8s_resource_event:510",
+              "k8s_resource_event:540",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 18,
+            "min": 17
+          },
+          "evidence_refs": [
+            "k8s_resource_event:448",
+            "k8s_resource_event:506"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.08490268646546421,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 6,
+          "evidence_refs": [
+            "k8s_resource_event:448",
+            "k8s_resource_event:452",
+            "k8s_resource_event:455",
+            "k8s_resource_event:506",
+            "k8s_resource_event:510",
+            "k8s_resource_event:540"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.23663884017681816,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.812255859375,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0007",
+      "started_at": "2026-09-09T21:02:33.163161+00:00",
+      "completed_at": "2026-09-09T21:04:58.962375+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-150MB",
+        "description": "StressChaos memory stressor of 150MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "150MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-150mb-91b49fe3",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 18
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 3,
+      "incident_ids": [
+        "7ace5e60-f44c-40f5-9752-ba0fcab9ee81",
+        "de8461df-3bc5-40a2-92fa-cb2c09c209f4",
+        "8a912925-2973-4c71-b44c-d7ba3539f5ab"
+      ],
+      "prediction_incident_id": "7ace5e60-f44c-40f5-9752-ba0fcab9ee81",
+      "evidence_snapshot_id": "EVT-7ace5e60-f44c-40f5-9752-ba0fcab9ee81-v1",
+      "snapshot_hash": "8f8bd09fc4e90ff7b590da6b934b2a514aa02ac13e55e34068a6290010a61538",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.6589,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.3113,
+                "contribution": 0.1089
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.6589,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:452",
+              "k8s_resource_event:455",
+              "k8s_resource_event:506",
+              "k8s_resource_event:510",
+              "k8s_resource_event:540",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 18,
+            "min": 17
+          },
+          "evidence_refs": [
+            "k8s_resource_event:452",
+            "k8s_resource_event:506"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.11488805330872869,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 5,
+          "evidence_refs": [
+            "k8s_resource_event:452",
+            "k8s_resource_event:455",
+            "k8s_resource_event:506",
+            "k8s_resource_event:510",
+            "k8s_resource_event:540"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.23841087796934485,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.812255859375,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0008",
+      "started_at": "2026-09-09T21:04:58.977872+00:00",
+      "completed_at": "2026-09-09T21:06:19.435505+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-80MB",
+        "description": "StressChaos memory stressor of 80MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "80MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-80mb-92badbca",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": true,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": true,
+            "restart_count": 19
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "dedf9273-ea82-4866-b33e-492d2859e90c",
+        "798d7a17-9af0-4a68-9d85-733c18f9999a"
+      ],
+      "prediction_incident_id": "dedf9273-ea82-4866-b33e-492d2859e90c",
+      "evidence_snapshot_id": "EVT-dedf9273-ea82-4866-b33e-492d2859e90c-v1",
+      "snapshot_hash": "696a2bed98bbd8bdaa5f63817ce0a901dc18c4fd0fc32cd35321777842239a48",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.65,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "restart_spike",
+                "activation": 1.0,
+                "contribution": 0.2
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.65,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:455",
+              "k8s_resource_event:506",
+              "k8s_resource_event:510",
+              "k8s_resource_event:540",
+              "k8s_resource_event:566",
+              "k8s_resource_event:570"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 2,
+          "detail": {
+            "max": 19,
+            "min": 17
+          },
+          "evidence_refs": [
+            "k8s_resource_event:455",
+            "k8s_resource_event:566"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 6,
+          "evidence_refs": [
+            "k8s_resource_event:455",
+            "k8s_resource_event:506",
+            "k8s_resource_event:510",
+            "k8s_resource_event:540",
+            "k8s_resource_event:566",
+            "k8s_resource_event:570"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "memory_peak_ratio": {
+          "value": 0.0157470703125,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0009",
+      "started_at": "2026-09-09T21:06:19.447092+00:00",
+      "completed_at": "2026-09-09T21:07:50.045823+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-100MB",
+        "description": "StressChaos memory stressor of 100MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "100MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-100mb-aefa1955",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 19
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "bd54ffc1-664f-49ce-9b65-f21ac63465e3",
+        "d4a7e262-d20f-4aee-9332-a13958b19385"
+      ],
+      "prediction_incident_id": "bd54ffc1-664f-49ce-9b65-f21ac63465e3",
+      "evidence_snapshot_id": "EVT-bd54ffc1-664f-49ce-9b65-f21ac63465e3-v1",
+      "snapshot_hash": "350d4e4f2f0378a80fa731f580bafd9fac4ba3af533af9c9754f4e30554f917d",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.55,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.55,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:506",
+              "k8s_resource_event:510",
+              "k8s_resource_event:540",
+              "k8s_resource_event:566",
+              "k8s_resource_event:570",
+              "k8s_resource_event:588"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 19,
+            "min": 18
+          },
+          "evidence_refs": [
+            "k8s_resource_event:506",
+            "k8s_resource_event:566"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 6,
+          "evidence_refs": [
+            "k8s_resource_event:506",
+            "k8s_resource_event:510",
+            "k8s_resource_event:540",
+            "k8s_resource_event:566",
+            "k8s_resource_event:570",
+            "k8s_resource_event:588"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "memory_peak_ratio": {
+          "value": 0.0157470703125,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0010",
+      "started_at": "2026-09-09T21:07:50.060367+00:00",
+      "completed_at": "2026-09-09T21:09:25.605511+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-150MB",
+        "description": "StressChaos memory stressor of 150MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "150MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-150mb-62fda97c",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 19
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "c24386de-2294-4cbe-b950-111c5bd56f5f",
+        "fd84e93e-a74e-40b9-8f29-86444eeafb63"
+      ],
+      "prediction_incident_id": "c24386de-2294-4cbe-b950-111c5bd56f5f",
+      "evidence_snapshot_id": "EVT-c24386de-2294-4cbe-b950-111c5bd56f5f-v1",
+      "snapshot_hash": "0dcbb03cff4fd9032b336b83c55007400c9494c8d1aa9c7903603b294cb1ed85",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.55,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.55,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:506",
+              "k8s_resource_event:510",
+              "k8s_resource_event:540",
+              "k8s_resource_event:566",
+              "k8s_resource_event:570",
+              "k8s_resource_event:588"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 19,
+            "min": 18
+          },
+          "evidence_refs": [
+            "k8s_resource_event:506",
+            "k8s_resource_event:566"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 6,
+          "evidence_refs": [
+            "k8s_resource_event:506",
+            "k8s_resource_event:510",
+            "k8s_resource_event:540",
+            "k8s_resource_event:566",
+            "k8s_resource_event:570",
+            "k8s_resource_event:588"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "memory_peak_ratio": {
+          "value": 0.0157470703125,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0011",
+      "started_at": "2026-09-09T21:09:25.622010+00:00",
+      "completed_at": "2026-09-09T21:11:36.311581+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-80MB",
+        "description": "StressChaos memory stressor of 80MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "80MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-80mb-addd37c2",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 19
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 1,
+      "incident_ids": [
+        "5c98c25f-8a31-4e3b-a974-eb055fae4c57"
+      ],
+      "prediction_incident_id": "5c98c25f-8a31-4e3b-a974-eb055fae4c57",
+      "evidence_snapshot_id": "EVT-5c98c25f-8a31-4e3b-a974-eb055fae4c57-v1",
+      "snapshot_hash": "ff767ed085a0d05675010dc750d9a99a4a2abf16aa6e70bb51e59cdafc60fae9",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.6614,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.0327,
+                "contribution": 0.0114
+              },
+              {
+                "name": "restart_spike",
+                "activation": 1.0,
+                "contribution": 0.2
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.6614,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:540",
+              "k8s_resource_event:566",
+              "k8s_resource_event:570",
+              "k8s_resource_event:588",
+              "k8s_resource_event:626",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 2,
+          "detail": {
+            "max": 20,
+            "min": 18
+          },
+          "evidence_refs": [
+            "k8s_resource_event:540",
+            "k8s_resource_event:626"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.10303991277682158,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 5,
+          "evidence_refs": [
+            "k8s_resource_event:540",
+            "k8s_resource_event:566",
+            "k8s_resource_event:570",
+            "k8s_resource_event:588",
+            "k8s_resource_event:626"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.4473684210526316,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.75653076171875,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0012",
+      "started_at": "2026-09-09T21:11:36.327617+00:00",
+      "completed_at": "2026-09-09T21:12:56.822104+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-100MB",
+        "description": "StressChaos memory stressor of 100MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "100MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-100mb-ced7f80c",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": true,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": true,
+            "restart_count": 20
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "f6934ccf-8f89-4a40-8938-a64e3427a170",
+        "f6bbdcd1-a8f7-4c20-98e3-7cf8fa41db2d"
+      ],
+      "prediction_incident_id": "f6934ccf-8f89-4a40-8938-a64e3427a170",
+      "evidence_snapshot_id": "EVT-f6934ccf-8f89-4a40-8938-a64e3427a170-v1",
+      "snapshot_hash": "ca33bd4c48d3008f07b0440e16bd40d12fb9643602a2fb3355649cc5d00e31e8",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.5614,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.0327,
+                "contribution": 0.0114
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.5614,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:566",
+              "k8s_resource_event:570",
+              "k8s_resource_event:588",
+              "k8s_resource_event:626",
+              "k8s_resource_event:630",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 20,
+            "min": 19
+          },
+          "evidence_refs": [
+            "k8s_resource_event:566",
+            "k8s_resource_event:626"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.11882511393000572,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 5,
+          "evidence_refs": [
+            "k8s_resource_event:566",
+            "k8s_resource_event:570",
+            "k8s_resource_event:588",
+            "k8s_resource_event:626",
+            "k8s_resource_event:630"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.4473684210526316,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.75653076171875,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0013",
+      "started_at": "2026-09-09T21:12:56.831605+00:00",
+      "completed_at": "2026-09-09T21:14:27.318772+00:00",
+      "experiment": {
+        "experiment_id": "memory-exhaustion-150MB",
+        "description": "StressChaos memory stressor of 150MB against payment (64Mi limit)"
+      },
+      "ground_truth": {
+        "category": "memory_exhaustion",
+        "taxonomy_status": "known",
+        "acceptable_labels": [
+          "memory_exhaustion"
+        ]
+      },
+      "fault": {
+        "injected": true,
+        "namespace": "demo",
+        "service": "payment",
+        "parameters": {
+          "size": "150MB",
+          "duration": "60s",
+          "workers": 1
+        },
+        "chaos_resource": "memory-exhaustion-150mb-8e5791cb",
+        "investigated_pod": null
+      },
+      "baseline": {
+        "healthy": false,
+        "pods": [
+          {
+            "pod": "payment-568dc9d476-6586z",
+            "ready": false,
+            "restart_count": 20
+          }
+        ]
+      },
+      "evidence_window": {
+        "clean": true,
+        "recent_fault_rows": 0
+      },
+      "excluded": false,
+      "excluded_reason": null,
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 2,
+      "incident_ids": [
+        "9af45f91-dfe8-402b-9b01-d07b9b6690cf",
+        "85889494-865a-4ae9-890b-1b98a3d9701e"
+      ],
+      "prediction_incident_id": "9af45f91-dfe8-402b-9b01-d07b9b6690cf",
+      "evidence_snapshot_id": "EVT-9af45f91-dfe8-402b-9b01-d07b9b6690cf-v1",
+      "snapshot_hash": "bbf43d9a2e1215f7fa0449b8b0e6d3ab2523ce7d8c6e634acd0e324b605b7ab0",
+      "correlation_result": {
+        "decision": "candidate",
+        "top_score": 0.5614,
+        "hypotheses": [
+          {
+            "signals": [
+              {
+                "name": "oom_killed",
+                "activation": 1.0,
+                "contribution": 0.45
+              },
+              {
+                "name": "memory_pressure",
+                "activation": 0.0327,
+                "contribution": 0.0114
+              },
+              {
+                "name": "restart_spike",
+                "activation": 0.5,
+                "contribution": 0.1
+              }
+            ],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.5614,
+            "supporting_evidence_refs": [
+              "k8s_resource_event:566",
+              "k8s_resource_event:570",
+              "k8s_resource_event:588",
+              "k8s_resource_event:626",
+              "k8s_resource_event:630",
+              "k8s_resource_event:647",
+              "prometheus:memory_ratio"
+            ]
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": "memory_exhaustion",
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": 1,
+          "detail": {
+            "max": 20,
+            "min": 19
+          },
+          "evidence_refs": [
+            "k8s_resource_event:566",
+            "k8s_resource_event:626"
+          ]
+        },
+        "cpu_usage_ratio": {
+          "value": 0.1484348702122777,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 6,
+          "evidence_refs": [
+            "k8s_resource_event:566",
+            "k8s_resource_event:570",
+            "k8s_resource_event:588",
+            "k8s_resource_event:626",
+            "k8s_resource_event:630",
+            "k8s_resource_event:647"
+          ]
+        },
+        "cpu_throttled_pct": {
+          "value": 0.4473684210526316,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.75653076171875,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": false,
+        "false_positive": false,
+        "predicted_category": "memory_exhaustion"
+      }
+    },
+    {
+      "trial_id": "TRIAL-0099",
+      "started_at": "2026-09-09T20:24:36.783862+00:00",
+      "completed_at": "2026-09-09T20:25:22.625834+00:00",
+      "experiment": {
+        "experiment_id": "negative-control-inventory",
+        "description": "No fault injected; investigation opened on inventory, a never-faulted service"
+      },
+      "ground_truth": {
+        "category": null,
+        "taxonomy_status": "known",
+        "acceptable_labels": []
+      },
+      "fault": {
+        "injected": false,
+        "namespace": "demo",
+        "service": "inventory",
+        "parameters": {},
+        "chaos_resource": null,
+        "investigated_pod": "inventory-865796864c-8rg2s"
+      },
+      "baseline": {
+        "healthy": true,
+        "pods": [
+          {
+            "pod": "inventory-865796864c-8rg2s",
+            "ready": true,
+            "restart_count": 1
+          }
+        ]
+      },
+      "pipeline": {
+        "configuration": "rules_only",
+        "correlation_version": "1.0",
+        "abstain_threshold": 0.35
+      },
+      "incidents_opened": 1,
+      "incident_ids": [
+        "039c6b11-6f04-49c8-9754-c1b9d2ef0e44"
+      ],
+      "prediction_incident_id": "039c6b11-6f04-49c8-9754-c1b9d2ef0e44",
+      "evidence_snapshot_id": "EVT-039c6b11-6f04-49c8-9754-c1b9d2ef0e44-v1",
+      "snapshot_hash": "754b289dc797be0a7f67453c733a6f0c352d728c8c634cf97baff66677fe3303",
+      "correlation_result": {
+        "decision": "no_diagnosis",
+        "top_score": 0.0,
+        "hypotheses": [
+          {
+            "signals": [],
+            "category": "memory_exhaustion",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          },
+          {
+            "signals": [],
+            "category": "cpu_throttling",
+            "hypothesis_score": 0.0,
+            "supporting_evidence_refs": []
+          }
+        ],
+        "top_category": null,
+        "abstain_threshold": 0.35,
+        "correlation_version": "1.0"
+      },
+      "evidence_summary": {
+        "restart_delta": {
+          "value": null,
+          "evidence_refs": []
+        },
+        "cpu_usage_ratio": {
+          "value": 0.007788285045888093,
+          "evidence_refs": [
+            "prometheus:cpu_usage_ratio"
+          ]
+        },
+        "error_rate_delta": {
+          "value": null,
+          "detail": {
+            "baseline_errors": 0,
+            "incident_errors": 0,
+            "baseline_rate_per_s": 0.0,
+            "incident_rate_per_s": 0.0
+          },
+          "evidence_refs": []
+        },
+        "oom_killed_count": {
+          "value": 0,
+          "evidence_refs": []
+        },
+        "cpu_throttled_pct": {
+          "value": 0.0,
+          "evidence_refs": [
+            "prometheus:cpu_throttled_pct"
+          ]
+        },
+        "memory_peak_ratio": {
+          "value": 0.573211669921875,
+          "evidence_refs": [
+            "prometheus:memory_ratio"
+          ]
+        },
+        "p99_latency_delta": {
+          "value": null,
+          "detail": {
+            "p99_baseline_ms": null,
+            "p99_incident_ms": null
+          },
+          "evidence_refs": []
+        },
+        "recent_deploy_diff": {
+          "value": false,
+          "evidence_refs": []
+        },
+        "dependency_error_correlation": {
+          "value": false,
+          "evidence_refs": []
+        }
+      },
+      "scoring": {
+        "outcome": "PASS",
+        "rca_correct": true,
+        "abstained": true,
+        "false_positive": false,
+        "predicted_category": null
+      },
+      "note": "inventory negative control from the earlier suite run; preserved so the in-flight suite does not overwrite it"
+    }
+  ]
+}

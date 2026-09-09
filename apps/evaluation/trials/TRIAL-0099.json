@@ -1,0 +1,127 @@
+{
+  "trial_id": "TRIAL-0099",
+  "started_at": "2026-09-09T20:24:36.783862+00:00",
+  "completed_at": "2026-09-09T20:25:22.625834+00:00",
+  "experiment": {
+    "experiment_id": "negative-control-inventory",
+    "description": "No fault injected; investigation opened on inventory, a never-faulted service"
+  },
+  "ground_truth": {
+    "category": null,
+    "taxonomy_status": "known",
+    "acceptable_labels": []
+  },
+  "fault": {
+    "injected": false,
+    "namespace": "demo",
+    "service": "inventory",
+    "parameters": {},
+    "chaos_resource": null,
+    "investigated_pod": "inventory-865796864c-8rg2s"
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "inventory-865796864c-8rg2s",
+        "ready": true,
+        "restart_count": 1
+      }
+    ]
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.0",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 1,
+  "incident_ids": [
+    "039c6b11-6f04-49c8-9754-c1b9d2ef0e44"
+  ],
+  "prediction_incident_id": "039c6b11-6f04-49c8-9754-c1b9d2ef0e44",
+  "evidence_snapshot_id": "EVT-039c6b11-6f04-49c8-9754-c1b9d2ef0e44-v1",
+  "snapshot_hash": "754b289dc797be0a7f67453c733a6f0c352d728c8c634cf97baff66677fe3303",
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_score": 0.0,
+    "hypotheses": [
+      {
+        "signals": [],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": null,
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.0"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "cpu_usage_ratio": {
+      "value": 0.007788285045888093,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.0,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.573211669921875,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": null,
+      "detail": {
+        "p99_baseline_ms": null,
+        "p99_incident_ms": null
+      },
+      "evidence_refs": []
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "PASS",
+    "rca_correct": true,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  },
+  "note": "inventory negative control from the earlier suite run; preserved so the in-flight suite does not overwrite it"
+}

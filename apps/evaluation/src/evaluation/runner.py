@@ -1,0 +1,374 @@
+"""Live experiment mode.
+
+One trial is: check the target is healthy, record ground truth, inject
+(or, for a negative control, deliberately open an investigation into a
+healthy pod), wait for the pipeline to detect and correlate, freeze an
+evidence snapshot, score against ground truth, and write a trial
+record.
+
+Ground truth is written down *before* the fault is injected and the
+prediction is read only afterwards, so there is no path by which
+scoring can be influenced by the result.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import logging
+import pathlib
+import re
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import psycopg
+from kubernetes import client as k8s_client
+from kubernetes import config as k8s_config
+from psycopg.rows import dict_row
+
+from evaluation.experiments.catalog import stress_chaos_manifest
+from evaluation.schemas import ExperimentDefinition, to_jsonable
+from evaluation.scoring import trial as trial_scoring
+
+logger = logging.getLogger(__name__)
+
+CHAOS_GROUP = "chaos-mesh.org"
+CHAOS_VERSION = "v1alpha1"
+CHAOS_PLURAL = "stresschaos"
+
+# Must match the Context Builder's lookback: a negative control run
+# while a previous trial's OOM rows are still inside that window would
+# "correctly" diagnose them, scoring a false positive that is really
+# contamination.
+LOOKBACK_MINUTES = 10
+
+_INVALID_NAME_CHARS = re.compile(r"[^a-z0-9.-]+")
+
+
+def chaos_resource_name(experiment_id: str, suffix: str) -> str:
+    """Kubernetes object names must be RFC 1123 lowercase, but
+    experiment ids carry human-readable magnitudes like `100MB`, so the
+    id cannot be used verbatim."""
+    slug = _INVALID_NAME_CHARS.sub("-", experiment_id.lower()).strip("-.")
+    return f"{slug}-{suffix}"
+
+
+@dataclass
+class HarnessConfig:
+    database_url: str
+    core_url: str
+    trials_dir: pathlib.Path
+    poll_interval_seconds: int = 5
+
+
+class LiveHarness:
+    def __init__(self, config: HarnessConfig) -> None:
+        self.config = config
+        try:
+            k8s_config.load_incluster_config()
+        except k8s_config.ConfigException:
+            k8s_config.load_kube_config()
+        self.core_v1 = k8s_client.CoreV1Api()
+        self.custom = k8s_client.CustomObjectsApi()
+        self._last_fault_injected_at: datetime.datetime | None = None
+        self.config.trials_dir.mkdir(parents=True, exist_ok=True)
+
+    # --- cluster helpers --------------------------------------------
+
+    def _pods_for_service(self, namespace: str, service: str) -> list[Any]:
+        return self.core_v1.list_namespaced_pod(namespace, label_selector=f"app={service}").items
+
+    def baseline_health_check(self, namespace: str, service: str) -> dict[str, Any]:
+        """A trial that starts on an already-broken pod proves nothing,
+        so the pre-state is recorded and expected to be healthy."""
+        pods = self._pods_for_service(namespace, service)
+        if not pods:
+            raise RuntimeError(f"no pods found for {namespace}/{service}")
+
+        statuses = []
+        for pod in pods:
+            for container in pod.status.container_statuses or []:
+                statuses.append(
+                    {
+                        "pod": pod.metadata.name,
+                        "ready": bool(container.ready),
+                        "restart_count": container.restart_count,
+                    }
+                )
+        return {"healthy": all(status["ready"] for status in statuses), "pods": statuses}
+
+    def inject(self, name: str, experiment: ExperimentDefinition) -> dict[str, Any]:
+        manifest = stress_chaos_manifest(name, experiment.fault)
+        self.custom.create_namespaced_custom_object(
+            group=CHAOS_GROUP,
+            version=CHAOS_VERSION,
+            namespace=experiment.fault.namespace,
+            plural=CHAOS_PLURAL,
+            body=manifest,
+        )
+        return manifest
+
+    def cleanup(self, name: str, namespace: str) -> None:
+        try:
+            self.custom.delete_namespaced_custom_object(
+                group=CHAOS_GROUP,
+                version=CHAOS_VERSION,
+                namespace=namespace,
+                plural=CHAOS_PLURAL,
+                name=name,
+            )
+        except Exception:
+            logger.warning("could not delete chaos resource %s/%s", namespace, name)
+
+    def open_investigation(self, namespace: str, service: str) -> str:
+        """Negative control path: ask Core to investigate a pod that has
+        nothing wrong with it."""
+        pods = self._pods_for_service(namespace, service)
+        pod_name = pods[0].metadata.name
+        payload = {
+            "source": "watcher",
+            "namespace": namespace,
+            "workload": pod_name,
+            "failure_family": "negative_control",
+            "reason": "NegativeControl",
+            "detected_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "raw": {"negative_control": True},
+        }
+        response = httpx.post(
+            f"{self.config.core_url}/internal/incidents/trigger", json=payload, timeout=120.0
+        )
+        response.raise_for_status()
+        return pod_name
+
+    # --- incident polling -------------------------------------------
+
+    def count_recent_fault_evidence(self, namespace: str, service: str) -> int:
+        """How many fault rows for this service still sit inside the
+        Context Builder's lookback window."""
+        with psycopg.connect(
+            self.config.database_url, row_factory=dict_row, connect_timeout=10
+        ) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    -- Pod rows only. Kubernetes re-emits Event objects when
+                    -- they are updated, so a long-resolved BackOff Event can
+                    -- reappear with a fresh timestamp and make the window look
+                    -- dirty when nothing new broke. Pod-state rows are also
+                    -- what actually feeds oom_killed_count and restart_delta,
+                    -- so they are what contamination would come through.
+                    SELECT count(*) AS recent
+                    FROM k8s_resource_events
+                    WHERE namespace = %s
+                      AND resource_name LIKE %s
+                      AND resource_kind = 'Pod'
+                      AND reason IN ('OOMKilled', 'CrashLoopBackOff', 'Error')
+                      AND "timestamp" >= clock_timestamp() - make_interval(mins => %s)
+                    """,
+                    (namespace, f"{service}-%", LOOKBACK_MINUTES),
+                )
+                return cursor.fetchone()["recent"]
+
+    def wait_for_quiet_window(
+        self, namespace: str, service: str, timeout_seconds: int = 900
+    ) -> dict[str, Any]:
+        """Block until the target's evidence window is actually clean.
+
+        A negative control only measures false positives if there is no
+        real fault evidence left to find. Waiting a fixed wall-clock gap
+        is not enough -- it assumes when the last fault happened, and an
+        assumption that is wrong silently turns a contaminated trial
+        into a reported false positive. Checking the rows directly is
+        the thing that cannot be wrong about it.
+        """
+        deadline = time.monotonic() + timeout_seconds
+        recent = self.count_recent_fault_evidence(namespace, service)
+        while recent > 0 and time.monotonic() < deadline:
+            logger.info(
+                "waiting for a quiet evidence window: %s fault row(s) still within %s minutes",
+                recent,
+                LOOKBACK_MINUTES,
+            )
+            time.sleep(30)
+            recent = self.count_recent_fault_evidence(namespace, service)
+        return {"clean": recent == 0, "recent_fault_rows": recent}
+
+    def _incidents_since(
+        self, started_at: datetime.datetime, namespace: str, service: str
+    ) -> list[dict[str, Any]]:
+        with psycopg.connect(
+            self.config.database_url, row_factory=dict_row, connect_timeout=10
+        ) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT incident_id, fingerprint, detected_at, enrichment_ticks,
+                           correlation_result, evidence_summary
+                    FROM incidents
+                    WHERE detected_at >= %s AND fingerprint LIKE %s
+                    ORDER BY detected_at
+                    """,
+                    (started_at, f"{namespace}:{service}-%"),
+                )
+                return cursor.fetchall()
+
+    def wait_for_correlation(
+        self, started_at: datetime.datetime, experiment: ExperimentDefinition
+    ) -> list[dict[str, Any]]:
+        deadline = time.monotonic() + experiment.detection_timeout_seconds
+        namespace = experiment.fault.namespace
+        service = experiment.fault.service
+
+        while time.monotonic() < deadline:
+            incidents = self._incidents_since(started_at, namespace, service)
+            if any(incident.get("correlation_result") for incident in incidents):
+                return incidents
+            time.sleep(self.config.poll_interval_seconds)
+        return self._incidents_since(started_at, namespace, service)
+
+    @staticmethod
+    def select_prediction(incidents: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """One injected fault can open several incidents, because the
+        fingerprint separates failure families (an OOM shows up as both
+        memory_exhaustion and pod_crash_loop). The trial's prediction is
+        the highest-scoring correlation across them, ties broken by
+        which incident opened first; every incident id is recorded so
+        the fan-out stays visible rather than hidden by this choice.
+        """
+        correlated = [incident for incident in incidents if incident.get("correlation_result")]
+        if not correlated:
+            return None
+        return sorted(
+            correlated,
+            key=lambda incident: (
+                -(incident["correlation_result"].get("top_score") or 0.0),
+                incident["detected_at"],
+            ),
+        )[0]
+
+    def freeze_snapshot(self, incident_id: Any) -> dict[str, Any]:
+        response = httpx.post(
+            f"{self.config.core_url}/internal/incidents/{incident_id}/snapshot", timeout=180.0
+        )
+        response.raise_for_status()
+        return response.json()
+
+    # --- trial ------------------------------------------------------
+
+    def run_trial(self, experiment: ExperimentDefinition, trial_id: str) -> dict[str, Any]:
+        fault = experiment.fault
+        is_negative_control = fault.category is None
+
+        evidence_window: dict[str, Any] = {"clean": True, "recent_fault_rows": 0}
+        if is_negative_control:
+            evidence_window = self.wait_for_quiet_window(fault.namespace, fault.service)
+
+        baseline = self.baseline_health_check(fault.namespace, fault.service)
+        started_at = datetime.datetime.now(datetime.timezone.utc)
+        chaos_name = chaos_resource_name(experiment.experiment_id, uuid.uuid4().hex[:8])
+
+        injected: dict[str, Any] | None = None
+        investigated_pod: str | None = None
+        try:
+            if is_negative_control:
+                investigated_pod = self.open_investigation(fault.namespace, fault.service)
+            else:
+                injected = self.inject(chaos_name, experiment)
+                self._last_fault_injected_at = started_at
+
+            self.wait_for_correlation(started_at, experiment)
+            # Let the later enrichment ticks re-rank before reading the
+            # prediction: at tick 1 the evidence is deliberately thin.
+            time.sleep(experiment.convergence_seconds)
+            incidents = self._incidents_since(started_at, fault.namespace, fault.service)
+        finally:
+            if not is_negative_control:
+                self.cleanup(chaos_name, fault.namespace)
+
+        prediction_incident = self.select_prediction(incidents)
+        correlation_result = (
+            prediction_incident.get("correlation_result") if prediction_incident else None
+        )
+
+        snapshot: dict[str, Any] = {}
+        if prediction_incident is not None:
+            try:
+                snapshot = self.freeze_snapshot(prediction_incident["incident_id"])
+            except Exception:
+                logger.exception("snapshot freeze failed")
+
+        scored = trial_scoring.score_trial(
+            fault.category, fault.acceptable_labels, correlation_result
+        )
+
+        record = {
+            "trial_id": trial_id,
+            "started_at": started_at,
+            "completed_at": datetime.datetime.now(datetime.timezone.utc),
+            "experiment": {
+                "experiment_id": experiment.experiment_id,
+                "description": experiment.description,
+            },
+            "ground_truth": {
+                "category": fault.category,
+                "taxonomy_status": fault.taxonomy_status,
+                "acceptable_labels": list(fault.acceptable_labels),
+            },
+            "fault": {
+                "injected": injected is not None,
+                "namespace": fault.namespace,
+                "service": fault.service,
+                "parameters": fault.parameters,
+                "chaos_resource": chaos_name if injected else None,
+                "investigated_pod": investigated_pod,
+            },
+            "baseline": baseline,
+            "evidence_window": evidence_window,
+            "excluded": bool(is_negative_control and not evidence_window["clean"]),
+            "excluded_reason": (
+                "negative control ran with fault evidence still inside the lookback window"
+                if is_negative_control and not evidence_window["clean"]
+                else None
+            ),
+            "pipeline": {
+                "configuration": "rules_only",
+                "correlation_version": (correlation_result or {}).get("correlation_version"),
+                "abstain_threshold": (correlation_result or {}).get("abstain_threshold"),
+            },
+            "incidents_opened": len(incidents),
+            "incident_ids": [str(incident["incident_id"]) for incident in incidents],
+            "prediction_incident_id": (
+                str(prediction_incident["incident_id"]) if prediction_incident else None
+            ),
+            "evidence_snapshot_id": snapshot.get("evidence_snapshot_id"),
+            "snapshot_hash": snapshot.get("snapshot_hash"),
+            "correlation_result": correlation_result,
+            "evidence_summary": (
+                prediction_incident.get("evidence_summary") if prediction_incident else None
+            ),
+            "scoring": scored,
+        }
+
+        self._write_record(record)
+        return record
+
+    def _write_record(self, record: dict[str, Any]) -> pathlib.Path:
+        path = self.config.trials_dir / f"{record['trial_id']}.json"
+        path.write_text(json.dumps(to_jsonable(record), indent=2), encoding="utf-8")
+        return path
+
+    def run_suite(
+        self, experiments: list[ExperimentDefinition], start_index: int = 1
+    ) -> list[dict[str, Any]]:
+        """Negative controls run first: the Context Builder's 10-minute
+        lookback means a control run after a fault would still see that
+        fault's evidence."""
+        ordered = sorted(experiments, key=lambda item: item.fault.category is not None)
+        records = []
+        for offset, experiment in enumerate(ordered):
+            trial_id = f"TRIAL-{start_index + offset:04d}"
+            logger.info("running %s (%s)", trial_id, experiment.experiment_id)
+            records.append(self.run_trial(experiment, trial_id))
+        return records

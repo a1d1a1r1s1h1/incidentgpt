@@ -1,0 +1,217 @@
+"""Report generation for the zero-AI milestone.
+
+Reports RCA accuracy with a Wilson interval, and keeps abstentions in
+their own column rather than folding them into failures -- a system
+that declines under weak evidence and a system that names the wrong
+cause are different results, and the negative controls exist precisely
+to measure the difference.
+
+Provenance (correlation version, abstention threshold, snapshot ids) is
+carried into the report so a number can be traced back to the rules and
+the frozen evidence that produced it.
+"""
+from __future__ import annotations
+
+import json
+import pathlib
+from typing import Any
+
+from evaluation.scoring import trial as trial_scoring
+from evaluation.scoring.metrics import summarize_proportion
+
+
+def load_trials(trials_dir: pathlib.Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(trials_dir.glob("TRIAL-*.json"))
+    ]
+
+
+def _bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
+    outcomes = [record["scoring"]["outcome"] for record in records]
+    passes = sum(1 for outcome in outcomes if outcome == trial_scoring.PASS)
+    summary = summarize_proportion(passes, len(records))
+    return {
+        "trials": len(records),
+        "passed": passes,
+        "failed": sum(1 for outcome in outcomes if outcome == trial_scoring.FAIL),
+        "abstained": sum(1 for outcome in outcomes if outcome == trial_scoring.ABSTAINED),
+        "pass_rate": summary.proportion,
+        "wilson_lower": summary.lower,
+        "wilson_upper": summary.upper,
+        "confidence": summary.confidence,
+    }
+
+
+def partition(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Excluded trials are kept and reported, never quietly dropped.
+
+    A trial excluded for a stated methodological reason is evidence
+    about the method; deleting it would hide the reason it was run
+    wrong in the first place."""
+    included = [r for r in records if not r.get("excluded")]
+    excluded = [r for r in records if r.get("excluded")]
+    return included, excluded
+
+
+def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
+    records, excluded = partition(records)
+    fault_trials = [r for r in records if r["ground_truth"]["category"] is not None]
+    control_trials = [r for r in records if r["ground_truth"]["category"] is None]
+
+    by_experiment: dict[str, Any] = {}
+    for record in records:
+        by_experiment.setdefault(record["experiment"]["experiment_id"], []).append(record)
+
+    versions = {
+        record["pipeline"].get("correlation_version")
+        for record in records
+        if record["pipeline"].get("correlation_version")
+    }
+    thresholds = {
+        record["pipeline"].get("abstain_threshold")
+        for record in records
+        if record["pipeline"].get("abstain_threshold") is not None
+    }
+
+    return {
+        "total_trials": len(records),
+        "excluded_trials": [
+            {
+                "trial_id": record["trial_id"],
+                "experiment_id": record["experiment"]["experiment_id"],
+                "reason": record.get("excluded_reason"),
+            }
+            for record in excluded
+        ],
+        "fault_trials": _bucket(fault_trials) if fault_trials else None,
+        "negative_controls": _bucket(control_trials) if control_trials else None,
+        "false_positives": sum(
+            1 for record in control_trials if record["scoring"].get("false_positive")
+        ),
+        "by_experiment": {
+            experiment_id: _bucket(items) for experiment_id, items in sorted(by_experiment.items())
+        },
+        "correlation_versions": sorted(versions),
+        "abstain_thresholds": sorted(thresholds),
+    }
+
+
+def _format_bucket(name: str, bucket: dict[str, Any] | None) -> str:
+    if not bucket:
+        return f"| {name} | 0 | - | - | - | - |"
+    return (
+        f"| {name} | {bucket['trials']} | {bucket['passed']} | {bucket['abstained']} | "
+        f"{bucket['pass_rate']:.3f} | {bucket['wilson_lower']:.3f} - {bucket['wilson_upper']:.3f} |"
+    )
+
+
+def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> str:
+    records, _excluded = partition(records)
+    lines = [
+        "# IncidentGPT evaluation - RCA accuracy (rules only, no AI)",
+        "",
+        "Pipeline configuration: `rules_only`. No LLM and no retrieval are",
+        "involved in these numbers; this is the deterministic correlation",
+        "pipeline measured on its own, before any AI component is added as",
+        "an experimental treatment.",
+        "",
+        f"- Correlation version(s): {', '.join(summary['correlation_versions']) or 'n/a'}",
+        f"- Abstention threshold(s): {', '.join(str(t) for t in summary['abstain_thresholds']) or 'n/a'}",
+        f"- Total trials: {summary['total_trials']}",
+        "",
+        "## Results",
+        "",
+        "| Group | Trials | Passed | Abstained | Pass rate | 95% Wilson interval |",
+        "|---|---|---|---|---|---|",
+        _format_bucket("Injected faults", summary["fault_trials"]),
+        _format_bucket("Negative controls", summary["negative_controls"]),
+        "",
+        f"False positives on negative controls: **{summary['false_positives']}**",
+        "",
+        "Intervals are Wilson score intervals. At these trial counts the",
+        "normal approximation would run outside [0, 1] and collapse to zero",
+        "width at a perfect or zero pass rate, claiming a certainty the",
+        "sample size does not support.",
+        "",
+        "## By experiment",
+        "",
+        "| Experiment | Trials | Passed | Abstained | Pass rate | 95% Wilson interval |",
+        "|---|---|---|---|---|---|",
+    ]
+    for experiment_id, bucket in summary["by_experiment"].items():
+        lines.append(_format_bucket(experiment_id, bucket))
+
+    lines += [
+        "",
+        "## Trials",
+        "",
+        "| Trial | Experiment | Ground truth | Predicted | Score | Outcome | Snapshot |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for record in records:
+        correlation = record.get("correlation_result") or {}
+        scoring = record["scoring"]
+        lines.append(
+            f"| {record['trial_id']} "
+            f"| {record['experiment']['experiment_id']} "
+            f"| {record['ground_truth']['category'] or '(none)'} "
+            f"| {scoring.get('predicted_category') or '(abstained)'} "
+            f"| {correlation.get('top_score', '-')} "
+            f"| {scoring['outcome']} "
+            f"| {record.get('evidence_snapshot_id') or '-'} |"
+        )
+
+    if summary["excluded_trials"]:
+        lines += [
+            "",
+            "## Excluded trials",
+            "",
+            "Recorded but not counted, with the reason stated. They are kept",
+            "because a trial excluded for a methodological reason is evidence",
+            "about the method.",
+            "",
+            "| Trial | Experiment | Reason |",
+            "|---|---|---|",
+        ]
+        for item in summary["excluded_trials"]:
+            lines.append(
+                f"| {item['trial_id']} | {item['experiment_id']} | {item['reason']} |"
+            )
+
+    lines += [
+        "",
+        "## Limitations",
+        "",
+        "The counted negative controls ran on `inventory`, not on the",
+        "fault target `payment`. payment carries a deliberately tight 64Mi",
+        "limit -- the same property that makes it a reliable memory-exhaustion",
+        "target -- and it OOM-kills on its own between trials, so its evidence",
+        "window never stays clean long enough for a control to mean anything.",
+        "A workload tuned to fail readily under injection is a poor negative",
+        "control; the attempts on it are listed above as excluded. Confirming",
+        "abstention on a tightly-limited workload needs a service with the same",
+        "headroom profile but no injected faults.",
+        "",
+        "Ground truth here is synthetic: faults are injected by Chaos Mesh",
+        "into a single-host kind cluster. These results characterise the",
+        "evaluated incident classes under controlled conditions and do not",
+        "establish equivalent accuracy on arbitrary production incidents.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def write_report(
+    trials_dir: pathlib.Path, reports_dir: pathlib.Path
+) -> tuple[pathlib.Path, dict[str, Any]]:
+    records = load_trials(trials_dir)
+    summary = summarize(records)
+
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    (reports_dir / "rca-accuracy.json").write_text(
+        json.dumps({"summary": summary, "trials": records}, indent=2), encoding="utf-8"
+    )
+    markdown_path = reports_dir / "rca-accuracy.md"
+    markdown_path.write_text(render_markdown(records, summary), encoding="utf-8")
+    return markdown_path, summary

@@ -1,0 +1,167 @@
+{
+  "trial_id": "TRIAL-0009",
+  "started_at": "2026-09-09T21:06:19.447092+00:00",
+  "completed_at": "2026-09-09T21:07:50.045823+00:00",
+  "experiment": {
+    "experiment_id": "memory-exhaustion-100MB",
+    "description": "StressChaos memory stressor of 100MB against payment (64Mi limit)"
+  },
+  "ground_truth": {
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "payment",
+    "parameters": {
+      "size": "100MB",
+      "duration": "60s",
+      "workers": 1
+    },
+    "chaos_resource": "memory-exhaustion-100mb-aefa1955",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": false,
+    "pods": [
+      {
+        "pod": "payment-568dc9d476-6586z",
+        "ready": false,
+        "restart_count": 19
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.0",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 2,
+  "incident_ids": [
+    "bd54ffc1-664f-49ce-9b65-f21ac63465e3",
+    "d4a7e262-d20f-4aee-9332-a13958b19385"
+  ],
+  "prediction_incident_id": "bd54ffc1-664f-49ce-9b65-f21ac63465e3",
+  "evidence_snapshot_id": "EVT-bd54ffc1-664f-49ce-9b65-f21ac63465e3-v1",
+  "snapshot_hash": "350d4e4f2f0378a80fa731f580bafd9fac4ba3af533af9c9754f4e30554f917d",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.55,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "oom_killed",
+            "activation": 1.0,
+            "contribution": 0.45
+          },
+          {
+            "name": "restart_spike",
+            "activation": 0.5,
+            "contribution": 0.1
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.55,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:506",
+          "k8s_resource_event:510",
+          "k8s_resource_event:540",
+          "k8s_resource_event:566",
+          "k8s_resource_event:570",
+          "k8s_resource_event:588"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "memory_exhaustion",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.0"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": 1,
+      "detail": {
+        "max": 19,
+        "min": 18
+      },
+      "evidence_refs": [
+        "k8s_resource_event:506",
+        "k8s_resource_event:566"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 6,
+      "evidence_refs": [
+        "k8s_resource_event:506",
+        "k8s_resource_event:510",
+        "k8s_resource_event:540",
+        "k8s_resource_event:566",
+        "k8s_resource_event:570",
+        "k8s_resource_event:588"
+      ]
+    },
+    "cpu_throttled_pct": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "memory_peak_ratio": {
+      "value": 0.0157470703125,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": null,
+      "detail": {
+        "p99_baseline_ms": null,
+        "p99_incident_ms": null
+      },
+      "evidence_refs": []
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "PASS",
+    "rca_correct": true,
+    "abstained": false,
+    "false_positive": false,
+    "predicted_category": "memory_exhaustion"
+  }
+}

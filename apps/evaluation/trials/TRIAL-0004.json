@@ -1,0 +1,167 @@
+{
+  "trial_id": "TRIAL-0004",
+  "started_at": "2026-09-09T20:58:31.420083+00:00",
+  "completed_at": "2026-09-09T20:59:17.180853+00:00",
+  "experiment": {
+    "experiment_id": "negative-control",
+    "description": "No fault injected; an investigation is opened on a healthy payment pod"
+  },
+  "ground_truth": {
+    "category": null,
+    "taxonomy_status": "known",
+    "acceptable_labels": []
+  },
+  "fault": {
+    "injected": false,
+    "namespace": "demo",
+    "service": "payment",
+    "parameters": {},
+    "chaos_resource": null,
+    "investigated_pod": "payment-568dc9d476-6586z"
+  },
+  "baseline": {
+    "healthy": false,
+    "pods": [
+      {
+        "pod": "payment-568dc9d476-6586z",
+        "ready": false,
+        "restart_count": 17
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": false,
+    "recent_fault_rows": 10
+  },
+  "excluded": true,
+  "excluded_reason": "negative control ran with fault evidence still inside the lookback window",
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.0",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 2,
+  "incident_ids": [
+    "b48b753f-a130-48d7-b4cb-0512db223fc5",
+    "f6d16887-d489-483a-a427-20a3897d8c62"
+  ],
+  "prediction_incident_id": "b48b753f-a130-48d7-b4cb-0512db223fc5",
+  "evidence_snapshot_id": "EVT-b48b753f-a130-48d7-b4cb-0512db223fc5-v1",
+  "snapshot_hash": "29c4707b48e35c0f90d455e344627d0d7a270fca5f24f58fca060291b6599054",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.6589,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "oom_killed",
+            "activation": 1.0,
+            "contribution": 0.45
+          },
+          {
+            "name": "memory_pressure",
+            "activation": 0.3113,
+            "contribution": 0.1089
+          },
+          {
+            "name": "restart_spike",
+            "activation": 0.5,
+            "contribution": 0.1
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.6589,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:413",
+          "k8s_resource_event:448",
+          "k8s_resource_event:452",
+          "k8s_resource_event:455",
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "memory_exhaustion",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.0"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": 1,
+      "detail": {
+        "max": 17,
+        "min": 16
+      },
+      "evidence_refs": [
+        "k8s_resource_event:413",
+        "k8s_resource_event:448"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": 0.08581874300851242,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 4,
+      "evidence_refs": [
+        "k8s_resource_event:413",
+        "k8s_resource_event:448",
+        "k8s_resource_event:452",
+        "k8s_resource_event:455"
+      ]
+    },
+    "cpu_throttled_pct": {
+      "value": 0.2367120082218975,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.812255859375,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": null,
+      "detail": {
+        "p99_baseline_ms": null,
+        "p99_incident_ms": null
+      },
+      "evidence_refs": []
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "FAIL",
+    "rca_correct": false,
+    "abstained": false,
+    "false_positive": true,
+    "predicted_category": "memory_exhaustion"
+  }
+}

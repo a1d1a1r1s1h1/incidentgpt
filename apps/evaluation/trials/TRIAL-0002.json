@@ -1,0 +1,203 @@
+{
+  "trial_id": "TRIAL-0002",
+  "started_at": "2026-09-09T20:41:59.067250+00:00",
+  "completed_at": "2026-09-09T20:42:44.894947+00:00",
+  "experiment": {
+    "experiment_id": "negative-control",
+    "description": "No fault injected; an investigation is opened on a healthy payment pod"
+  },
+  "ground_truth": {
+    "category": null,
+    "taxonomy_status": "known",
+    "acceptable_labels": []
+  },
+  "fault": {
+    "injected": false,
+    "namespace": "demo",
+    "service": "payment",
+    "parameters": {},
+    "chaos_resource": null,
+    "investigated_pod": "payment-568dc9d476-6586z"
+  },
+  "baseline": {
+    "healthy": false,
+    "pods": [
+      {
+        "pod": "payment-568dc9d476-6586z",
+        "ready": false,
+        "restart_count": 15
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": false,
+    "recent_fault_rows": 23
+  },
+  "excluded": true,
+  "excluded_reason": "negative control ran with fault evidence still inside the lookback window",
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.0",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 4,
+  "incident_ids": [
+    "c0afb679-74ad-4d1c-8979-d11f570c5529",
+    "22f76232-b531-46fd-a5ab-2dbcb809c3ba",
+    "41fb2be4-f648-4a64-9229-50b24c1fc8de",
+    "4666016f-bafc-472f-af19-ab06d23831b1"
+  ],
+  "prediction_incident_id": "c0afb679-74ad-4d1c-8979-d11f570c5529",
+  "evidence_snapshot_id": "EVT-c0afb679-74ad-4d1c-8979-d11f570c5529-v1",
+  "snapshot_hash": "55d513d6ce0719de45e8aecd1b8262ff33916a5664ae97c0efaa46c76038f724",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.7588,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "oom_killed",
+            "activation": 1.0,
+            "contribution": 0.45
+          },
+          {
+            "name": "memory_pressure",
+            "activation": 0.311,
+            "contribution": 0.1088
+          },
+          {
+            "name": "restart_spike",
+            "activation": 1.0,
+            "contribution": 0.2
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.7588,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:279",
+          "k8s_resource_event:283",
+          "k8s_resource_event:284",
+          "k8s_resource_event:288",
+          "k8s_resource_event:291",
+          "k8s_resource_event:292",
+          "k8s_resource_event:296",
+          "k8s_resource_event:299",
+          "k8s_resource_event:300",
+          "k8s_resource_event:304",
+          "k8s_resource_event:321",
+          "k8s_resource_event:322",
+          "k8s_resource_event:326",
+          "k8s_resource_event:344",
+          "k8s_resource_event:361",
+          "k8s_resource_event:365",
+          "k8s_resource_event:382",
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "cpu_throttling",
+            "activation": 0.1346,
+            "contribution": 0.0673
+          }
+        ],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0673,
+        "supporting_evidence_refs": [
+          "prometheus:cpu_throttled_pct"
+        ]
+      }
+    ],
+    "top_category": "memory_exhaustion",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.0"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": 5,
+      "detail": {
+        "max": 15,
+        "min": 10
+      },
+      "evidence_refs": [
+        "k8s_resource_event:279",
+        "k8s_resource_event:361"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": 0.11928265136867451,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 17,
+      "evidence_refs": [
+        "k8s_resource_event:279",
+        "k8s_resource_event:283",
+        "k8s_resource_event:284",
+        "k8s_resource_event:288",
+        "k8s_resource_event:291",
+        "k8s_resource_event:292",
+        "k8s_resource_event:296",
+        "k8s_resource_event:299",
+        "k8s_resource_event:300",
+        "k8s_resource_event:304",
+        "k8s_resource_event:321",
+        "k8s_resource_event:322",
+        "k8s_resource_event:326",
+        "k8s_resource_event:344",
+        "k8s_resource_event:361",
+        "k8s_resource_event:365",
+        "k8s_resource_event:382"
+      ]
+    },
+    "cpu_throttled_pct": {
+      "value": 0.5538461538461539,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.81219482421875,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": null,
+      "detail": {
+        "p99_baseline_ms": null,
+        "p99_incident_ms": null
+      },
+      "evidence_refs": []
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "FAIL",
+    "rca_correct": false,
+    "abstained": false,
+    "false_positive": true,
+    "predicted_category": "memory_exhaustion"
+  }
+}
