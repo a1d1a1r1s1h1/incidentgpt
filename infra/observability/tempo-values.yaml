@@ -1,0 +1,31 @@
+tempo:
+  resources:
+    requests: {cpu: "100m", memory: "256Mi"}
+    limits: {cpu: "500m", memory: "512Mi"}
+  # Single-binary mode with local filesystem storage -- same rationale
+  # as Loki, no object-store dependency needed for a dev/eval cluster.
+  storage:
+    trace:
+      backend: local
+      local:
+        path: /var/tempo/traces
+  retention: 24h
+
+persistence:
+  enabled: true
+  size: 5Gi
+
+# Only OTLP is needed -- the demo app's OTel SDK exports OTLP/gRPC.
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true
+  jaeger:
+    thriftHttp:
+      enabled: false
+  zipkin:
+    enabled: false
+  opencensus:
+    enabled: false
