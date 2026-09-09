@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: webhook-receiver
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: webhook-receiver}
+  template:
+    metadata:
+      labels: {app: webhook-receiver}
+    spec:
+      containers:
+        - name: webhook-receiver
+          image: incidentgpt-demo/webhook-receiver:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          resources:
+            requests: {cpu: "25m", memory: "32Mi"}
+            limits: {cpu: "100m", memory: "64Mi"}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: webhook-receiver
+  namespace: monitoring
+spec:
+  selector: {app: webhook-receiver}
+  ports: [{port: 8000, targetPort: 8000}]

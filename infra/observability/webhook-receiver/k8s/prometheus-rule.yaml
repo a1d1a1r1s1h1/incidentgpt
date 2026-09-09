@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-memory-exhaustion
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: demo-memory-exhaustion
+      rules:
+        - alert: DemoContainerMemoryNearLimit
+          # cAdvisor's container_spec_memory_limit_bytes is not exposed by
+          # this cluster's cAdvisor build (verified empty) -- use
+          # kube-state-metrics' kube_pod_container_resource_limits instead,
+          # joined on namespace/pod/container.
+          expr: |
+            (
+              container_memory_working_set_bytes{namespace="demo", container!="", container!="POD"}
+              /
+              on(namespace, pod, container) kube_pod_container_resource_limits{namespace="demo", resource="memory", container!=""}
+            ) > 0.9
+          for: 30s
+          labels:
+            severity: warning
+            failure_family: memory_exhaustion
+          annotations:
+            summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} is near its memory limit"
+            description: "Memory usage ratio is {{ $value | printf \"%.2f\" }} (>0.9) for {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }}"

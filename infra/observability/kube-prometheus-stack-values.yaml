@@ -28,6 +28,15 @@ alertmanager:
     resources:
       requests: {cpu: "50m", memory: "64Mi"}
       limits: {cpu: "200m", memory: "128Mi"}
+    alertmanagerConfigSelector: {}
+    alertmanagerConfigNamespaceSelector: {}
+    # Without this, AlertmanagerConfig routes get an automatic
+    # namespace-label matcher injected (matching the CR's own
+    # namespace) -- which would break routing here, since our alert's
+    # `namespace` label comes from the PromQL query (`demo`), not from
+    # where the AlertmanagerConfig itself lives (`monitoring`).
+    alertmanagerConfigMatcherStrategy:
+      type: None
 
 grafana:
   enabled: true

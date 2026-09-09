@@ -1,0 +1,26 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: demo-webhook-route
+  namespace: monitoring
+  labels:
+    # kube-prometheus-stack's Alertmanager CR watches all namespaces/
+    # labels (alertmanagerConfigSelector: {}), so no specific label is
+    # strictly required, but this documents intent.
+    alertmanagerConfig: demo-webhook-route
+spec:
+  route:
+    receiver: webhook-receiver
+    groupBy: ["alertname"]
+    groupWait: 10s
+    groupInterval: 30s
+    repeatInterval: 5m
+    matchers:
+      - name: failure_family
+        value: memory_exhaustion
+        matchType: "="
+  receivers:
+    - name: webhook-receiver
+      webhookConfigs:
+        - url: "http://webhook-receiver.monitoring.svc.cluster.local:8000/webhook"
+          sendResolved: true
