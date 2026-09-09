@@ -59,7 +59,20 @@ def _restart_spike(summary: dict[str, Any]) -> float:
 
 
 def _cpu_throttling(summary: dict[str, Any]) -> float:
-    return ramp(feature_value(summary, "cpu_throttled_pct"), 0.10, 0.50)
+    """Ramp starts above the cluster's healthy baseline, not at zero.
+
+    Calibrated against observed non-fault behaviour: the demo services
+    run on a deliberately tight 250m CPU limit, and a *healthy* pod
+    under load already throttles around 0.29-0.39. Ramping from 0.10
+    scored those pods ~0.36 -- over the abstention threshold -- which
+    would have manufactured cpu_throttling false positives on
+    negative-control trials. Routine limit-induced throttling must
+    score zero; only throttling well past the baseline is a root cause.
+
+    Like the abstention threshold, this bound is environment-dependent
+    and must be frozen before the held-out evaluation set is run.
+    """
+    return ramp(feature_value(summary, "cpu_throttled_pct"), 0.50, 0.90)
 
 
 def _cpu_at_limit(summary: dict[str, Any]) -> float:

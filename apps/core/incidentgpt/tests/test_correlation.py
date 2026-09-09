@@ -66,12 +66,28 @@ def test_memory_exhaustion_carries_supporting_refs():
 
 def test_cpu_throttling_clear_positive_scores_high():
     summary = _summary(
-        cpu_throttled_pct=(0.62, ["prometheus:cpu_throttled_pct"]),
+        cpu_throttled_pct=(0.95, ["prometheus:cpu_throttled_pct"]),
         cpu_usage_ratio=(0.99, ["prometheus:cpu_usage_ratio"]),
         p99_latency_delta=(1.4, ["tempo:abc"]),
         error_rate_delta=(None, []),
     )
     assert _score("cpu_throttling", summary) >= 0.95
+
+
+def test_healthy_but_cpu_limited_pod_does_not_reach_a_diagnosis():
+    """Regression: the demo pods run on a tight 250m limit, so a
+    healthy pod already throttles ~0.29-0.39. That scored 0.36 and
+    crossed the abstention threshold before the ramp was recalibrated
+    -- a false positive on what is simply a CPU-limited pod."""
+    healthy_but_throttled = _summary(
+        oom_killed_count=(0, []),
+        memory_peak_ratio=(0.69, ["prometheus:memory_ratio"]),
+        restart_delta=(0, []),
+        cpu_throttled_pct=(0.39, ["prometheus:cpu_throttled_pct"]),
+        cpu_usage_ratio=(0.06, []),
+    )
+    assert _score("cpu_throttling", healthy_but_throttled) == 0.0
+    assert engine.correlate(healthy_but_throttled)["decision"] == "no_diagnosis"
 
 
 def test_cpu_throttling_clear_negative_scores_zero():
@@ -86,7 +102,7 @@ def test_cpu_throttling_clear_negative_scores_zero():
 
 def test_cpu_throttling_borderline_lands_between():
     summary = _summary(
-        cpu_throttled_pct=(0.30, ["prometheus:cpu_throttled_pct"]),
+        cpu_throttled_pct=(0.65, ["prometheus:cpu_throttled_pct"]),
         cpu_usage_ratio=(0.06, []),
         p99_latency_delta=(None, []),
         error_rate_delta=(None, []),
@@ -164,14 +180,14 @@ def test_ranking_updates_when_evidence_changes_between_ticks():
         oom_killed_count=(0, []),
         memory_peak_ratio=(0.70, []),
         restart_delta=(0, []),
-        cpu_throttled_pct=(0.45, ["prometheus:cpu_throttled_pct"]),
+        cpu_throttled_pct=(0.85, ["prometheus:cpu_throttled_pct"]),
         cpu_usage_ratio=(0.92, ["prometheus:cpu_usage_ratio"]),
     )
     tick_two = _summary(
         oom_killed_count=(3, ["k8s_resource_event:9"]),
         memory_peak_ratio=(0.97, ["prometheus:memory_ratio"]),
         restart_delta=(3, ["k8s_resource_event:10"]),
-        cpu_throttled_pct=(0.45, ["prometheus:cpu_throttled_pct"]),
+        cpu_throttled_pct=(0.85, ["prometheus:cpu_throttled_pct"]),
         cpu_usage_ratio=(0.92, ["prometheus:cpu_usage_ratio"]),
     )
 
