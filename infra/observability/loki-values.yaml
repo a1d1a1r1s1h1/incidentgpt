@@ -1,0 +1,50 @@
+# Single-binary Loki with filesystem storage -- simplest mode for a
+# solo dev/eval cluster, no object-store (minio/S3) dependency.
+deploymentMode: SingleBinary
+
+loki:
+  commonConfig:
+    replication_factor: 1
+  schemaConfig:
+    configs:
+      - from: "2024-01-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  storage:
+    type: filesystem
+  auth_enabled: false
+
+singleBinary:
+  replicas: 1
+  resources:
+    requests: {cpu: "100m", memory: "256Mi"}
+    limits: {cpu: "500m", memory: "512Mi"}
+  persistence:
+    # Loki's container runs with a read-only root filesystem and needs
+    # a writable volume at /var/loki (index/WAL/ruler storage) even in
+    # single-binary + filesystem-object-store mode -- persistence
+    # cannot be disabled outright, just kept small since this is a
+    # dev/eval cluster.
+    enabled: true
+    size: 5Gi
+
+# Not needed with SingleBinary mode / no object storage.
+minio:
+  enabled: false
+backend:
+  replicas: 0
+read:
+  replicas: 0
+write:
+  replicas: 0
+
+test:
+  enabled: false
+lokiCanary:
+  enabled: false
+gateway:
+  enabled: false
