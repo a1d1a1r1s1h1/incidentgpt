@@ -7,14 +7,14 @@ an experimental treatment.
 
 - Correlation version(s): 1.0
 - Abstention threshold(s): 0.35
-- Total trials: 12
+- Total trials: 13
 
 ## Results
 
 | Group | Trials | Passed | Abstained | Pass rate | 95% Wilson interval |
 |---|---|---|---|---|---|
 | Injected faults | 10 | 10 | 0 | 1.000 | 0.722 - 1.000 |
-| Negative controls | 2 | 2 | 0 | 1.000 | 0.342 - 1.000 |
+| Negative controls | 3 | 3 | 0 | 1.000 | 0.439 - 1.000 |
 
 False positives on negative controls: **0**
 
@@ -30,6 +30,7 @@ sample size does not support.
 | memory-exhaustion-100MB | 4 | 4 | 0 | 1.000 | 0.510 - 1.000 |
 | memory-exhaustion-150MB | 3 | 3 | 0 | 1.000 | 0.439 - 1.000 |
 | memory-exhaustion-80MB | 3 | 3 | 0 | 1.000 | 0.439 - 1.000 |
+| negative-control | 1 | 1 | 0 | 1.000 | 0.207 - 1.000 |
 | negative-control-inventory | 2 | 2 | 0 | 1.000 | 0.342 - 1.000 |
 
 ## Trials
@@ -47,6 +48,7 @@ sample size does not support.
 | TRIAL-0011 | memory-exhaustion-80MB | memory_exhaustion | memory_exhaustion | 0.6614 | PASS | EVT-5c98c25f-8a31-4e3b-a974-eb055fae4c57-v1 |
 | TRIAL-0012 | memory-exhaustion-100MB | memory_exhaustion | memory_exhaustion | 0.5614 | PASS | EVT-f6934ccf-8f89-4a40-8938-a64e3427a170-v1 |
 | TRIAL-0013 | memory-exhaustion-150MB | memory_exhaustion | memory_exhaustion | 0.5614 | PASS | EVT-9af45f91-dfe8-402b-9b01-d07b9b6690cf-v1 |
+| TRIAL-0014 | negative-control | (none) | (abstained) | 0.1093 | PASS | EVT-3644f83a-0e67-4481-b1aa-396db6541158-v1 |
 | TRIAL-0099 | negative-control-inventory | (none) | (abstained) | 0.0 | PASS | EVT-039c6b11-6f04-49c8-9754-c1b9d2ef0e44-v1 |
 
 ## Excluded trials
@@ -62,15 +64,20 @@ about the method.
 
 ## Limitations
 
-The counted negative controls ran on `inventory`, not on the
-fault target `payment`. payment carries a deliberately tight 64Mi
-limit -- the same property that makes it a reliable memory-exhaustion
-target -- and it OOM-kills on its own between trials, so its evidence
-window never stays clean long enough for a control to mean anything.
-A workload tuned to fail readily under injection is a poor negative
-control; the attempts on it are listed above as excluded. Confirming
-abstention on a tightly-limited workload needs a service with the same
-headroom profile but no injected faults.
+Negative controls ran on both `inventory` (never faulted) and
+`payment` (the fault target). The payment control is the harder of
+the two: its tight 64Mi limit leaves baseline memory ratio around
+0.81, which is precisely the shape a memory-exhaustion false
+positive would take. With a verified-clean evidence window it
+scored 0.109 -- partial memory_pressure activation and nothing
+else -- and abstained.
+
+The operational cost of that control is worth noting: payment
+OOM-kills on its own between trials, so clean windows for it are
+scarce and two earlier attempts were auto-excluded for contaminated
+evidence (listed above). A workload tuned to fail readily under
+injection is an awkward negative-control target even when it is a
+valid one.
 
 Ground truth here is synthetic: faults are injected by Chaos Mesh
 into a single-host kind cluster. These results characterise the
