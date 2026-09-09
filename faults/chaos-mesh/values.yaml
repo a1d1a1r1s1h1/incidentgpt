@@ -1,0 +1,17 @@
+# kind nodes run containerd, not Docker, so the chaos daemon needs the
+# containerd socket path rather than the default Docker socket -- with
+# the wrong runtime the daemon starts but every experiment fails to
+# attach to the target container.
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+
+dashboard:
+  create: true
+  securityMode: false
+
+controllerManager:
+  replicaCount: 1
+
+dnsServer:
+  create: false

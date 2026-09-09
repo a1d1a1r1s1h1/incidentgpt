@@ -1,0 +1,21 @@
+# Memory-exhaustion fault for the payment service.
+#
+# `size` is the parameter varied across trials. payment runs with a
+# 64Mi limit and ~46Mi baseline usage, so anything above ~20MB pushes
+# the cgroup past its limit.
+apiVersion: chaos-mesh.org/v1alpha1
+kind: StressChaos
+metadata:
+  name: payment-memory-exhaustion
+  namespace: demo
+spec:
+  mode: one
+  selector:
+    namespaces: [demo]
+    labelSelectors:
+      app: payment
+  stressors:
+    memory:
+      workers: 1
+      size: 100MB
+  duration: 60s
