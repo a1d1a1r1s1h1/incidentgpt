@@ -180,6 +180,42 @@ def test_dependency_error_correlation_only_flags_downstream_pods():
     assert evidence.extract_dependency_error_correlation(rows, set())["value"] is False
 
 
+def test_dependency_error_correlation_ignores_failures_from_before_the_incident():
+    """A dependency that broke during an earlier experiment and has
+    since recovered is still inside the ten-minute lookback. Without
+    the time bound this fired True on a latency incident where nothing
+    had errored at all, on OOM rows a previous trial left behind."""
+    stale = {**_pod_row(1, "OOMKilled", offset_seconds=-400), "resource_name": "inventory-xyz"}
+    fresh = {**_pod_row(2, "OOMKilled", offset_seconds=20), "resource_name": "inventory-xyz"}
+
+    assert (
+        evidence.extract_dependency_error_correlation([stale], {"inventory-xyz"}, DETECTED_AT)[
+            "value"
+        ]
+        is False
+    )
+    assert (
+        evidence.extract_dependency_error_correlation([fresh], {"inventory-xyz"}, DETECTED_AT)[
+            "value"
+        ]
+        is True
+    )
+
+
+def test_dependency_error_correlation_ignores_event_rows():
+    """Kubernetes re-emits Event objects on update with a current
+    timestamp, so a long-resolved Event resurfaces looking fresh."""
+    row = {
+        **_pod_row(1, "Unhealthy", offset_seconds=20),
+        "resource_kind": "Event",
+        "resource_name": "inventory-xyz",
+    }
+    feature = evidence.extract_dependency_error_correlation(
+        [row], {"inventory-xyz"}, DETECTED_AT
+    )
+    assert feature["value"] is False
+
+
 def test_build_evidence_summary_returns_all_features_with_refs():
     raw = RawEvidence(
         metrics={**_prom("memory_ratio", [[1, "0.97"]]), **_prom("cpu_throttled_pct", [[1, "0.02"]])},
@@ -247,43 +283,70 @@ def _service_trace(trace_id, by_service):
     }
 
 
-def test_downstream_latency_share_measures_time_spent_waiting():
-    # checkout root spans 100ms; 90ms of it is the payment call.
-    trace = _service_trace(
-        "t1",
+def _real_shape(trace_id, root_ms, call_ms, callee_ms=None):
+    """The span tree OTel actually produces, verified against Tempo:
+
+        checkout SERVER (root)
+          checkout CLIENT   <- the caller's own outbound span
+            payment SERVER  <- the callee, a *grandchild* of the root
+
+    Tests written against an imagined root -> callee-span tree passed
+    while the feature returned 0.0 on every real trace.
+    """
+    callee = [] if callee_ms is None else [_span("c", "b", 1.0, 1.0 + callee_ms / 1000)]
+    return _service_trace(
+        trace_id,
         {
-            "checkout": [_span("a", None, 1, 1.1)],
-            "payment": [_span("b", "a", 1.005, 1.095)],
+            "checkout": [
+                _span("a", None, 1, 1 + root_ms / 1000, kind="SPAN_KIND_SERVER"),
+                _span("b", "a", 1.0, 1.0 + call_ms / 1000, kind="SPAN_KIND_CLIENT"),
+            ],
+            "payment": callee,
         },
     )
-    feature = evidence.extract_downstream_latency_share([trace], DETECTED_AT)
+
+
+def test_downstream_latency_share_measures_time_spent_waiting():
+    # 100ms at checkout, 90ms of it inside the call to payment.
+    feature = evidence.extract_downstream_latency_share(
+        [_real_shape("t1", root_ms=100, call_ms=90, callee_ms=5)], DETECTED_AT
+    )
     assert 0.88 < feature["value"] < 0.92
     assert feature["evidence_refs"] == ["tempo:t1"]
 
 
 def test_downstream_latency_share_is_low_when_the_caller_does_the_work():
-    """The CPU-throttling shape: same elevated latency, but the time is
-    spent locally, so this must not look like a network problem."""
+    """The CPU-throttling shape: latency just as high, but spent
+    locally, so it must not read as a network problem."""
+    feature = evidence.extract_downstream_latency_share(
+        [_real_shape("t2", root_ms=100, call_ms=5, callee_ms=4)], DETECTED_AT
+    )
+    assert feature["value"] < 0.10
+
+
+def test_downstream_latency_share_ignores_the_services_own_internal_work():
+    """An internal child is the service computing, not waiting."""
     trace = _service_trace(
-        "t2",
+        "t3",
         {
-            "checkout": [_span("a", None, 1, 1.1)],
-            "payment": [_span("b", "a", 1.0, 1.005)],
+            "checkout": [
+                _span("a", None, 1, 1.1, kind="SPAN_KIND_SERVER"),
+                _span("b", "a", 1.0, 1.09, kind="SPAN_KIND_INTERNAL"),
+            ]
         },
     )
-    assert evidence.extract_downstream_latency_share([trace], DETECTED_AT)["value"] < 0.10
-
-
-def test_downstream_latency_share_ignores_same_service_children():
-    """An internal child span is the service's own work, not a wait."""
-    trace = _service_trace("t3", {"checkout": [_span("a", None, 1, 1.1), _span("b", "a", 1.0, 1.09)]})
     assert evidence.extract_downstream_latency_share([trace], DETECTED_AT)["value"] == 0.0
 
 
 def test_downstream_latency_share_ignores_pre_incident_traces():
     trace = _service_trace(
         "t4",
-        {"checkout": [_span("a", None, -300, -299.9)], "payment": [_span("b", "a", -300, -299.9)]},
+        {
+            "checkout": [
+                _span("a", None, -300, -299.9, kind="SPAN_KIND_SERVER"),
+                _span("b", "a", -300, -299.9, kind="SPAN_KIND_CLIENT"),
+            ]
+        },
     )
     feature = evidence.extract_downstream_latency_share([trace], DETECTED_AT)
     assert feature["value"] is None

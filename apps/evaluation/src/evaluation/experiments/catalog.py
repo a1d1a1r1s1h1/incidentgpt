@@ -49,6 +49,12 @@ def network_delay_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
     all: if `checkout` itself were slowed, the extra time would show up
     as the caller's own work and the trace would look like local
     slowness rather than a wait on a dependency.
+
+    `direction: to` is the only legal value with no `target` -- Chaos
+    Mesh's admission webhook rejects `from` and `both` outright, since
+    netem can only shape traffic on an interface it owns. It is also
+    the direction that matters here: delaying what payment sends back
+    is precisely what checkout experiences as a slow dependency.
     """
     return {
         "apiVersion": "chaos-mesh.org/v1alpha1",
@@ -58,7 +64,7 @@ def network_delay_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
             "action": "delay",
             "mode": "all",
             "selector": _selector(fault),
-            "direction": "both",
+            "direction": "to",
             "delay": {
                 "latency": fault.parameters["latency"],
                 "correlation": "0",

@@ -29,7 +29,10 @@ from incidentgpt.context.schemas import RawEvidence
 logger = logging.getLogger(__name__)
 
 LOOKBACK = datetime.timedelta(minutes=10)
-MAX_TRACES = 20
+# Per half of the window, not per window: the baseline and incident
+# sides are searched separately so both sides of every trace delta
+# are actually sampled.
+MAX_TRACES_PER_HALF = 20
 
 
 @dataclass
@@ -142,6 +145,7 @@ def gather_raw_evidence(
     namespace: str,
     scope: dict[str, Any],
     pods: dict[str, set[str]],
+    detected_at: datetime.datetime,
     window_start: datetime.datetime,
     window_end: datetime.datetime,
 ) -> tuple[RawEvidence, dict[str, Any]]:
@@ -167,14 +171,43 @@ def gather_raw_evidence(
         except Exception:
             logger.exception("loki query failed")
 
-    try:
-        trace_ids = clients.tempo.search_trace_ids(window_start, window_end, limit=MAX_TRACES)
-        for trace_id in trace_ids:
-            raw.traces.append({"traceID": trace_id, "trace": clients.tempo.get_trace(trace_id)})
-        pointers["trace_ids"] = trace_ids
-    except Exception:
-        logger.exception("tempo query failed")
-        pointers["trace_ids"] = []
+    # Sample the two halves separately rather than taking one slice of
+    # the whole window.
+    #
+    # Every trace feature is a before/after comparison split at
+    # detected_at, and a single capped search gives no guarantee that
+    # both halves are represented -- Tempo's ordering within a window
+    # is not something to depend on. Under steady load a 12-minute
+    # window holds several hundred traces, and the 20 sampled for one
+    # latency incident landed entirely on the baseline side: both
+    # p99_latency_delta and downstream_latency_share came back None on
+    # an incident whose traces plainly showed the injected fault.
+    # Querying each half explicitly makes the sample balanced by
+    # construction instead of by luck.
+    trace_ids: list[str] = []
+    for label, (start, end) in (
+        ("baseline", (window_start, detected_at)),
+        ("incident", (detected_at, window_end)),
+    ):
+        if end <= start:
+            continue
+        try:
+            found = clients.tempo.search_trace_ids(start, end, limit=MAX_TRACES_PER_HALF)
+        except Exception:
+            logger.exception("tempo %s search failed", label)
+            continue
+        for trace_id in found:
+            if trace_id in trace_ids:
+                continue
+            try:
+                raw.traces.append(
+                    {"traceID": trace_id, "trace": clients.tempo.get_trace(trace_id)}
+                )
+            except Exception:
+                logger.exception("tempo trace fetch failed for %s", trace_id)
+                continue
+            trace_ids.append(trace_id)
+    pointers["trace_ids"] = trace_ids
 
     try:
         raw.k8s_resource_events = repository.fetch_k8s_resource_events(
@@ -204,7 +237,7 @@ def build_context(
 
     pods = resolve_scoped_pods(clients.k8s_core, namespace, scope)
     raw, pointers = gather_raw_evidence(
-        clients, conn, namespace, scope, pods, window_start, window_end
+        clients, conn, namespace, scope, pods, detected_at, window_start, window_end
     )
     summary = evidence.build_evidence_summary(
         raw, detected_at, window_start, window_end, downstream_pods=pods["downstream"]

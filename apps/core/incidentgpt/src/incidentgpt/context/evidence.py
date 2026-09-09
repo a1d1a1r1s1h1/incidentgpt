@@ -216,12 +216,29 @@ def extract_recent_deploy_diff(
 
 
 def extract_dependency_error_correlation(
-    k8s_rows: list[dict[str, Any]], downstream_pods: set[str]
+    k8s_rows: list[dict[str, Any]],
+    downstream_pods: set[str],
+    split_at: datetime.datetime | None = None,
 ) -> dict[str, Any]:
+    """Whether a downstream pod failed *during* this incident.
+
+    Scoped to the incident window and to Pod rows, both for reasons
+    found the hard way. The lookback reaches ten minutes back, so
+    without the time bound a dependency that broke during an earlier
+    experiment and has long since recovered still reads as failing now
+    -- this fired True on a latency incident where nothing had errored
+    at all, purely on OOM rows left behind by a previous trial. And
+    Kubernetes re-emits Event objects on update with a fresh
+    timestamp, so a resolved Event resurfaces looking current; only
+    Pod-status rows report what is true at the moment they are written.
+    """
     refs = [
         f"k8s_resource_event:{row['id']}"
         for row in k8s_rows
-        if row.get("reason") and row.get("resource_name") in downstream_pods
+        if row.get("reason")
+        and row.get("resource_kind") == "Pod"
+        and row.get("resource_name") in downstream_pods
+        and (split_at is None or row["timestamp"] >= split_at)
     ]
     return _feature(bool(refs), refs)
 
@@ -283,6 +300,14 @@ def extract_downstream_latency_share(
     latency means the caller itself was slow, which is what CPU
     throttling looks like. Only incident-window roots are measured, so
     this stays None until an enrichment tick has traces to read.
+
+    A child counts as a wait when it is an outbound client call *or*
+    belongs to another service. Both halves are needed. In a real OTel
+    trace the root's direct children are the caller's own client spans
+    -- the callee's server span is a grandchild -- so testing service
+    ownership alone returns 0.0 for every well-formed trace. And the
+    client half alone would miss a callee that is instrumented but
+    whose caller is not.
     """
     split_ns = split_at.timestamp() * 1e9
     shares: list[float] = []
@@ -306,7 +331,7 @@ def extract_downstream_latency_share(
             for child_id, child in spans.items():
                 if child.get("parentSpanId") != span_id:
                     continue
-                if services.get(child_id) == root_service:
+                if not _is_client_span(child) and services.get(child_id) == root_service:
                     continue
                 child_bounds = _span_bounds(child)
                 if child_bounds is not None:
@@ -490,7 +515,7 @@ def build_evidence_summary(
         "error_rate_delta": extract_error_rate_delta(raw.logs, detected_at, window_start, window_end),
         "recent_deploy_diff": extract_recent_deploy_diff(rows, detected_at),
         "dependency_error_correlation": extract_dependency_error_correlation(
-            rows, downstream_pods or set()
+            rows, downstream_pods or set(), detected_at
         ),
         "downstream_latency_share": extract_downstream_latency_share(raw.traces, detected_at),
         "downstream_error_origin": extract_downstream_error_origin(raw.traces, detected_at),
