@@ -20,6 +20,8 @@ import psycopg
 
 from incidentgpt.context import builder, repository
 from incidentgpt.context.builder import ContextClients
+from incidentgpt.correlation import engine as correlation_engine
+from incidentgpt.correlation import repository as correlation_repository
 from incidentgpt.detector import repository as detector_repository
 
 logger = logging.getLogger(__name__)
@@ -47,8 +49,13 @@ def run_enrichment_tick(
     scope: dict[str, Any] | None,
     completed_ticks: int,
 ) -> dict[str, Any]:
-    """Rebuilds context over a window extended to now and stores the
-    refreshed evidence summary. Returns the summary."""
+    """Rebuilds context over a window extended to now, stores the
+    refreshed evidence summary, and re-runs correlation against it.
+
+    Correlation re-runs on every tick rather than once at detection:
+    new evidence can reorder the hypotheses, and a weak early lead
+    should be able to lose to something that only becomes visible
+    later."""
     _raw, summary, pointers = builder.build_context(clients, conn, scope or {}, detected_at)
     repository.update_evidence(conn, incident_id, summary, pointers)
 
@@ -61,6 +68,22 @@ def run_enrichment_tick(
         actor_type="system",
         payload={"tick": ticks, "window": pointers.get("window")},
     )
+
+    correlation_result = correlation_engine.correlate(summary)
+    correlation_repository.update_correlation(conn, incident_id, correlation_result)
+    detector_repository.append_event(
+        conn,
+        incident_id,
+        "correlated",
+        actor_type="system",
+        payload={
+            "tick": ticks,
+            "decision": correlation_result["decision"],
+            "top_category": correlation_result["top_category"],
+            "top_score": correlation_result["top_score"],
+        },
+    )
+
     conn.commit()
     return summary
 
