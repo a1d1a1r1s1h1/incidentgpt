@@ -32,12 +32,22 @@ class FaultDefinition:
     # labelled a network fault, and failed_deployment is scripted
     # rather than injected through Chaos Mesh at all.
     injector: str = "stress_chaos"
+    # Where the incident is expected to surface, when that is not the
+    # service the fault is applied to. Delaying `payment` is observed
+    # by `checkout`, which is the one whose requests get slow: the
+    # delayed service itself looks perfectly healthy. Defaults to
+    # `service`, which is right for faults a pod suffers directly.
+    observed_on: str | None = None
     # `known` vs `unknown_to_rules`: an unknown fault is expected to
     # exercise abstention rather than produce a taxonomy label.
     taxonomy_status: str = "known"
     # Diagnoses are normalized against these before scoring, so a
     # correct answer phrased differently is not counted wrong.
     acceptable_labels: tuple[str, ...] = ()
+
+    @property
+    def observed_service(self) -> str:
+        return self.observed_on or self.service
 
 
 @dataclass(frozen=True)

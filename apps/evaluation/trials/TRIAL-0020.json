@@ -1,0 +1,62 @@
+{
+  "trial_id": "TRIAL-0020",
+  "started_at": "2026-09-09T22:14:42.281679+00:00",
+  "completed_at": "2026-09-09T22:17:57.940114+00:00",
+  "experiment": {
+    "experiment_id": "network-latency-500ms",
+    "description": "NetworkChaos delay of 500ms on payment, observed by checkout"
+  },
+  "ground_truth": {
+    "category": "network_latency",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "network_latency"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "payment",
+    "parameters": {
+      "latency": "500ms",
+      "duration": "120s"
+    },
+    "chaos_resource": "network-latency-500ms-8f3dc8e7",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "payment-7ccff5fd8-9dl45",
+        "ready": true,
+        "restart_count": 0
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": null,
+    "abstain_threshold": null
+  },
+  "incidents_opened": 0,
+  "incident_ids": [],
+  "prediction_incident_id": null,
+  "evidence_snapshot_id": null,
+  "snapshot_hash": null,
+  "correlation_result": null,
+  "evidence_summary": null,
+  "scoring": {
+    "outcome": "ABSTAINED",
+    "rca_correct": false,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  }
+}

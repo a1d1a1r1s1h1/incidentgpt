@@ -35,6 +35,18 @@ def stress_chaos_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
     }
 
 
+# Long enough for the metric-based alerts to fire.
+#
+# The latency and error-rate rules average over a 2-minute window and
+# then hold `for: 30s`, so nothing can fire until roughly 150 seconds
+# in. A 120-second fault expired before its own alert could trigger,
+# and the trial recorded zero incidents opened -- a detection gap that
+# looked exactly like the pipeline failing to notice. The fault has to
+# outlive the window that measures it.
+FAULT_DURATION = "300s"
+DETECTION_TIMEOUT = 300
+
+
 def _selector(fault: FaultDefinition, service: str | None = None) -> dict[str, Any]:
     return {
         "namespaces": [fault.namespace],
@@ -222,11 +234,13 @@ def _network_latency(latency: str) -> ExperimentDefinition:
             category="network_latency",
             namespace="demo",
             service="payment",
-            parameters={"latency": latency, "duration": "120s"},
+            parameters={"latency": latency, "duration": FAULT_DURATION},
             injector="network_delay",
+            observed_on="checkout",
             taxonomy_status="known",
             acceptable_labels=("network_latency",),
         ),
+        detection_timeout_seconds=DETECTION_TIMEOUT,
     )
 
 
@@ -243,11 +257,13 @@ DEPENDENCY_OUTAGE_INVENTORY = ExperimentDefinition(
         category="dependency_outage",
         namespace="demo",
         service="inventory",
-        parameters={"caller": "checkout", "callee": "inventory", "duration": "120s"},
+        parameters={"caller": "checkout", "callee": "inventory", "duration": FAULT_DURATION},
         injector="network_partition",
+        observed_on="checkout",
         taxonomy_status="known",
         acceptable_labels=("dependency_outage",),
     ),
+    detection_timeout_seconds=DETECTION_TIMEOUT,
 )
 
 DEPENDENCY_OUTAGE_PAYMENT = ExperimentDefinition(
@@ -257,11 +273,13 @@ DEPENDENCY_OUTAGE_PAYMENT = ExperimentDefinition(
         category="dependency_outage",
         namespace="demo",
         service="payment",
-        parameters={"caller": "checkout", "callee": "payment", "duration": "120s"},
+        parameters={"caller": "checkout", "callee": "payment", "duration": FAULT_DURATION},
         injector="network_partition",
+        observed_on="checkout",
         taxonomy_status="known",
         acceptable_labels=("dependency_outage",),
     ),
+    detection_timeout_seconds=DETECTION_TIMEOUT,
 )
 
 
@@ -306,11 +324,12 @@ UNKNOWN_FAULT_DNS = ExperimentDefinition(
         category="dns_failure",
         namespace="demo",
         service="checkout",
-        parameters={"duration": "120s"},
+        parameters={"duration": FAULT_DURATION},
         injector="dns_partition",
         taxonomy_status="unknown_to_rules",
         acceptable_labels=("dns_failure", "dns_resolution_failure"),
     ),
+    detection_timeout_seconds=DETECTION_TIMEOUT,
 )
 
 

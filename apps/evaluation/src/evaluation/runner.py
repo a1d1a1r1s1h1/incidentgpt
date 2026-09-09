@@ -291,10 +291,20 @@ class LiveHarness:
                     SELECT incident_id, fingerprint, detected_at, enrichment_ticks,
                            correlation_result, evidence_summary
                     FROM incidents
-                    WHERE detected_at >= %s AND fingerprint LIKE %s
+                    WHERE detected_at >= %s
+                      AND (fingerprint LIKE %s OR fingerprint LIKE %s)
                     ORDER BY detected_at
                     """,
-                    (started_at, f"{namespace}:{service}-%"),
+                    # Two shapes, because the fingerprint's workload
+                    # segment is whatever the trigger named. Pod-status
+                    # triggers name a pod (`demo:checkout-7d8f:...`);
+                    # service-level alerts aggregate the pod label away
+                    # and name the service (`demo:checkout:...`).
+                    # Matching only the pod shape reported zero incidents
+                    # for every latency and dependency trial while the
+                    # pipeline was in fact opening them -- a harness bug
+                    # that looked exactly like a detection failure.
+                    (started_at, f"{namespace}:{service}-%", f"{namespace}:{service}:%"),
                 )
                 return cursor.fetchall()
 
@@ -303,7 +313,7 @@ class LiveHarness:
     ) -> list[dict[str, Any]]:
         deadline = time.monotonic() + experiment.detection_timeout_seconds
         namespace = experiment.fault.namespace
-        service = experiment.fault.service
+        service = experiment.fault.observed_service
 
         while time.monotonic() < deadline:
             incidents = self._incidents_since(started_at, namespace, service)
@@ -347,9 +357,11 @@ class LiveHarness:
 
         evidence_window: dict[str, Any] = {"clean": True, "recent_fault_rows": 0}
         if is_negative_control:
-            evidence_window = self.wait_for_quiet_window(fault.namespace, fault.service)
+            evidence_window = self.wait_for_quiet_window(
+                fault.namespace, fault.observed_service
+            )
 
-        baseline = self.baseline_health_check(fault.namespace, fault.service)
+        baseline = self.baseline_health_check(fault.namespace, fault.observed_service)
         started_at = datetime.datetime.now(datetime.timezone.utc)
         chaos_name = chaos_resource_name(experiment.experiment_id, uuid.uuid4().hex[:8])
 
@@ -366,7 +378,9 @@ class LiveHarness:
             # Let the later enrichment ticks re-rank before reading the
             # prediction: at tick 1 the evidence is deliberately thin.
             time.sleep(experiment.convergence_seconds)
-            incidents = self._incidents_since(started_at, fault.namespace, fault.service)
+            incidents = self._incidents_since(
+                started_at, fault.namespace, fault.observed_service
+            )
         finally:
             if not is_negative_control:
                 self.cleanup(chaos_name, fault.namespace)

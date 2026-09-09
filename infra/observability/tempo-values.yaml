@@ -1,7 +1,15 @@
 tempo:
+  # Raised from 512Mi after Tempo was OOMKilled (exit 137) three times
+  # under the Phase 11 load generator. It took the trace evidence down
+  # with it: searches returned connection-refused, and the incidents
+  # being enriched at the time recorded no traces at all -- which reads
+  # as "the fault left no trace evidence" rather than "the trace store
+  # was restarting". Trace-shape features are what separate the three
+  # latency-raising failure classes, so this is not an optional
+  # nicety; without headroom here those classes cannot be evaluated.
   resources:
-    requests: {cpu: "100m", memory: "256Mi"}
-    limits: {cpu: "500m", memory: "512Mi"}
+    requests: {cpu: "100m", memory: "512Mi"}
+    limits: {cpu: "1000m", memory: "1536Mi"}
   # Single-binary mode with local filesystem storage -- same rationale
   # as Loki, no object-store dependency needed for a dev/eval cluster.
   storage:
