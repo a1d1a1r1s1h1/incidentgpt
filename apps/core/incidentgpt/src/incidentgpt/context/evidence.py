@@ -268,6 +268,10 @@ def _is_error_span(span: dict[str, Any]) -> bool:
     return code in (2, "STATUS_CODE_ERROR")
 
 
+def _is_client_span(span: dict[str, Any]) -> bool:
+    return span.get("kind") in (3, "SPAN_KIND_CLIENT")
+
+
 def extract_downstream_latency_share(
     traces: list[dict[str, Any]], split_at: datetime.datetime
 ) -> dict[str, Any]:
@@ -329,6 +333,13 @@ def extract_downstream_error_origin(
     the origin separates them. None when nothing errored -- an absence
     of errors is no signal for this feature, not evidence that every
     dependency is healthy.
+
+    An error counts as originating downstream when it is either
+    attributed to another service *or* raised on an outbound client
+    span. The second half is not a nicety: when a dependency is truly
+    down it emits no span at all, so looking only at which service
+    owns the erroring span would score a total outage 0.0 -- reading
+    the most severe case as the caller's own fault.
     """
     split_ns = split_at.timestamp() * 1e9
     erroring_traces = 0
@@ -347,15 +358,21 @@ def extract_downstream_error_origin(
         if not roots:
             continue
 
-        error_services = {
-            services.get(span_id) for span_id, span in spans.items() if _is_error_span(span)
+        error_spans = {
+            span_id: span for span_id, span in spans.items() if _is_error_span(span)
         }
-        error_services.discard(None)
-        if not error_services:
+        if not error_spans:
             continue
 
+        root_services = {services.get(span_id) for span_id in roots}
+        from_below = any(
+            (services.get(span_id) is not None and services.get(span_id) not in root_services)
+            or _is_client_span(span)
+            for span_id, span in error_spans.items()
+        )
+
         erroring_traces += 1
-        if error_services - {services.get(span_id) for span_id in roots}:
+        if from_below:
             downstream_origin += 1
         if entry.get("traceID"):
             refs.append(f"tempo:{entry['traceID']}")

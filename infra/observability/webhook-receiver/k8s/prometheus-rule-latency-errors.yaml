@@ -1,0 +1,58 @@
+# Detection for the failure classes that leave no pod-status trace.
+#
+# OOM kills surface through the Watcher because Kubernetes itself
+# reports them. A slow dependency, a partitioned service and a DNS
+# outage do not: the pods stay Ready and the container never restarts,
+# so without these rules those incidents are only ever found by a human
+# looking at a dashboard -- and Time to Detection could not be reported
+# for them at all.
+#
+# `failure_family` here names the *observation*, not a diagnosis. It is
+# what the Detector fingerprints on, and deliberately does not commit
+# to a root cause: elevated latency has at least three, and the whole
+# point of the correlation stage is that the alert does not get to
+# decide which.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-latency-and-errors
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: demo-latency-and-errors
+      rules:
+        - alert: DemoHighRequestLatency
+          # p95 over a 2-minute window: long enough not to fire on a
+          # single slow request, short enough that a 120s injected fault
+          # is still detected while it is running.
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (namespace, job, le) (
+                rate(http_request_duration_seconds_bucket{namespace="demo", handler!="/metrics", handler!="/health"}[2m])
+              )
+            ) > 0.25
+          for: 30s
+          labels:
+            severity: warning
+            failure_family: latency_degradation
+          annotations:
+            summary: "p95 latency for {{ $labels.job }} is above 250ms"
+            description: "p95 request latency is {{ $value | printf \"%.3f\" }}s for {{ $labels.job }}"
+
+        - alert: DemoHighErrorRate
+          expr: |
+            (
+              sum by (namespace, job) (rate(http_requests_total{namespace="demo", status=~"5.."}[2m]))
+              /
+              clamp_min(sum by (namespace, job) (rate(http_requests_total{namespace="demo"}[2m])), 0.001)
+            ) > 0.2
+          for: 30s
+          labels:
+            severity: warning
+            failure_family: error_spike
+          annotations:
+            summary: "{{ $labels.job }} is returning 5xx for more than 20% of requests"
+            description: "5xx ratio is {{ $value | printf \"%.2f\" }} for {{ $labels.job }}"

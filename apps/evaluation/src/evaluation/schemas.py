@@ -26,6 +26,12 @@ class FaultDefinition:
     namespace: str
     service: str
     parameters: dict[str, Any] = field(default_factory=dict)
+    # How the fault is applied. Named explicitly rather than inferred
+    # from `category`, because the mapping is not one-to-one: the
+    # unknown-fault trial uses a network partition but must not be
+    # labelled a network fault, and failed_deployment is scripted
+    # rather than injected through Chaos Mesh at all.
+    injector: str = "stress_chaos"
     # `known` vs `unknown_to_rules`: an unknown fault is expected to
     # exercise abstention rather than produce a taxonomy label.
     taxonomy_status: str = "known"

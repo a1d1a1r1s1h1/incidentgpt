@@ -27,6 +27,10 @@ kind: Service
 metadata:
   name: checkout
   namespace: demo
+  # The ServiceMonitor selects on this. `spec.selector` picks pods; it
+  # says nothing about the Service object's own labels.
+  labels: {app: checkout}
 spec:
   selector: {app: checkout}
-  ports: [{port: 8000, targetPort: 8000}]
+  # Named so a ServiceMonitor can select the port by name.
+  ports: [{name: http, port: 8000, targetPort: 8000}]

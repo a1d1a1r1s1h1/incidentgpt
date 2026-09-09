@@ -1,0 +1,23 @@
+# Scrapes the demo services' /metrics endpoints. Without this the only
+# alertable signal in the namespace is container memory from cAdvisor,
+# which means memory exhaustion is the only failure class with a real
+# detection path -- latency, dependency and DNS faults would have to be
+# investigated by hand, and Time to Detection would be unmeasurable for
+# four of the five classes.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: demo-services
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  namespaceSelector:
+    matchNames: [demo]
+  selector:
+    matchExpressions:
+      - {key: app, operator: In, values: [checkout, payment, inventory]}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 10s

@@ -35,6 +35,122 @@ def stress_chaos_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
     }
 
 
+def _selector(fault: FaultDefinition, service: str | None = None) -> dict[str, Any]:
+    return {
+        "namespaces": [fault.namespace],
+        "labelSelectors": {"app": service or fault.service},
+    }
+
+
+def network_delay_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
+    """Delays traffic at the dependency, not at the caller.
+
+    The caller has to stay healthy for this to be a latency fault at
+    all: if `checkout` itself were slowed, the extra time would show up
+    as the caller's own work and the trace would look like local
+    slowness rather than a wait on a dependency.
+    """
+    return {
+        "apiVersion": "chaos-mesh.org/v1alpha1",
+        "kind": "NetworkChaos",
+        "metadata": {"name": name, "namespace": fault.namespace},
+        "spec": {
+            "action": "delay",
+            "mode": "all",
+            "selector": _selector(fault),
+            "direction": "both",
+            "delay": {
+                "latency": fault.parameters["latency"],
+                "correlation": "0",
+                "jitter": fault.parameters.get("jitter", "0ms"),
+            },
+            "duration": fault.parameters.get("duration", "90s"),
+        },
+    }
+
+
+def network_partition_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
+    """Cuts the caller off from one dependency.
+
+    A partition, not a pod kill: `pod-failure` swaps in a pause image,
+    which needs a registry pull that a disconnected kind cluster cannot
+    be relied on to serve. A partition needs nothing pulled, and it
+    produces the more interesting evidence besides -- the dependency
+    stops answering without ever reporting that it is unwell.
+    """
+    return {
+        "apiVersion": "chaos-mesh.org/v1alpha1",
+        "kind": "NetworkChaos",
+        "metadata": {"name": name, "namespace": fault.namespace},
+        "spec": {
+            "action": "partition",
+            "mode": "all",
+            "selector": _selector(fault, fault.parameters["caller"]),
+            "direction": "to",
+            "target": {"mode": "all", "selector": _selector(fault, fault.parameters["callee"])},
+            "duration": fault.parameters.get("duration", "90s"),
+        },
+    }
+
+
+def dns_partition_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
+    """Cuts the demo namespace off from cluster DNS.
+
+    This is the unknown-fault injector. Chaos Mesh's DNSChaos would be
+    the direct expression of it but needs the chaos-dns-server
+    component installed; partitioning kube-dns produces the same
+    observable failure -- names stop resolving -- with nothing extra to
+    deploy.
+    """
+    return {
+        "apiVersion": "chaos-mesh.org/v1alpha1",
+        "kind": "NetworkChaos",
+        "metadata": {"name": name, "namespace": fault.namespace},
+        "spec": {
+            "action": "partition",
+            "mode": "all",
+            "selector": _selector(fault),
+            "direction": "to",
+            "target": {
+                "mode": "all",
+                "selector": {
+                    "namespaces": ["kube-system"],
+                    "labelSelectors": {"k8s-app": "kube-dns"},
+                },
+            },
+            "duration": fault.parameters.get("duration", "90s"),
+        },
+    }
+
+
+# Chaos Mesh CRD plural per kind, so the runner creates and deletes the
+# resource it actually built rather than assuming StressChaos.
+CHAOS_PLURALS = {
+    "StressChaos": "stresschaos",
+    "NetworkChaos": "networkchaos",
+    "PodChaos": "podchaos",
+}
+
+CHAOS_INJECTORS = {
+    "stress_chaos": stress_chaos_manifest,
+    "network_delay": network_delay_manifest,
+    "network_partition": network_partition_manifest,
+    "dns_partition": dns_partition_manifest,
+}
+
+# Applied by patching the Deployment rather than through Chaos Mesh: a
+# broken rollout is a change to desired state, not an injected runtime
+# fault, and routing it through Chaos Mesh would produce evidence no
+# real bad deploy leaves behind.
+SCRIPTED_INJECTORS = frozenset({"bad_image"})
+
+
+def chaos_manifest(name: str, fault: FaultDefinition) -> tuple[str, dict[str, Any]]:
+    """Returns (CRD plural, manifest) for a Chaos Mesh fault."""
+    manifest = CHAOS_INJECTORS[fault.injector](name, fault)
+    return CHAOS_PLURALS[manifest["kind"]], manifest
+
+
 def _memory_exhaustion(size: str) -> ExperimentDefinition:
     return ExperimentDefinition(
         experiment_id=f"memory-exhaustion-{size}",
@@ -92,12 +208,119 @@ NEGATIVE_CONTROL_INVENTORY = ExperimentDefinition(
     convergence_seconds=45,
 )
 
+def _network_latency(latency: str) -> ExperimentDefinition:
+    return ExperimentDefinition(
+        experiment_id=f"network-latency-{latency}",
+        description=f"NetworkChaos delay of {latency} on payment, observed by checkout",
+        fault=FaultDefinition(
+            category="network_latency",
+            namespace="demo",
+            service="payment",
+            parameters={"latency": latency, "duration": "120s"},
+            injector="network_delay",
+            taxonomy_status="known",
+            acceptable_labels=("network_latency",),
+        ),
+    )
+
+
+# 750ms is deliberately absent here: it is the held-out magnitude for
+# the final evaluation, so headline numbers are not reported on a
+# condition the system was developed against.
+NETWORK_LATENCY_300MS = _network_latency("300ms")
+NETWORK_LATENCY_500MS = _network_latency("500ms")
+
+DEPENDENCY_OUTAGE_INVENTORY = ExperimentDefinition(
+    experiment_id="dependency-outage-inventory",
+    description="checkout partitioned from inventory; inventory itself stays healthy",
+    fault=FaultDefinition(
+        category="dependency_outage",
+        namespace="demo",
+        service="inventory",
+        parameters={"caller": "checkout", "callee": "inventory", "duration": "120s"},
+        injector="network_partition",
+        taxonomy_status="known",
+        acceptable_labels=("dependency_outage",),
+    ),
+)
+
+DEPENDENCY_OUTAGE_PAYMENT = ExperimentDefinition(
+    experiment_id="dependency-outage-payment",
+    description="checkout partitioned from payment; payment itself stays healthy",
+    fault=FaultDefinition(
+        category="dependency_outage",
+        namespace="demo",
+        service="payment",
+        parameters={"caller": "checkout", "callee": "payment", "duration": "120s"},
+        injector="network_partition",
+        taxonomy_status="known",
+        acceptable_labels=("dependency_outage",),
+    ),
+)
+
+
+def _failed_deployment(service: str, image: str) -> ExperimentDefinition:
+    return ExperimentDefinition(
+        experiment_id=f"failed-deployment-{service}",
+        description=f"Rolls {service} to {image}, an image tag that does not exist",
+        fault=FaultDefinition(
+            category="failed_deployment",
+            namespace="demo",
+            service=service,
+            parameters={"image": image},
+            injector="bad_image",
+            taxonomy_status="known",
+            acceptable_labels=("failed_deployment",),
+        ),
+    )
+
+
+FAILED_DEPLOYMENT_PAYMENT = _failed_deployment(
+    "payment", "incidentgpt/demo-service:does-not-exist"
+)
+FAILED_DEPLOYMENT_INVENTORY = _failed_deployment(
+    "inventory", "incidentgpt/demo-service:v0-nonexistent"
+)
+
+# The unknown-fault trial. DNS resolution failure sits outside the v1
+# taxonomy on purpose: no rule can express it, so the only route to a
+# correct answer is the LLM proposing one -- or an honest abstention.
+# `acceptable_labels` carries both phrasings so a right answer is not
+# scored wrong for wording, and `taxonomy_status` keeps it out of the
+# known-class accuracy figure.
+#
+# Ranking dependency_outage here would not be absurd -- a name that
+# will not resolve does look like an unreachable dependency -- but it
+# is still the wrong root cause. Recording that is the point of the
+# trial, not a flaw in it.
+UNKNOWN_FAULT_DNS = ExperimentDefinition(
+    experiment_id="unknown-fault-dns",
+    description="demo namespace partitioned from kube-dns; a class the rules cannot express",
+    fault=FaultDefinition(
+        category="dns_failure",
+        namespace="demo",
+        service="checkout",
+        parameters={"duration": "120s"},
+        injector="dns_partition",
+        taxonomy_status="unknown_to_rules",
+        acceptable_labels=("dns_failure", "dns_resolution_failure"),
+    ),
+)
+
+
 EXPERIMENTS: dict[str, ExperimentDefinition] = {
     experiment.experiment_id: experiment
     for experiment in (
         MEMORY_EXHAUSTION_80MB,
         MEMORY_EXHAUSTION_100MB,
         MEMORY_EXHAUSTION_150MB,
+        NETWORK_LATENCY_300MS,
+        NETWORK_LATENCY_500MS,
+        DEPENDENCY_OUTAGE_INVENTORY,
+        DEPENDENCY_OUTAGE_PAYMENT,
+        FAILED_DEPLOYMENT_PAYMENT,
+        FAILED_DEPLOYMENT_INVENTORY,
+        UNKNOWN_FAULT_DNS,
         NEGATIVE_CONTROL,
         NEGATIVE_CONTROL_INVENTORY,
     )

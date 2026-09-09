@@ -1,0 +1,46 @@
+# Steady traffic through checkout.
+#
+# Memory exhaustion is self-announcing: the kernel kills the container
+# whether or not anyone is calling it. Latency, dependency and DNS
+# faults are not -- they are only observable in the shape of requests
+# that are actually being served, so with an idle cluster those trials
+# would produce no traces, no metrics, no alert, and nothing to
+# diagnose. This is part of the experimental apparatus, not the system
+# under test.
+#
+# Reuses the checkout image rather than adding a fourth one to build
+# and side-load; it is only ever used as a Python interpreter here, and
+# is deliberately not instrumented so checkout stays the trace root.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: loadgen}
+  template:
+    metadata:
+      labels: {app: loadgen}
+    spec:
+      containers:
+        - name: loadgen
+          image: incidentgpt-demo/checkout:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import time, httpx
+              # A generous client timeout: a request that fails because
+              # the *generator* gave up would be indistinguishable from
+              # one the injected fault broke.
+              while True:
+                  try:
+                      httpx.post("http://checkout:8000/checkout", timeout=15.0)
+                  except Exception as exc:
+                      print("request failed:", type(exc).__name__, flush=True)
+                  time.sleep(1)
+          resources:
+            requests: {cpu: "10m", memory: "32Mi"}
+            limits: {cpu: "100m", memory: "64Mi"}

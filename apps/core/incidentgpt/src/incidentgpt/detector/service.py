@@ -40,7 +40,13 @@ def normalize_alertmanager_payload(payload: dict[str, Any]) -> list[NormalizedTr
             NormalizedTrigger(
                 source="alertmanager",
                 namespace=labels.get("namespace", "unknown"),
-                workload=labels.get("pod", labels.get("alertname", "unknown")),
+                # `pod` for a pod-level alert; `job` for a
+                # service-level one, whose expression aggregates the
+                # pod label away. Scope resolution accepts either.
+                workload=labels.get("pod")
+                or labels.get("job")
+                or labels.get("alertname")
+                or "unknown",
                 failure_family=labels.get("failure_family", "unknown"),
                 reason=labels.get("alertname"),
                 detected_at=alert.get("startsAt") or datetime.datetime.now(datetime.timezone.utc),

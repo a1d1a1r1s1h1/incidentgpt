@@ -213,7 +213,7 @@ def test_build_evidence_summary_returns_all_features_with_refs():
 # --- span-shape features (Phase 11) ---------------------------------
 
 
-def _span(span_id, parent, start, end, error=False):
+def _span(span_id, parent, start, end, error=False, kind=None):
     span = {
         "spanId": span_id,
         "parentSpanId": parent,
@@ -222,6 +222,8 @@ def _span(span_id, parent, start, end, error=False):
     }
     if error:
         span["status"] = {"code": 2}
+    if kind is not None:
+        span["kind"] = kind
     return span
 
 
@@ -312,6 +314,24 @@ def test_downstream_error_origin_does_not_blame_a_dependency_for_local_errors():
         },
     )
     assert evidence.extract_downstream_error_origin([trace], DETECTED_AT)["value"] == 0.0
+
+
+def test_an_unreachable_dependency_still_counts_as_a_downstream_error():
+    """The severe case, and the one that nearly slipped through: when a
+    dependency is genuinely down it emits no span at all. Only the
+    caller's failing client span survives, so attributing errors by
+    span ownership alone would score a total outage 0.0 -- reading the
+    worst failure as the caller's own bug."""
+    trace = _service_trace(
+        "t8",
+        {
+            "checkout": [
+                _span("a", None, 1, 1.1, error=True, kind="SPAN_KIND_SERVER"),
+                _span("b", "a", 1.0, 1.09, error=True, kind="SPAN_KIND_CLIENT"),
+            ]
+        },
+    )
+    assert evidence.extract_downstream_error_origin([trace], DETECTED_AT)["value"] == 1.0
 
 
 def test_downstream_error_origin_is_none_when_nothing_errored():

@@ -17,15 +17,51 @@ LOOKBACK = datetime.timedelta(minutes=10)
 LOOKAHEAD_MARGIN = datetime.timedelta(minutes=2)
 
 
+def resolve_pod_name(v1: Any, namespace: str, workload: str) -> str:
+    """Returns a pod name for `workload`, which may already be one.
+
+    Pod-status triggers name a pod, because a pod is the thing that was
+    OOMKilled. Service-level alerts -- latency, error rate -- cannot:
+    they are computed over an aggregate, and the pod label is summed
+    away in the process. Both still have to resolve to a concrete pod,
+    because topology starts at a pod and walks up from there.
+
+    Falls back to the workload string unchanged when nothing matches,
+    so the caller sees the failure it would have seen anyway rather
+    than a different one raised from here.
+    """
+    try:
+        v1.read_namespaced_pod(name=workload, namespace=namespace)
+        return workload
+    except Exception:
+        pass
+
+    try:
+        pods = v1.list_namespaced_pod(
+            namespace=namespace, label_selector=f"app={workload}"
+        ).items
+    except Exception:
+        return workload
+
+    if not pods:
+        return workload
+    # Prefer a running pod: a service-level alert points at the workload
+    # as a whole, and picking a terminating replica would resolve
+    # topology against something already on its way out.
+    running = [pod for pod in pods if (pod.status.phase if pod.status else None) == "Running"]
+    return (running or pods)[0].metadata.name
+
+
 def compute_scope(
     v1: Any,
     apps_v1: Any,
     discovery_v1: Any,
     tempo_base_url: str,
     namespace: str,
-    pod_name: str,
+    workload: str,
     detected_at: datetime.datetime,
 ) -> dict[str, Any]:
+    pod_name = resolve_pod_name(v1, namespace, workload)
     topo = topology.fetch_topology(v1, apps_v1, discovery_v1, namespace, pod_name)
     own_services = set(topo["services"])
 

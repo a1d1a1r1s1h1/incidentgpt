@@ -28,7 +28,7 @@ from kubernetes import client as k8s_client
 from kubernetes import config as k8s_config
 from psycopg.rows import dict_row
 
-from evaluation.experiments.catalog import stress_chaos_manifest
+from evaluation.experiments.catalog import SCRIPTED_INJECTORS, chaos_manifest
 from evaluation.schemas import ExperimentDefinition, to_jsonable
 from evaluation.scoring import trial as trial_scoring
 
@@ -36,7 +36,6 @@ logger = logging.getLogger(__name__)
 
 CHAOS_GROUP = "chaos-mesh.org"
 CHAOS_VERSION = "v1alpha1"
-CHAOS_PLURAL = "stresschaos"
 
 # Must match the Context Builder's lookback: a negative control run
 # while a previous trial's OOM rows are still inside that window would
@@ -71,8 +70,11 @@ class LiveHarness:
         except k8s_config.ConfigException:
             k8s_config.load_kube_config()
         self.core_v1 = k8s_client.CoreV1Api()
+        self.apps_v1 = k8s_client.AppsV1Api()
         self.custom = k8s_client.CustomObjectsApi()
         self._last_fault_injected_at: datetime.datetime | None = None
+        self._active_chaos_plural: str | None = None
+        self._restore_deployment: dict[str, Any] | None = None
         self.config.trials_dir.mkdir(parents=True, exist_ok=True)
 
     # --- cluster helpers --------------------------------------------
@@ -100,27 +102,109 @@ class LiveHarness:
         return {"healthy": all(status["ready"] for status in statuses), "pods": statuses}
 
     def inject(self, name: str, experiment: ExperimentDefinition) -> dict[str, Any]:
-        manifest = stress_chaos_manifest(name, experiment.fault)
+        fault = experiment.fault
+        if fault.injector in SCRIPTED_INJECTORS:
+            return self._inject_bad_image(fault)
+
+        plural, manifest = chaos_manifest(name, fault)
         self.custom.create_namespaced_custom_object(
             group=CHAOS_GROUP,
             version=CHAOS_VERSION,
-            namespace=experiment.fault.namespace,
-            plural=CHAOS_PLURAL,
+            namespace=fault.namespace,
+            plural=plural,
             body=manifest,
         )
+        self._active_chaos_plural = plural
         return manifest
 
+    def _inject_bad_image(self, fault: Any) -> dict[str, Any]:
+        """Rolls the Deployment onto an image tag that does not exist.
+
+        The current image is captured first so cleanup can put it back.
+        Unlike a Chaos Mesh resource, a bad rollout does not expire on
+        its own, and a trial that left one behind would poison every
+        trial after it rather than only failing itself.
+        """
+        deployment = self.apps_v1.read_namespaced_deployment(
+            name=fault.service, namespace=fault.namespace
+        )
+        container = deployment.spec.template.spec.containers[0]
+        self._restore_deployment = {
+            "namespace": fault.namespace,
+            "name": fault.service,
+            "container": container.name,
+            "image": container.image,
+        }
+        self.apps_v1.patch_namespaced_deployment(
+            name=fault.service,
+            namespace=fault.namespace,
+            body={
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {"name": container.name, "image": fault.parameters["image"]}
+                            ]
+                        }
+                    }
+                }
+            },
+        )
+        return {
+            "kind": "DeploymentPatch",
+            "target": f"{fault.namespace}/{fault.service}",
+            "from_image": container.image,
+            "to_image": fault.parameters["image"],
+        }
+
     def cleanup(self, name: str, namespace: str) -> None:
+        if self._restore_deployment is not None:
+            restore = self._restore_deployment
+            self._restore_deployment = None
+            try:
+                self.apps_v1.patch_namespaced_deployment(
+                    name=restore["name"],
+                    namespace=restore["namespace"],
+                    body={
+                        "spec": {
+                            "template": {
+                                "spec": {
+                                    "containers": [
+                                        {
+                                            "name": restore["container"],
+                                            "image": restore["image"],
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                )
+            except Exception:
+                # Loud, because an unrestored bad image quietly breaks
+                # every later trial instead of failing this one.
+                logger.exception(
+                    "COULD NOT RESTORE %s/%s to %s -- later trials are compromised",
+                    restore["namespace"],
+                    restore["name"],
+                    restore["image"],
+                )
+            return
+
+        plural = self._active_chaos_plural
+        self._active_chaos_plural = None
+        if plural is None:
+            return
         try:
             self.custom.delete_namespaced_custom_object(
                 group=CHAOS_GROUP,
                 version=CHAOS_VERSION,
                 namespace=namespace,
-                plural=CHAOS_PLURAL,
+                plural=plural,
                 name=name,
             )
         except Exception:
-            logger.warning("could not delete chaos resource %s/%s", namespace, name)
+            logger.warning("could not delete %s %s/%s", plural, namespace, name)
 
     def open_investigation(self, namespace: str, service: str) -> str:
         """Negative control path: ask Core to investigate a pod that has
