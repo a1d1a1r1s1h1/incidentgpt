@@ -1,0 +1,45 @@
+# kind doesn't expose etcd/kube-scheduler/kube-controller-manager/kube-proxy
+# metrics endpoints the way a standard cluster does -- these targets would
+# just show permanently down, so disable them rather than carry noise.
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    resources:
+      requests: {cpu: "100m", memory: "256Mi"}
+      limits: {cpu: "500m", memory: "512Mi"}
+    # Allow scraping ServiceMonitors/PodMonitors from any namespace,
+    # not just the release namespace -- IncidentGPT Core (Phase 4+) will
+    # need to be scraped from outside `monitoring`.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: "50m", memory: "64Mi"}
+      limits: {cpu: "200m", memory: "128Mi"}
+
+grafana:
+  enabled: true
+  adminPassword: admin
+  resources:
+    requests: {cpu: "50m", memory: "128Mi"}
+    limits: {cpu: "200m", memory: "256Mi"}
+  persistence:
+    enabled: false
+
+nodeExporter:
+  enabled: true
+
+kubeStateMetrics:
+  enabled: true
