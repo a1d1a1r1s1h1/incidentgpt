@@ -47,6 +47,8 @@ stage decides what to do about it.
 4. reasoning_confidence is your own estimate. Do not inflate it to match the \
 correlation score.
 
+You may also be given retrieved operational knowledge: runbook sections for the candidate categories, plus a couple retrieved without regard to category so a wrong hypothesis cannot hide the relevant one. Treat it as reference material, not as evidence about this incident and not as ground truth. It describes what a category usually looks like, and this incident may not match. Never cite a runbook as though it were an observation, and never let it override what the evidence shows.
+
 If the evidence summary is not enough, call get_evidence on a specific reference id \
 before deciding. Then call submit_diagnosis exactly once."""
 
@@ -77,6 +79,7 @@ def build_user_message(
     scope: dict[str, Any] | None,
     evidence_summary: dict[str, Any] | None,
     correlation_result: dict[str, Any] | None,
+    retrieved_knowledge: str | None = None,
 ) -> str:
     scope = scope or {}
     evidence_summary = evidence_summary or {}
@@ -120,6 +123,10 @@ def build_user_message(
         )
     else:
         sections.append("(the correlation engine produced no hypotheses)")
+
+    if retrieved_knowledge:
+        sections += ["", "## Retrieved operational knowledge (reference, not evidence)", ""]
+        sections.append(retrieved_knowledge)
 
     refs = collect_evidence_refs(evidence_summary)
     sections += ["", "## Citable evidence reference ids", ""]

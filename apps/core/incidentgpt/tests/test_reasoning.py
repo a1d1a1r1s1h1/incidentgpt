@@ -243,3 +243,43 @@ def test_a_turn_that_never_submits_falls_back_to_abstention():
     assert result["decision"] == "abstain"
     assert result["grounding"]["grounded"] is False
     assert result["needs_more_data"] is True
+
+
+# --- retrieval wiring (Phase 10) ------------------------------------
+
+
+def test_retrieved_knowledge_reaches_the_prompt_with_provenance():
+    import pathlib
+
+    from incidentgpt.rag import corpus, retrieval
+    from incidentgpt.rag.embeddings import HashingEmbedder
+
+    runbooks = pathlib.Path(__file__).resolve().parents[4] / "knowledge" / "runbooks"
+    index = retrieval.KnowledgeIndex(corpus.load_corpus(runbooks), HashingEmbedder())
+
+    provider = FakeProvider([_submit()])
+    result = ReasoningEngine(provider, knowledge_index=index).reason(
+        SCOPE, SUMMARY, CORRELATION
+    )
+
+    sent = provider.calls[0]["messages"][0]["content"]
+    assert "Retrieved operational knowledge" in sent
+    assert "runbook:memory_exhaustion:" in sent
+    # Provenance has to travel with the answer, or a diagnosis cannot be
+    # attributed to the corpus revision that informed it.
+    assert result["retrieval"]["enabled"] is True
+    assert result["retrieval"]["knowledge_versions"] == ["2026.09.1"]
+    assert result["retrieval"]["chunk_ids"]
+
+
+def test_runbooks_are_framed_as_reference_not_as_evidence():
+    """A retrieved runbook must never be citable as an observation, or
+    the grounding guarantee leaks."""
+    assert "not as ground truth" in prompt.SYSTEM_PROMPT
+    assert "never let it override what the evidence shows" in prompt.SYSTEM_PROMPT
+
+
+def test_reasoning_still_works_without_a_knowledge_index():
+    result = ReasoningEngine(FakeProvider([_submit()])).reason(SCOPE, SUMMARY, CORRELATION)
+    assert result["decision"] == "confirm_candidate"
+    assert result["retrieval"] == {"enabled": False}

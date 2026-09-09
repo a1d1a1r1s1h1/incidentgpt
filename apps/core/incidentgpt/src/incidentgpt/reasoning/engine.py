@@ -65,11 +65,13 @@ class ReasoningEngine:
         self,
         provider: LLMProvider,
         evidence_resolver: EvidenceResolver | None = None,
+        knowledge_index: Any = None,
         max_evidence_calls: int = MAX_EVIDENCE_CALLS,
         max_turns: int = MAX_TURNS,
     ) -> None:
         self.provider = provider
         self.evidence_resolver = evidence_resolver
+        self.knowledge_index = knowledge_index
         self.max_evidence_calls = max_evidence_calls
         self.max_turns = max_turns
 
@@ -86,6 +88,34 @@ class ReasoningEngine:
             logger.exception("evidence resolution failed for %s", ref)
             return f"Could not retrieve '{ref}'."
 
+    def _retrieve(
+        self,
+        evidence_summary: dict[str, Any] | None,
+        correlation_result: dict[str, Any] | None,
+    ) -> tuple[str | None, dict[str, Any]]:
+        """Retrieval failing degrades the turn to rules+LLM rather than
+        failing it -- the reasoning stage does not depend on the corpus
+        being reachable."""
+        if self.knowledge_index is None:
+            return None, {"enabled": False}
+        try:
+            from incidentgpt.rag import retrieval as rag_retrieval
+
+            categories = rag_retrieval.leading_categories(correlation_result)
+            query = rag_retrieval.build_query(evidence_summary, correlation_result)
+            results = self.knowledge_index.retrieve(query, categories=categories)
+            return rag_retrieval.format_for_prompt(results), {
+                "enabled": True,
+                "categories": categories,
+                "chunk_ids": [item.chunk.chunk_id for item in results],
+                "knowledge_versions": sorted(
+                    {item.chunk.knowledge_version for item in results if item.chunk.knowledge_version}
+                ),
+            }
+        except Exception:
+            logger.exception("knowledge retrieval failed")
+            return None, {"enabled": True, "error": True}
+
     def reason(
         self,
         scope: dict[str, Any] | None,
@@ -93,10 +123,15 @@ class ReasoningEngine:
         correlation_result: dict[str, Any] | None,
     ) -> dict[str, Any]:
         allowed_refs = prompt.collect_evidence_refs(evidence_summary)
+        retrieved_knowledge, retrieval_provenance = self._retrieve(
+            evidence_summary, correlation_result
+        )
         messages: list[dict[str, Any]] = [
             {
                 "role": "user",
-                "content": prompt.build_user_message(scope, evidence_summary, correlation_result),
+                "content": prompt.build_user_message(
+                    scope, evidence_summary, correlation_result, retrieved_knowledge
+                ),
             }
         ]
 
@@ -105,6 +140,7 @@ class ReasoningEngine:
         provenance = {
             "provider": {"name": self.provider.name, "model": self.provider.model},
             "prompt_version": REASONING_PROMPT_VERSION,
+            "retrieval": retrieval_provenance,
         }
 
         for _turn in range(self.max_turns):
