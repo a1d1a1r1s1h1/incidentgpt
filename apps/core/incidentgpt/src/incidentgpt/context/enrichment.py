@@ -1,0 +1,107 @@
+"""Incremental enrichment worker.
+
+A single background thread polls for incidents whose next tick is due,
+rather than spawning a timer per incident: tick state lives in the
+`incidents` row, so ticks survive a Core restart and exactly one place
+decides what is due.
+
+Tick accounting: the initial build at detection counts as tick 1, and
+the remaining ticks fire at detected_at + 30s/60s/120s per the design
+spec's incremental context building.
+"""
+from __future__ import annotations
+
+import datetime
+import logging
+import time
+from typing import Any, Callable
+
+import psycopg
+
+from incidentgpt.context import builder, repository
+from incidentgpt.context.builder import ContextClients
+from incidentgpt.detector import repository as detector_repository
+
+logger = logging.getLogger(__name__)
+
+ENRICHMENT_OFFSETS_SECONDS = (30, 60, 120)
+POLL_INTERVAL_SECONDS = 5
+
+
+def next_enrichment_time(
+    detected_at: datetime.datetime, completed_ticks: int
+) -> datetime.datetime | None:
+    """None once every scheduled tick has run -- that's what stops the
+    worker picking the incident up again."""
+    index = completed_ticks - 1
+    if index < 0 or index >= len(ENRICHMENT_OFFSETS_SECONDS):
+        return None
+    return detected_at + datetime.timedelta(seconds=ENRICHMENT_OFFSETS_SECONDS[index])
+
+
+def run_enrichment_tick(
+    clients: ContextClients,
+    conn: psycopg.Connection,
+    incident_id: Any,
+    detected_at: datetime.datetime,
+    scope: dict[str, Any] | None,
+    completed_ticks: int,
+) -> dict[str, Any]:
+    """Rebuilds context over a window extended to now and stores the
+    refreshed evidence summary. Returns the summary."""
+    _raw, summary, pointers = builder.build_context(clients, conn, scope or {}, detected_at)
+    repository.update_evidence(conn, incident_id, summary, pointers)
+
+    ticks = completed_ticks + 1
+    repository.schedule_enrichment(conn, incident_id, ticks, next_enrichment_time(detected_at, ticks))
+    detector_repository.append_event(
+        conn,
+        incident_id,
+        "context_built",
+        actor_type="system",
+        payload={"tick": ticks, "window": pointers.get("window")},
+    )
+    conn.commit()
+    return summary
+
+
+def process_due_enrichments(clients: ContextClients, conn: psycopg.Connection) -> int:
+    due = repository.claim_due_enrichments(conn)
+    for incident in due:
+        try:
+            run_enrichment_tick(
+                clients,
+                conn,
+                incident["incident_id"],
+                incident["detected_at"],
+                incident["scope"],
+                incident["enrichment_ticks"],
+            )
+        except Exception:
+            logger.exception("enrichment tick failed for incident %s", incident["incident_id"])
+            conn.rollback()
+    return len(due)
+
+
+def worker_loop(
+    clients: ContextClients,
+    connection_factory: Callable[[], psycopg.Connection],
+    poll_interval_seconds: int = POLL_INTERVAL_SECONDS,
+) -> None:
+    logger.info("enrichment worker started")
+    conn = connection_factory()
+    while True:
+        try:
+            process_due_enrichments(clients, conn)
+            # End the transaction each cycle so the connection doesn't
+            # sit idle-in-transaction between polls (which pins a
+            # snapshot and holds back vacuum).
+            conn.commit()
+        except Exception:
+            logger.exception("enrichment poll failed, reconnecting")
+            try:
+                conn.close()
+            except Exception:
+                pass
+            conn = connection_factory()
+        time.sleep(poll_interval_seconds)

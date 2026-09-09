@@ -1,3 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  # Evidence Snapshots must outlive the pod: they are the frozen
+  # inputs the Phase 13 replay/ablation runs get scored against.
+  name: incidentgpt-snapshots
+  namespace: incidentgpt
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: {storage: 2Gi}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,13 +32,26 @@ spec:
           env:
             - name: DATABASE_URL
               value: "postgresql://incidentgpt:incidentgpt-dev-password@postgres.incidentgpt.svc.cluster.local:5432/incidentgpt"
+            - name: PROMETHEUS_URL
+              value: "http://kps-kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+            - name: LOKI_URL
+              value: "http://loki.monitoring.svc.cluster.local:3100"
+            - name: TEMPO_BASE_URL
+              value: "http://tempo.monitoring.svc.cluster.local:3200"
+            - name: SNAPSHOT_DIR
+              value: "/data/snapshots"
+          volumeMounts:
+            - {name: snapshots, mountPath: /data/snapshots}
           resources:
-            requests: {cpu: "100m", memory: "128Mi"}
-            limits: {cpu: "500m", memory: "256Mi"}
+            requests: {cpu: "100m", memory: "192Mi"}
+            limits: {cpu: "500m", memory: "512Mi"}
           readinessProbe:
             httpGet: {path: /health, port: 8000}
             initialDelaySeconds: 3
             periodSeconds: 5
+      volumes:
+        - name: snapshots
+          persistentVolumeClaim: {claimName: incidentgpt-snapshots}
 ---
 apiVersion: v1
 kind: Service
