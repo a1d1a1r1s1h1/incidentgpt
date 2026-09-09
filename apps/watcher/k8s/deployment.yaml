@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: watcher
+  namespace: incidentgpt
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: watcher}
+  template:
+    metadata:
+      labels: {app: watcher}
+    spec:
+      serviceAccountName: watcher
+      containers:
+        - name: watcher
+          image: incidentgpt/watcher:local
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: WATCH_NAMESPACE
+              value: "demo"
+            - name: DATABASE_URL
+              value: "postgresql://incidentgpt:incidentgpt-dev-password@postgres.incidentgpt.svc.cluster.local:5432/incidentgpt"
+          resources:
+            requests: {cpu: "50m", memory: "64Mi"}
+            limits: {cpu: "200m", memory: "128Mi"}
