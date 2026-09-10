@@ -112,19 +112,35 @@ def worker_loop(
     poll_interval_seconds: int = POLL_INTERVAL_SECONDS,
 ) -> None:
     logger.info("enrichment worker started")
-    conn = connection_factory()
+    conn: psycopg.Connection | None = None
+
     while True:
         try:
+            # Connecting happens inside the loop, not before it. Both
+            # `connection_factory()` calls used to sit outside any
+            # handler -- the initial one, and the one in this loop's own
+            # recovery path -- so a connection failure escaped and killed
+            # the thread outright. That is exactly what happened on a
+            # cluster restart: Postgres's DNS name was briefly
+            # unresolvable while Core was starting, the worker died, and
+            # nothing restarted it. Every incident for the life of that
+            # pod then got its initial context build and no enrichment
+            # ticks at all -- silently, because the incidents still
+            # looked well-formed. There must be no path out of this loop.
+            if conn is None or conn.closed:
+                conn = connection_factory()
+
             process_due_enrichments(clients, conn)
             # End the transaction each cycle so the connection doesn't
             # sit idle-in-transaction between polls (which pins a
             # snapshot and holds back vacuum).
             conn.commit()
         except Exception:
-            logger.exception("enrichment poll failed, reconnecting")
-            try:
-                conn.close()
-            except Exception:
-                pass
-            conn = connection_factory()
+            logger.exception("enrichment poll failed, will reconnect")
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = None
         time.sleep(poll_interval_seconds)
