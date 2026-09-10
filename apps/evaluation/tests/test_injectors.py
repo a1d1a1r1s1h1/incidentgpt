@@ -1,0 +1,171 @@
+"""Fault injection: manifest dispatch, and the scripted rollout.
+
+The Chaos Mesh injectors expire on their own. The scripted one does
+not -- a Deployment left on a broken image stays broken -- so its
+restore path is the thing here most worth a test.
+"""
+from types import SimpleNamespace
+
+import pytest
+
+from evaluation.experiments import catalog
+from evaluation.runner import LiveHarness
+
+
+# --- manifest dispatch ----------------------------------------------
+
+
+def test_each_injector_produces_its_own_kind_and_crd_plural():
+    """The runner creates and deletes whatever kind was built. Assuming
+    StressChaos would leave NetworkChaos resources running after the
+    trial that created them."""
+    expected = {
+        "network-latency-500ms": ("networkchaos", "NetworkChaos"),
+        "dependency-outage-inventory": ("networkchaos", "NetworkChaos"),
+        "unknown-fault-dns": ("networkchaos", "NetworkChaos"),
+        "memory-exhaustion-100MB": ("stresschaos", "StressChaos"),
+    }
+    for experiment_id, (plural, kind) in expected.items():
+        got_plural, manifest = catalog.chaos_manifest(
+            "x", catalog.EXPERIMENTS[experiment_id].fault
+        )
+        assert (got_plural, manifest["kind"]) == (plural, kind), experiment_id
+
+
+def test_network_delay_uses_the_only_direction_legal_without_a_target():
+    """Chaos Mesh's admission webhook rejects `from` and `both` when
+    targets is empty -- it refused the manifest outright."""
+    _, manifest = catalog.chaos_manifest("x", catalog.EXPERIMENTS["network-latency-500ms"].fault)
+    assert manifest["spec"]["direction"] == "to"
+    assert "target" not in manifest["spec"]
+    assert manifest["spec"]["delay"]["latency"] == "500ms"
+
+
+def test_partition_cuts_the_caller_off_from_the_callee():
+    _, manifest = catalog.chaos_manifest(
+        "x", catalog.EXPERIMENTS["dependency-outage-inventory"].fault
+    )
+    assert manifest["spec"]["selector"]["labelSelectors"] == {"app": "checkout"}
+    assert manifest["spec"]["target"]["selector"]["labelSelectors"] == {"app": "inventory"}
+
+
+def test_dns_partition_targets_cluster_dns_not_a_demo_service():
+    _, manifest = catalog.chaos_manifest("x", catalog.EXPERIMENTS["unknown-fault-dns"].fault)
+    target = manifest["spec"]["target"]["selector"]
+    assert target["namespaces"] == ["kube-system"]
+    assert target["labelSelectors"] == {"k8s-app": "kube-dns"}
+
+
+def test_the_scripted_injector_is_not_routed_through_chaos_mesh():
+    fault = catalog.EXPERIMENTS["failed-deployment-payment"].fault
+    assert fault.injector in catalog.SCRIPTED_INJECTORS
+    with pytest.raises(KeyError):
+        catalog.chaos_manifest("x", fault)
+
+
+# --- observed service -----------------------------------------------
+
+
+def test_latency_and_dependency_faults_are_observed_at_the_caller():
+    """Delaying payment is observed by checkout -- payment itself looks
+    perfectly healthy, so looking for the incident on the injection
+    target finds nothing at all."""
+    for experiment_id in (
+        "network-latency-500ms",
+        "dependency-outage-inventory",
+        "dependency-outage-payment",
+    ):
+        assert catalog.EXPERIMENTS[experiment_id].fault.observed_service == "checkout"
+
+
+def test_a_fault_a_pod_suffers_directly_is_observed_where_it_is_injected():
+    for experiment_id in ("memory-exhaustion-100MB", "failed-deployment-payment"):
+        fault = catalog.EXPERIMENTS[experiment_id].fault
+        assert fault.observed_service == fault.service
+
+
+def test_metric_alerted_faults_outlive_the_window_that_measures_them():
+    """The latency and error-rate rules average over two minutes and
+    then hold for 30s, so a shorter fault expires before its own alert
+    can fire -- which the harness records as zero incidents opened."""
+    for experiment_id in ("network-latency-500ms", "dependency-outage-inventory"):
+        experiment = catalog.EXPERIMENTS[experiment_id]
+        seconds = int(experiment.fault.parameters["duration"].rstrip("s"))
+        assert seconds >= 180
+        assert experiment.detection_timeout_seconds >= seconds
+
+
+# --- scripted rollout -----------------------------------------------
+
+
+class _FakeAppsV1:
+    def __init__(self, image="incidentgpt-demo/payment:local"):
+        self.image = image
+        self.patches = []
+
+    def read_namespaced_deployment(self, name, namespace):
+        container = SimpleNamespace(name="payment", image=self.image)
+        return SimpleNamespace(
+            spec=SimpleNamespace(
+                template=SimpleNamespace(spec=SimpleNamespace(containers=[container]))
+            )
+        )
+
+    def patch_namespaced_deployment(self, name, namespace, body):
+        self.patches.append(body["spec"]["template"]["spec"]["containers"][0]["image"])
+
+
+def _harness(apps_v1):
+    harness = LiveHarness.__new__(LiveHarness)
+    harness.apps_v1 = apps_v1
+    harness._active_chaos_plural = None
+    harness._restore_deployment = None
+    return harness
+
+
+def test_a_bad_rollout_is_restored_to_the_image_it_replaced():
+    """Chaos Mesh resources expire; a Deployment does not. An
+    unrestored bad image would break every trial after this one rather
+    than failing this one."""
+    apps_v1 = _FakeAppsV1()
+    harness = _harness(apps_v1)
+    experiment = catalog.EXPERIMENTS["failed-deployment-payment"]
+
+    injected = harness.inject("ignored", experiment)
+    assert injected["from_image"] == "incidentgpt-demo/payment:local"
+    assert injected["to_image"] == experiment.fault.parameters["image"]
+
+    harness.cleanup("ignored", "demo")
+    assert apps_v1.patches == [
+        experiment.fault.parameters["image"],
+        "incidentgpt-demo/payment:local",
+    ]
+
+
+def test_restore_runs_once_and_is_not_repeated_on_a_later_cleanup():
+    apps_v1 = _FakeAppsV1()
+    harness = _harness(apps_v1)
+    harness.inject("ignored", catalog.EXPERIMENTS["failed-deployment-payment"])
+
+    harness.cleanup("ignored", "demo")
+    harness.cleanup("ignored", "demo")
+    assert len(apps_v1.patches) == 2
+
+
+def test_a_failed_restore_is_reported_loudly_and_does_not_raise(caplog):
+    """The trial has already finished by the time cleanup runs, so
+    raising here would lose its result -- but staying silent would let
+    every later trial run against a broken deployment."""
+
+    class _BrokenRestore(_FakeAppsV1):
+        def patch_namespaced_deployment(self, name, namespace, body):
+            super().patch_namespaced_deployment(name, namespace, body)
+            if len(self.patches) > 1:
+                raise RuntimeError("api down")
+
+    apps_v1 = _BrokenRestore()
+    harness = _harness(apps_v1)
+    harness.inject("ignored", catalog.EXPERIMENTS["failed-deployment-payment"])
+
+    harness.cleanup("ignored", "demo")
+    assert "COULD NOT RESTORE" in caplog.text
