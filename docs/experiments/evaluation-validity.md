@@ -1,0 +1,149 @@
+# Threats to validity in the live evaluation, and what guards them
+
+This records the ways a trial in this harness can produce a number that
+looks like a result and is not one. Every entry below was found by
+running the experiment and reading what came out, not by reasoning
+about the design beforehand — which is itself the finding worth
+stating: none of these were visible from the code.
+
+They share a structure. In each case the harness produced a well-formed
+trial record, the number inside it was wrong, and the error pointed at
+the system under test rather than at the apparatus. That direction is
+not a coincidence. A pipeline that is never given a fault to find, or
+is given one it cannot see, looks exactly like a pipeline that failed
+to find it.
+
+## 1. Contaminated evidence windows
+
+Every headline feature is a delta against the ten minutes before
+detection. A trial started while a previous fault is still inside that
+window measures the previous fault as its own baseline.
+
+This does not weaken the measurement, it inverts it. Two latency trials
+measured p99 baselines of 2465ms and 1404ms against a ~1020ms incident
+p99, so 500ms of actively injected delay produced a *negative* latency
+delta — the fault registered as an improvement.
+
+Waiting a fixed wall-clock gap is not sufficient, because it assumes
+when the previous disturbance ended. Two distinct checks are needed,
+and both were learned the hard way:
+
+- The previous trial's fault must have left the lookback. Waiting for
+  the previous *incident* to age out is not the same thing:
+  `detected_at` is when the alert fired, while the injection kept
+  running for minutes afterwards.
+- No fault evidence and no incident may remain in the window for the
+  observed service. Counting only Kubernetes fault rows is not enough:
+  latency and dependency faults leave pods `Ready` with no restarts, so
+  a row-based check reports a clean window while the telemetry is still
+  full of the previous disturbance.
+
+Trial throughput is bounded by the lookback window as a result, not by
+fault duration.
+
+## 2. The apparatus appearing in its own measurements
+
+Prometheus scrapes were being traced. A `GET /metrics` span is a root
+span with no downstream call, so it scores a downstream-latency share
+of exactly zero. At a ten-second scrape interval those were 6 of every
+20 root spans, and they pulled the mean from ~0.85 to 0.596 during an
+actively injected delay — the difference between the discriminating
+signal firing and not firing.
+
+A scrape interval was silently deciding whether the correct diagnosis
+was reachable. Tracing now excludes `/metrics` and `/health`, matching
+the exclusion the alert rules already made.
+
+The general form: any observability the evaluation adds is a candidate
+for appearing in the data the evaluation reads.
+
+## 3. Faults that never happened
+
+Creating a Chaos Mesh custom object only means the API server accepted
+it. The DNS experiment reported:
+
+```
+Selected: True, AllInjected: False
+kube-system/coredns-…  Failed Apply:
+  "cannot find daemonIP on node incidentgpt-control-plane"
+```
+
+`chaos-daemon` is a DaemonSet with no tolerations, so the
+control-plane's `NoSchedule` taint kept it off that node, and a pod on
+a node with no daemon cannot be injected into. Both CoreDNS replicas
+live there. The fault never existed — and the trial recorded a clean
+abstention on an unknown fault, which is exactly the behaviour that
+experiment was built to look for.
+
+`Selected: True` is the trap: the pods were found, they simply could
+not be reached, so a selector check alone would have reported success.
+Trials now wait for `AllInjected` and are excluded when it never
+arrives.
+
+## 4. A stalled host
+
+The evaluation host suspended seconds after an injection. Prometheus
+recorded no scrapes at all between 17:45:13Z and 18:12:13Z. No alert
+could evaluate while the cluster was frozen; the alert fired 0.6
+seconds after the trial gave up waiting.
+
+The record was indistinguishable from a genuine detection failure. Left
+alone it would have entered the report as evidence that dependency
+outages are not detected — the opposite of what happened, since the
+fault was never observable at all.
+
+Wall clock catches it. A trial's own timeouts and sleeps bound how long
+it can legitimately take, so running far past that budget means time
+passed in which the cluster was not running.
+
+## 5. Silence from a stage that never ran
+
+A fault that opened no incident was never put to the correlation
+engine. Scoring that as an abstention credits the system with judgement
+it did not exercise: it reads as "declined under weak evidence" when
+what happened is "never noticed".
+
+Detection and diagnosis are separate pipeline stages with separately
+reported metrics, and a detection failure hiding inside a diagnosis
+metric defeats that — in the direction that flatters the system.
+`NO_DETECTION` is therefore a distinct outcome from `ABSTAINED`.
+
+## 6. Averaging across a rule change
+
+The correlation rules changed materially during Phase 11 — three
+categories added, weights rebalanced, a signal's inputs corrected —
+while every trial continued to record `correlation_version: 1.0`. The
+report pooled them into a single accuracy figure.
+
+An average taken across a rule change describes no system that ever
+existed. Provenance exists so a number can be traced back to the rules
+that produced it, and a version string that does not move when the
+rules do defeats its own purpose. Only trials sharing a version are
+pooled now; earlier ones are reported as superseded rather than
+dropped, because they are real results about a different system.
+
+## What is kept, and why
+
+No trial is deleted. A trial excluded for a stated methodological
+reason is evidence about the method; deleting it would remove the
+record of why it was run wrong. Excluded and superseded trials appear
+in the report with their reasons.
+
+This matters most where it is least comfortable. A `failed_deployment`
+trial passed at a score of exactly 0.35 against a 0.35 abstention
+threshold, and that pass was concealing a defect: a rollout had no
+baseline to be compared against, so two of the category's three signals
+could never fire. Investigating it produced a 0.825. **A pass at
+exactly the threshold is not a result to bank.**
+
+## Standing constraints this places on the evaluation
+
+- The host must stay awake for the length of a trial (~17 minutes).
+- A fault can only reach pods on a node running a `chaos-daemon`.
+- Trials are spaced by the lookback window, so a suite of N trials
+  takes roughly N × 17 minutes regardless of fault duration.
+- Detection latency is not comparable across failure classes. The
+  kernel reports an OOM kill immediately; latency, dependency and DNS
+  faults are visible only through alerts that average over two minutes
+  and then hold for thirty seconds. Those figures must be read per
+  class, never pooled.
