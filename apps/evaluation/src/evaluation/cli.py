@@ -9,6 +9,7 @@ IncidentGPT Core. Both are normally port-forwarded:
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import pathlib
@@ -20,6 +21,71 @@ from evaluation.runner import HarnessConfig, LiveHarness
 DEFAULT_DATABASE_URL = "postgresql://incidentgpt:incidentgpt-dev-password@localhost:15432/incidentgpt"
 DEFAULT_CORE_URL = "http://localhost:18000"
 PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def pending_experiments(
+    selected_ids: list[str],
+    trials_dir: pathlib.Path,
+    target: int,
+    version: str | None = None,
+) -> tuple[list[str], str | None, dict[str, int]]:
+    """Which experiments still owe trials, and how many each has.
+
+    Resumability is the point. A suite is hours long and the machine
+    running it will not reliably stay awake for all of them, so the
+    unit of loss on an interruption should be one trial rather than the
+    whole run. Re-running the same command picks up the shortfall.
+
+    Only trials at the same pipeline version count, and excluded trials
+    do not count at all -- a trial thrown out for a contaminated window
+    or a fault that never injected has not measured anything, so it
+    cannot discharge the obligation to run one.
+    """
+    records = []
+    for path in sorted(trials_dir.glob("TRIAL-*.json")):
+        try:
+            records.append(json.loads(path.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+
+    if version is None:
+        versions = {
+            record["pipeline"].get("correlation_version")
+            for record in records
+            if record["pipeline"].get("correlation_version")
+        }
+        version = max(versions) if versions else None
+
+    counts = {experiment_id: 0 for experiment_id in selected_ids}
+    for record in records:
+        experiment_id = record["experiment"]["experiment_id"]
+        if experiment_id not in counts or record.get("excluded"):
+            continue
+        if version is not None and record["pipeline"].get("correlation_version") != version:
+            continue
+        counts[experiment_id] += 1
+
+    pending: list[str] = []
+    for experiment_id in selected_ids:
+        pending.extend([experiment_id] * max(0, target - counts[experiment_id]))
+    return pending, version, counts
+
+
+def next_trial_index(trials_dir: pathlib.Path) -> int:
+    """One past the highest recorded trial number.
+
+    Trial ids name the file a record is written to, so starting from a
+    fixed default would overwrite existing records the moment a run is
+    resumed -- destroying the very results the resume is meant to
+    preserve.
+    """
+    highest = 0
+    for path in trials_dir.glob("TRIAL-*.json"):
+        try:
+            highest = max(highest, int(path.stem.split("-")[1]))
+        except (IndexError, ValueError):
+            continue
+    return highest + 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,7 +102,25 @@ def build_parser() -> argparse.ArgumentParser:
     run = subparsers.add_parser("run", help="run trials against the live cluster")
     run.add_argument("experiments", nargs="+", help="experiment ids, or 'all'")
     run.add_argument("--repeat", type=int, default=1)
-    run.add_argument("--start-index", type=int, default=1)
+    run.add_argument(
+        "--start-index",
+        type=int,
+        help="first trial number (default: one past the highest already recorded)",
+    )
+    run.add_argument(
+        "--target-per-experiment",
+        type=int,
+        help=(
+            "run only the shortfall needed to reach N good trials per experiment "
+            "at --pipeline-version. Re-running the same command resumes rather "
+            "than duplicating, so an interrupted suite can be picked up freely."
+        ),
+    )
+    run.add_argument(
+        "--pipeline-version",
+        help="correlation version to count towards --target-per-experiment "
+        "(defaults to the newest present in the trials directory)",
+    )
 
     subparsers.add_parser("report", help="summarize recorded trials")
     subparsers.add_parser("list", help="list available experiments")
@@ -75,7 +159,19 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         raise SystemExit(f"unknown experiment(s): {', '.join(unknown)}")
 
-    experiments = [EXPERIMENTS[name] for name in selected_ids] * args.repeat
+    if args.target_per_experiment is not None:
+        selected_ids, version, counts = pending_experiments(
+            selected_ids, args.trials_dir, args.target_per_experiment, args.pipeline_version
+        )
+        print(f"resuming against pipeline version {version or '(none recorded)'}")
+        for experiment_id, have in sorted(counts.items()):
+            print(f"  {experiment_id:34} {have}/{args.target_per_experiment}")
+        if not selected_ids:
+            print("nothing to run: every experiment already has enough good trials")
+            return 0
+        experiments = [EXPERIMENTS[name] for name in selected_ids]
+    else:
+        experiments = [EXPERIMENTS[name] for name in selected_ids] * args.repeat
     harness = LiveHarness(
         HarnessConfig(
             database_url=args.database_url,
@@ -83,7 +179,12 @@ def main(argv: list[str] | None = None) -> int:
             trials_dir=args.trials_dir,
         )
     )
-    records = harness.run_suite(experiments, start_index=args.start_index)
+    start_index = (
+        args.start_index
+        if args.start_index is not None
+        else next_trial_index(args.trials_dir)
+    )
+    records = harness.run_suite(experiments, start_index=start_index)
     for record in records:
         print(
             f"{record['trial_id']} {record['experiment']['experiment_id']}: "
