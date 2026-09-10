@@ -20,18 +20,28 @@ from typing import Any
 
 from incidentgpt.correlation import rules
 
+# Identifies the deterministic diagnosis pipeline as a whole: the rule
+# set *and* the evidence features it scores. They are versioned together
+# because they ship together and a change to either changes the
+# diagnosis, so a number is only reproducible when both are pinned.
+#
 # 1.0 -- memory_exhaustion and cpu_throttling only (Phase 6).
 # 1.1 -- Phase 11: adds network_latency, dependency_outage and
-#        failed_deployment; rebalances failed_deployment's weights; and
+#        failed_deployment; rebalances failed_deployment's weights;
 #        makes the "without errors" latency signal consult trace
-#        evidence rather than log-derived errors alone.
+#        evidence rather than log-derived errors alone; adds the
+#        span-shape and rollout features.
+# 1.2 -- Deployment rows are grouped by workload before being compared.
+#        Under 1.1 the rollout features compared one Deployment against
+#        a different one and reported the difference as a change, which
+#        diagnosed an OOM kill as a failed deployment.
 #
-# Bumped because trials are only comparable within a version. The rules
-# changed materially through Phase 11 while this string stayed at "1.0",
-# so trial records claimed one version across genuinely different rule
-# sets -- which defeats the point of recording it, since a number could
-# no longer be traced back to the rules that produced it.
-CORRELATION_VERSION = "1.1"
+# Bumped whenever either half changes, because trials are only
+# comparable within a version. This string stayed at "1.0" through most
+# of Phase 11 while the rules changed underneath it, so records claimed
+# one version across genuinely different pipelines -- which defeats the
+# point of recording it at all.
+CORRELATION_VERSION = "1.2"
 
 # Provisional: tuned during development, and to be FROZEN before the
 # held-out evaluation set is run. Choosing it after seeing test
