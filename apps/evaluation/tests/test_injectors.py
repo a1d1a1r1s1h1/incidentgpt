@@ -169,3 +169,65 @@ def test_a_failed_restore_is_reported_loudly_and_does_not_raise(caplog):
 
     harness.cleanup("ignored", "demo")
     assert "COULD NOT RESTORE" in caplog.text
+
+
+# --- injection verification -----------------------------------------
+
+
+class _FakeCustom:
+    def __init__(self, conditions_sequence):
+        self.conditions_sequence = list(conditions_sequence)
+        self.created = []
+
+    def create_namespaced_custom_object(self, **kwargs):
+        self.created.append(kwargs)
+
+    def get_namespaced_custom_object(self, **kwargs):
+        conditions = self.conditions_sequence[0]
+        if len(self.conditions_sequence) > 1:
+            self.conditions_sequence.pop(0)
+        return {"status": {"conditions": conditions}}
+
+
+def _chaos_harness(custom, monkeypatch):
+    from evaluation import runner
+
+    monkeypatch.setattr(runner.time, "sleep", lambda _s: None)
+    harness = LiveHarness.__new__(LiveHarness)
+    harness.custom = custom
+    harness._active_chaos_plural = None
+    harness._restore_deployment = None
+    return harness
+
+
+def test_injection_is_confirmed_before_the_trial_proceeds(monkeypatch):
+    custom = _FakeCustom([[{"type": "Selected", "status": "True"}],
+                          [{"type": "AllInjected", "status": "True"}]])
+    harness = _chaos_harness(custom, monkeypatch)
+
+    manifest = harness.inject("x", catalog.EXPERIMENTS["network-latency-500ms"])
+    assert manifest["injection_status"]["injected"] is True
+
+
+def test_a_selector_matching_nothing_is_not_waited_out(monkeypatch):
+    """Selected=False cannot become true by waiting, and a trial that
+    burns its timeout there still measures a cluster where nothing
+    happened."""
+    custom = _FakeCustom([[{"type": "Selected", "status": "False"}]])
+    harness = _chaos_harness(custom, monkeypatch)
+
+    status = harness.inject("x", catalog.EXPERIMENTS["unknown-fault-dns"])["injection_status"]
+    assert status["injected"] is False
+    assert status["conditions"]["Selected"] == "False"
+
+
+def test_a_resource_that_never_injects_is_reported_as_not_injected(monkeypatch):
+    """The API server accepting the object says nothing about whether
+    the fault reached a pod. Without this, 'not detected' and 'never
+    injected' produce identical records -- and only one of them is the
+    system under test's fault."""
+    custom = _FakeCustom([[{"type": "Selected", "status": "True"}]])
+    harness = _chaos_harness(custom, monkeypatch)
+
+    status = harness.wait_for_chaos_injected("networkchaos", "demo", "x", timeout_seconds=0.01)
+    assert status["injected"] is False

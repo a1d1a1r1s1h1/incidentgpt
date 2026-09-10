@@ -115,7 +115,57 @@ class LiveHarness:
             body=manifest,
         )
         self._active_chaos_plural = plural
+        manifest["injection_status"] = self.wait_for_chaos_injected(
+            plural, fault.namespace, name
+        )
         return manifest
+
+    def wait_for_chaos_injected(
+        self, plural: str, namespace: str, name: str, timeout_seconds: int = 60
+    ) -> dict[str, Any]:
+        """Confirm Chaos Mesh actually applied the fault.
+
+        Creating the custom object only means the API server accepted
+        it. Selecting zero pods, or failing to inject into the ones it
+        did select, both leave a resource that exists and does nothing
+        -- and the trial then measures a cluster where nothing
+        happened. Without this check, "the fault was not detected" and
+        "the fault was never injected" produce identical trial records,
+        and the first reading is the one that blames the system under
+        test.
+        """
+        deadline = time.monotonic() + timeout_seconds
+        conditions: dict[str, str] = {}
+        while time.monotonic() < deadline:
+            try:
+                resource = self.custom.get_namespaced_custom_object(
+                    group=CHAOS_GROUP,
+                    version=CHAOS_VERSION,
+                    namespace=namespace,
+                    plural=plural,
+                    name=name,
+                )
+            except Exception:
+                logger.exception("could not read chaos resource %s/%s", namespace, name)
+                break
+            conditions = {
+                condition["type"]: condition["status"]
+                for condition in (resource.get("status") or {}).get("conditions", [])
+            }
+            if conditions.get("AllInjected") == "True":
+                return {"injected": True, "conditions": conditions}
+            if conditions.get("Selected") == "False":
+                # Nothing matched the selector; waiting cannot fix that.
+                break
+            time.sleep(2)
+
+        logger.error(
+            "chaos %s/%s never reported AllInjected: %s -- this trial measures nothing",
+            namespace,
+            name,
+            conditions,
+        )
+        return {"injected": False, "conditions": conditions}
 
     def _inject_bad_image(self, fault: Any) -> dict[str, Any]:
         """Rolls the Deployment onto an image tag that does not exist.
@@ -508,6 +558,26 @@ class LiveHarness:
             except Exception:
                 logger.exception("snapshot freeze failed")
 
+        # Both ways a trial can measure nothing. Collected as a list so
+        # a trial that hits both says so, rather than reporting whichever
+        # check happened to be tested first.
+        exclusion_reasons: list[str] = []
+        if not evidence_window["clean"]:
+            exclusion_reasons.append(
+                "ran with a contaminated lookback window "
+                f"({evidence_window['recent_fault_rows']} fault row(s), "
+                f"{evidence_window['recent_incidents']} incident(s) inside "
+                f"{LOOKBACK_MINUTES} minutes)"
+            )
+        # A Chaos Mesh fault that never reported AllInjected did not
+        # happen, whatever the resource says. Scripted injectors have no
+        # such status and are taken at their word.
+        if not (injected or {}).get("injection_status", {}).get("injected", True):
+            exclusion_reasons.append(
+                "the injected fault never reported AllInjected, so this trial "
+                "measured a cluster where nothing happened"
+            )
+
         scored = trial_scoring.score_trial(
             fault.category, fault.acceptable_labels, correlation_result, len(incidents)
         )
@@ -535,17 +605,8 @@ class LiveHarness:
             },
             "baseline": baseline,
             "evidence_window": evidence_window,
-            "excluded": not evidence_window["clean"],
-            "excluded_reason": (
-                None
-                if evidence_window["clean"]
-                else (
-                    "ran with a contaminated lookback window "
-                    f"({evidence_window['recent_fault_rows']} fault row(s), "
-                    f"{evidence_window['recent_incidents']} incident(s) inside "
-                    f"{LOOKBACK_MINUTES} minutes)"
-                )
-            ),
+            "excluded": bool(exclusion_reasons),
+            "excluded_reason": "; ".join(exclusion_reasons) or None,
             "pipeline": {
                 "configuration": "rules_only",
                 "correlation_version": (correlation_result or {}).get("correlation_version"),
