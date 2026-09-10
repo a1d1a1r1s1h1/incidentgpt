@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 import psycopg
+from psycopg.rows import dict_row
 
 
 def find_open_incident_by_fingerprint(conn: psycopg.Connection, fingerprint: str) -> uuid.UUID | None:
@@ -49,3 +50,38 @@ def append_event(
         "VALUES (%s, %s, %s, %s)",
         (incident_id, event_type, actor_type, json.dumps(payload or {})),
     )
+
+
+def list_incidents(conn: psycopg.Connection, limit: int = 100) -> list[dict[str, Any]]:
+    """Newest first, with just enough to render a list row."""
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT incident_id, fingerprint, status, detected_at, enrichment_ticks,
+                   scope->>'deployment' AS workload,
+                   correlation_result->>'top_category' AS diagnosis,
+                   correlation_result->>'top_score' AS top_score,
+                   correlation_result->>'decision' AS decision,
+                   correlation_result->>'correlation_version' AS pipeline_version
+            FROM incidents
+            ORDER BY detected_at DESC
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        return cursor.fetchall()
+
+
+def get_incident(conn: psycopg.Connection, incident_id: str) -> dict[str, Any] | None:
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT incident_id, fingerprint, status, detected_at, enrichment_ticks,
+                   scope, evidence_summary, correlation_result, evidence_pointers,
+                   evidence_snapshot_id
+            FROM incidents
+            WHERE incident_id = %s
+            """,
+            (incident_id,),
+        )
+        return cursor.fetchone()
