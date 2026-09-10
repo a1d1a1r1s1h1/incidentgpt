@@ -90,3 +90,31 @@ def test_an_unreadable_trial_record_does_not_break_spacing(tmp_path):
 def test_a_record_without_a_completion_time_is_skipped(tmp_path):
     _write(tmp_path, "TRIAL-0001", None)
     assert _harness(tmp_path).last_trial_ended_at() is None
+
+
+# --- host stalls ----------------------------------------------------
+
+
+def test_a_normal_trial_fits_inside_its_budget():
+    from evaluation.experiments import catalog
+    from evaluation.runner import trial_budget_seconds
+
+    experiment = catalog.EXPERIMENTS["dependency-outage-inventory"]
+    # Detection timeout plus convergence is the whole post-injection
+    # path, so the budget must exceed it with margin to spare.
+    assert trial_budget_seconds(experiment) > (
+        experiment.detection_timeout_seconds + experiment.convergence_seconds
+    )
+
+
+def test_a_suspended_host_is_outside_every_experiments_budget():
+    """The real one: the laptop slept seconds after injection and
+    Prometheus recorded no scrapes for 27 minutes. No experiment's
+    legitimate budget should accommodate that, or the guard would let
+    the stall through as a detection failure."""
+    from evaluation.experiments import catalog
+    from evaluation.runner import trial_budget_seconds
+
+    observed_stall_seconds = 1660
+    for experiment_id, experiment in catalog.EXPERIMENTS.items():
+        assert trial_budget_seconds(experiment) < observed_stall_seconds, experiment_id

@@ -52,6 +52,20 @@ STALL_MARGIN_SECONDS = 300
 _INVALID_NAME_CHARS = re.compile(r"[^a-z0-9.-]+")
 
 
+def trial_budget_seconds(experiment: ExperimentDefinition) -> int:
+    """The longest a trial can legitimately take once the fault is in.
+
+    Everything after injection is bounded: the detection timeout, then
+    a fixed convergence sleep. Exceeding this by the stall margin means
+    wall-clock time passed in which the cluster was not running.
+    """
+    return (
+        experiment.detection_timeout_seconds
+        + experiment.convergence_seconds
+        + STALL_MARGIN_SECONDS
+    )
+
+
 def chaos_resource_name(experiment_id: str, suffix: str) -> str:
     """Kubernetes object names must be RFC 1123 lowercase, but
     experiment ids carry human-readable magnitudes like `100MB`, so the
@@ -599,11 +613,7 @@ class LiveHarness:
         wall_clock_seconds = (
             datetime.datetime.now(datetime.timezone.utc) - started_at
         ).total_seconds()
-        budget_seconds = (
-            experiment.detection_timeout_seconds
-            + experiment.convergence_seconds
-            + STALL_MARGIN_SECONDS
-        )
+        budget_seconds = trial_budget_seconds(experiment)
         stalled = wall_clock_seconds > budget_seconds
         if stalled:
             exclusion_reasons.append(
