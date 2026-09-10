@@ -15,15 +15,29 @@ spec:
     groupWait: 10s
     groupInterval: 30s
     repeatInterval: 5m
-    # Matches the namespace rather than one failure family. Latency,
-    # error-rate and DNS faults each carry their own `failure_family`,
-    # and a per-family allowlist here would mean every new failure
-    # class silently fails to detect until someone remembers to widen
-    # it -- a silent gap, which is the worst kind.
+    # Two matchers, and both earn their place.
+    #
+    # `namespace` alone was too broad: kube-prometheus-stack's own
+    # meta-alerts carry a namespace label too, and `InfoInhibitor`
+    # opened a real incident that correlation then scored 0.29 against
+    # a workload that was perfectly fine.
+    #
+    # A per-family allowlist would be too narrow in the opposite
+    # direction -- every new failure class would silently fail to
+    # detect until someone remembered to widen it.
+    #
+    # Requiring `failure_family` to be present splits the difference
+    # exactly: it is the label this project's own rules declare and
+    # foreign alerts do not, and it is precisely what the Detector
+    # fingerprints on. An alert that cannot say which family it belongs
+    # to has nothing for the Detector to group by.
     matchers:
       - name: namespace
         value: demo
         matchType: "="
+      - name: failure_family
+        value: ".+"
+        matchType: "=~"
   receivers:
     # Repointed to IncidentGPT Core's real trigger endpoint (Phase
     # 4.2a) now that it exists -- the webhook-receiver stub from
