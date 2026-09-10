@@ -1,0 +1,277 @@
+{
+  "trial_id": "TRIAL-0024",
+  "started_at": "2026-09-10T16:37:48.298223+00:00",
+  "completed_at": "2026-09-10T16:40:44.355384+00:00",
+  "experiment": {
+    "experiment_id": "network-latency-500ms",
+    "description": "NetworkChaos delay of 500ms on payment, observed by checkout"
+  },
+  "ground_truth": {
+    "category": "network_latency",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "network_latency"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "payment",
+    "parameters": {
+      "latency": "500ms",
+      "duration": "300s"
+    },
+    "chaos_resource": "network-latency-500ms-204c8289",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-68c47ddbc4-6g676",
+        "ready": true,
+        "restart_count": 1
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.0",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 1,
+  "incident_ids": [
+    "4c120082-b083-4178-8824-206049479956"
+  ],
+  "prediction_incident_id": "4c120082-b083-4178-8824-206049479956",
+  "evidence_snapshot_id": null,
+  "snapshot_hash": null,
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_score": 0.3456,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "wait_dominates_compute",
+            "activation": 0.273,
+            "contribution": 0.0956
+          },
+          {
+            "name": "downstream_slow_but_healthy",
+            "activation": 1.0,
+            "contribution": 0.25
+          }
+        ],
+        "category": "network_latency",
+        "hypothesis_score": 0.3456,
+        "supporting_evidence_refs": [
+          "tempo:1b68441a0c4f58bf9fe25935ee36e1c8",
+          "tempo:413b692ec4bbca70e1172ac59fac1fdf",
+          "tempo:6a228bcf9764829a0ea5112ab9d69dd0",
+          "tempo:d3fca802f497926911c4bc1a96b6deff",
+          "tempo:54cda1cad67a144d268cd86e69a5f190",
+          "tempo:caa560171eb1a8f688d0403ecf30c856",
+          "tempo:259564fcf68dd1e7d10e5e21a467dc76",
+          "tempo:9aab55633f8700c2a5008527e46d9b0b",
+          "tempo:d3948743b2dc949c4f0009439fcd2d70",
+          "tempo:163bccf2751814ece62282d9e499961",
+          "tempo:c141a2db817d7e339d59070978258784",
+          "tempo:f90e76ae5918ab6082eae649f370b001",
+          "tempo:1faafe3f0336f59db9d7401eddbe100b",
+          "tempo:7c8083077a820f1e17352934ce174235",
+          "tempo:680d631b882493fd5a99bc7b4f7ccdfd",
+          "tempo:3daadd179ad005217ca8813477d695f5",
+          "tempo:cf41e58e188d7ad16735db7c73b94e0f",
+          "tempo:5af6340c17d447d94c5ec1e38c8cf03a",
+          "tempo:f30b161fd3a40730759f4e671e366faf",
+          "tempo:9e90b3bab4387820be70a4645d4e9276"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "memory_pressure",
+            "activation": 0.1007,
+            "contribution": 0.0352
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0352,
+        "supporting_evidence_refs": [
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": null,
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.0"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "cpu_usage_ratio": {
+      "value": 0.08799458295714971,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.03921568627450981,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.7701416015625,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": -0.27373521560197117,
+      "detail": {
+        "p99_baseline_ms": 1404.5974655999978,
+        "p99_incident_ms": 1020.1096755200001
+      },
+      "evidence_refs": [
+        "tempo:1e6f229e21c258290b1f94f5dab1ea36",
+        "tempo:2dd505c786abac4bfba9185b23017aaf",
+        "tempo:1953f150f54b1c07fce4eb11a4d5dbac",
+        "tempo:2612b58f7d634fc838624017cc44ef12",
+        "tempo:4e74a01ab2c816f5d641f8e172fd168f",
+        "tempo:2c3eb893f946bff52d1b179b8e3d9f16",
+        "tempo:1682b739ca5777afb6dfa7a3d7b7ebec",
+        "tempo:c00f83d8806fbedf4328c525c1d2bdfb",
+        "tempo:953746e51fc8a2ca1166f93f6c4d7dd2",
+        "tempo:178b11cb1f15fa1689c03e46d138e1ce",
+        "tempo:180c80368514169b54e0605677ab2c1",
+        "tempo:5e62b2e35e60363f3873aeaddfb270f2",
+        "tempo:352f4891e293c8d856bca08b51724ba9",
+        "tempo:745a338f10ad995056692d0144fca436",
+        "tempo:da0c21be8d4b17b4669138b7bbd56379",
+        "tempo:991588adb5b5b4c8f2d4c0c0f72209a1",
+        "tempo:58e4f50a91b0abeaaa008f563f277198",
+        "tempo:53acdd0f803a32decd3a749ef7ebd2fd",
+        "tempo:cdf7e9884196560f8968dd7397dade77",
+        "tempo:824c7204682ef4069f320981a2599c30",
+        "tempo:1b68441a0c4f58bf9fe25935ee36e1c8",
+        "tempo:413b692ec4bbca70e1172ac59fac1fdf",
+        "tempo:6a228bcf9764829a0ea5112ab9d69dd0",
+        "tempo:d3fca802f497926911c4bc1a96b6deff",
+        "tempo:54cda1cad67a144d268cd86e69a5f190",
+        "tempo:caa560171eb1a8f688d0403ecf30c856",
+        "tempo:259564fcf68dd1e7d10e5e21a467dc76",
+        "tempo:9aab55633f8700c2a5008527e46d9b0b",
+        "tempo:d3948743b2dc949c4f0009439fcd2d70",
+        "tempo:163bccf2751814ece62282d9e499961",
+        "tempo:c141a2db817d7e339d59070978258784",
+        "tempo:f90e76ae5918ab6082eae649f370b001",
+        "tempo:1faafe3f0336f59db9d7401eddbe100b",
+        "tempo:7c8083077a820f1e17352934ce174235",
+        "tempo:680d631b882493fd5a99bc7b4f7ccdfd",
+        "tempo:3daadd179ad005217ca8813477d695f5",
+        "tempo:cf41e58e188d7ad16735db7c73b94e0f",
+        "tempo:5af6340c17d447d94c5ec1e38c8cf03a",
+        "tempo:f30b161fd3a40730759f4e671e366faf",
+        "tempo:9e90b3bab4387820be70a4645d4e9276"
+      ]
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "downstream_error_origin": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "container_start_failures": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "downstream_latency_share": {
+      "value": 0.5955630024444297,
+      "detail": {
+        "traces_measured": 20
+      },
+      "evidence_refs": [
+        "tempo:1b68441a0c4f58bf9fe25935ee36e1c8",
+        "tempo:413b692ec4bbca70e1172ac59fac1fdf",
+        "tempo:6a228bcf9764829a0ea5112ab9d69dd0",
+        "tempo:d3fca802f497926911c4bc1a96b6deff",
+        "tempo:54cda1cad67a144d268cd86e69a5f190",
+        "tempo:caa560171eb1a8f688d0403ecf30c856",
+        "tempo:259564fcf68dd1e7d10e5e21a467dc76",
+        "tempo:9aab55633f8700c2a5008527e46d9b0b",
+        "tempo:d3948743b2dc949c4f0009439fcd2d70",
+        "tempo:163bccf2751814ece62282d9e499961",
+        "tempo:c141a2db817d7e339d59070978258784",
+        "tempo:f90e76ae5918ab6082eae649f370b001",
+        "tempo:1faafe3f0336f59db9d7401eddbe100b",
+        "tempo:7c8083077a820f1e17352934ce174235",
+        "tempo:680d631b882493fd5a99bc7b4f7ccdfd",
+        "tempo:3daadd179ad005217ca8813477d695f5",
+        "tempo:cf41e58e188d7ad16735db7c73b94e0f",
+        "tempo:5af6340c17d447d94c5ec1e38c8cf03a",
+        "tempo:f30b161fd3a40730759f4e671e366faf",
+        "tempo:9e90b3bab4387820be70a4645d4e9276"
+      ]
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "ABSTAINED",
+    "rca_correct": false,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  }
+}

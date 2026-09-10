@@ -283,6 +283,64 @@ class LiveHarness:
                 )
                 return cursor.fetchone()["recent"]
 
+    def last_trial_ended_at(self) -> datetime.datetime | None:
+        """When the most recent trial finished, from the trial records.
+
+        Read from disk rather than instance state so it survives across
+        CLI invocations -- trials are usually run one command at a time.
+        """
+        latest: datetime.datetime | None = None
+        for path in self.config.trials_dir.glob("TRIAL-*.json"):
+            try:
+                completed = json.loads(path.read_text(encoding="utf-8")).get("completed_at")
+            except Exception:
+                logger.warning("could not read trial record %s", path)
+                continue
+            if not completed:
+                continue
+            ended = datetime.datetime.fromisoformat(completed)
+            if latest is None or ended > latest:
+                latest = ended
+        return latest
+
+    def wait_for_previous_telemetry_to_age_out(self, timeout_seconds: int = 1800) -> dict[str, Any]:
+        """Block until no previous trial's fault is inside the lookback.
+
+        Waiting for the previous *incident* to age out is not the same
+        thing, and the difference is not academic. An incident's
+        detected_at is when the alert fired; the fault kept running for
+        minutes afterwards. Two consecutive latency trials passed the
+        incident check and still measured p99 baselines of 2465ms and
+        1404ms -- the tail of the previous injection -- against a ~1020ms
+        incident p99, so both produced a *negative* latency delta while
+        500ms of delay was actively being injected.
+
+        The previous trial's completed_at is a safe upper bound for when
+        its fault ended, since cleanup runs before the record is
+        written.
+        """
+        ended = self.last_trial_ended_at()
+        if ended is None:
+            return {"waited_seconds": 0, "previous_trial_ended_at": None}
+
+        clear_at = ended + datetime.timedelta(minutes=LOOKBACK_MINUTES)
+        started_waiting = time.monotonic()
+        while True:
+            remaining = (clear_at - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+            if remaining <= 0 or time.monotonic() - started_waiting >= timeout_seconds:
+                break
+            logger.info(
+                "waiting %.0fs for the previous trial's telemetry to leave the %s-minute lookback",
+                remaining,
+                LOOKBACK_MINUTES,
+            )
+            time.sleep(min(30.0, remaining))
+
+        return {
+            "waited_seconds": round(time.monotonic() - started_waiting),
+            "previous_trial_ended_at": ended.isoformat(),
+        }
+
     def wait_for_quiet_window(
         self, namespace: str, service: str, timeout_seconds: int = 900
     ) -> dict[str, Any]:
@@ -410,7 +468,9 @@ class LiveHarness:
         # are deltas against the pre-incident baseline, so a dirty
         # window corrupts the measurement just as thoroughly as it
         # corrupts a control.
+        aged_out = self.wait_for_previous_telemetry_to_age_out()
         evidence_window = self.wait_for_quiet_window(fault.namespace, fault.observed_service)
+        evidence_window.update(aged_out)
 
         baseline = self.baseline_health_check(fault.namespace, fault.observed_service)
         started_at = datetime.datetime.now(datetime.timezone.utc)
