@@ -1,0 +1,342 @@
+{
+  "trial_id": "TRIAL-0039",
+  "started_at": "2026-09-10T20:12:47.474799+00:00",
+  "completed_at": "2026-09-10T20:15:21.924407+00:00",
+  "experiment": {
+    "experiment_id": "failed-deployment-inventory",
+    "description": "Rolls inventory to incidentgpt/demo-service:v0-nonexistent, an image tag that does not exist"
+  },
+  "ground_truth": {
+    "category": "failed_deployment",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "failed_deployment"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "inventory",
+    "parameters": {
+      "image": "incidentgpt/demo-service:v0-nonexistent"
+    },
+    "chaos_resource": "failed-deployment-inventory-2379624f",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "inventory-8cb96fb9-pzqjf",
+        "ready": true,
+        "restart_count": 0
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 600,
+    "previous_trial_ended_at": "2026-09-10T20:02:47.420918+00:00"
+  },
+  "timing": {
+    "wall_clock_seconds": 154,
+    "expected_budget_seconds": 495,
+    "stalled": false
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.1",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 3,
+  "incident_ids": [
+    "b0dc61a4-7d71-401b-b787-8554c832bb0c",
+    "f9754ad3-3330-47d4-b5fe-a2a20e1be4d5",
+    "64c9ae78-861d-4452-92f1-af9c3b5d4883"
+  ],
+  "prediction_incident_id": "b0dc61a4-7d71-401b-b787-8554c832bb0c",
+  "evidence_snapshot_id": "EVT-b0dc61a4-7d71-401b-b787-8554c832bb0c-v1",
+  "snapshot_hash": "c602257d71678d7f7b0487b77329ae30918be46b1cd845ed7211d4b2ac4cf35d",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.825,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "deploy_in_incident_window",
+            "activation": 0.3,
+            "contribution": 0.075
+          },
+          {
+            "name": "deploy_precedes_symptom",
+            "activation": 1.0,
+            "contribution": 0.4
+          },
+          {
+            "name": "container_start_failures",
+            "activation": 1.0,
+            "contribution": 0.35
+          }
+        ],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.825,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1398",
+          "k8s_resource_event:1748",
+          "k8s_resource_event:1739",
+          "k8s_resource_event:1746",
+          "k8s_resource_event:1752",
+          "k8s_resource_event:1754",
+          "k8s_resource_event:1757",
+          "k8s_resource_event:1759"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "wait_dominates_compute",
+            "activation": 0.0475,
+            "contribution": 0.0166
+          },
+          {
+            "name": "downstream_slow_but_healthy",
+            "activation": 1.0,
+            "contribution": 0.25
+          }
+        ],
+        "category": "network_latency",
+        "hypothesis_score": 0.2666,
+        "supporting_evidence_refs": [
+          "tempo:7663af3cb8f1c32ac84abb37c0896531",
+          "tempo:26d026180235dfdf44adcb719e5402c8",
+          "tempo:a74fddadf740b9b3fb3f2473a2431839",
+          "tempo:476d6f6c3aa0cfe26be37ea02f5b1972",
+          "tempo:8a094d2fc5eb280ac3037fb1cfeb19c9",
+          "tempo:507401b56c189670252307caa14bff38",
+          "tempo:c9d20c73b883188b81787ab1d1ffaade",
+          "tempo:b003787c6dcbe4b7ffd0621cd06397b",
+          "tempo:58124d1a5115d61d3aa8373f92b43460",
+          "tempo:dcca7441be5b335be88c2a5ccffdf5c1",
+          "tempo:3e8e6c04f309db1eb5f31defa8b75354",
+          "tempo:2ebd1c34b20df9e4f2811b7a32eaa86b",
+          "tempo:2be2b35b6aaad4904566ab7a14b9945d",
+          "tempo:4a07c89837e155ca5ab999c9de6aa8e9",
+          "tempo:28cadddda1a5a8e6d612c8173e4d29d5",
+          "tempo:c95aa4c0ba5c7aca96b273cbbb89a230",
+          "tempo:c623a96870d1c01112cbaabea87e26f1",
+          "tempo:8ad3d66916aad896bb04cbcff5ed9507",
+          "tempo:4bc2e6e46371c149b474d7d157846e4f"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "failed_deployment",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.1"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": 0,
+      "detail": {
+        "max": 0,
+        "min": 0
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1746"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": 0.0755120809104343,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.010309278350515464,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.50634765625,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": 0.06250275509490971,
+      "detail": {
+        "p99_baseline_ms": 19.0483456,
+        "p99_incident_ms": 20.238919680000002
+      },
+      "evidence_refs": [
+        "tempo:e58bc76a72fb93a237cccc122aab9f6",
+        "tempo:2c90471e3af30dd7060df49b0c36f1f",
+        "tempo:1a1a434150867f4e398b14f44a6c478f",
+        "tempo:27e73b44104a8269f240fbfbbd34d35",
+        "tempo:1807f871b80fcec9d0793aee260e8982",
+        "tempo:300bb76f9f494dee89d58b3804ddc51",
+        "tempo:12ccfec35f3a82eaa439ab3099c471fe",
+        "tempo:93657776b9a4bc1ff0bad0ffbe07460",
+        "tempo:15bff299d425017d7a0d9814f7ed5bcc",
+        "tempo:13ab573a8a7fabc3970b7581500be5a8",
+        "tempo:17190bd7ebbaacc8045e915a9d3531ef",
+        "tempo:150739226fd8e3e0375f8dc71fdc3955",
+        "tempo:1840694c6cd996d7cfb45b1c84cd61ba",
+        "tempo:e79f9abe2683a96538e0865f386b527",
+        "tempo:1894234bf82fb127eebd81d71b5dc78b",
+        "tempo:194f9d044ed52c02913f41e233dec722",
+        "tempo:116a3ad37ca22b5daf80b30e042b8631",
+        "tempo:10fbf6bfb709a703edde9eff51e69cc5",
+        "tempo:cd0578c077345e04cd28ab3600efbfd",
+        "tempo:124f4320b67b867478421bb76affccdf",
+        "tempo:7663af3cb8f1c32ac84abb37c0896531",
+        "tempo:26d026180235dfdf44adcb719e5402c8",
+        "tempo:a74fddadf740b9b3fb3f2473a2431839",
+        "tempo:476d6f6c3aa0cfe26be37ea02f5b1972",
+        "tempo:8a094d2fc5eb280ac3037fb1cfeb19c9",
+        "tempo:507401b56c189670252307caa14bff38",
+        "tempo:c9d20c73b883188b81787ab1d1ffaade",
+        "tempo:b003787c6dcbe4b7ffd0621cd06397b",
+        "tempo:58124d1a5115d61d3aa8373f92b43460",
+        "tempo:dcca7441be5b335be88c2a5ccffdf5c1",
+        "tempo:3e8e6c04f309db1eb5f31defa8b75354",
+        "tempo:2ebd1c34b20df9e4f2811b7a32eaa86b",
+        "tempo:2be2b35b6aaad4904566ab7a14b9945d",
+        "tempo:4a07c89837e155ca5ab999c9de6aa8e9",
+        "tempo:28cadddda1a5a8e6d612c8173e4d29d5",
+        "tempo:c95aa4c0ba5c7aca96b273cbbb89a230",
+        "tempo:c623a96870d1c01112cbaabea87e26f1",
+        "tempo:8ad3d66916aad896bb04cbcff5ed9507",
+        "tempo:4bc2e6e46371c149b474d7d157846e4f",
+        "tempo:f9d56c881e36eb467baa8a555a66176d"
+      ]
+    },
+    "recent_deploy_diff": {
+      "value": true,
+      "detail": {
+        "changed": {
+          "images": {
+            "to": [
+              "incidentgpt/demo-service:v0-nonexistent"
+            ],
+            "from": [
+              "incidentgpt-demo/inventory:local"
+            ]
+          }
+        },
+        "changed_at": "2026-09-10T20:12:47.254642+00:00",
+        "within_incident_window": false
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1398",
+        "k8s_resource_event:1748"
+      ]
+    },
+    "downstream_error_origin": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "container_start_failures": {
+      "value": 4,
+      "detail": {
+        "reasons": [
+          "ErrImagePull",
+          "ImagePullBackOff"
+        ]
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1752",
+        "k8s_resource_event:1754",
+        "k8s_resource_event:1757",
+        "k8s_resource_event:1759"
+      ]
+    },
+    "downstream_latency_share": {
+      "value": 0.51661776503994,
+      "detail": {
+        "traces_measured": 19
+      },
+      "evidence_refs": [
+        "tempo:7663af3cb8f1c32ac84abb37c0896531",
+        "tempo:26d026180235dfdf44adcb719e5402c8",
+        "tempo:a74fddadf740b9b3fb3f2473a2431839",
+        "tempo:476d6f6c3aa0cfe26be37ea02f5b1972",
+        "tempo:8a094d2fc5eb280ac3037fb1cfeb19c9",
+        "tempo:507401b56c189670252307caa14bff38",
+        "tempo:c9d20c73b883188b81787ab1d1ffaade",
+        "tempo:b003787c6dcbe4b7ffd0621cd06397b",
+        "tempo:58124d1a5115d61d3aa8373f92b43460",
+        "tempo:dcca7441be5b335be88c2a5ccffdf5c1",
+        "tempo:3e8e6c04f309db1eb5f31defa8b75354",
+        "tempo:2ebd1c34b20df9e4f2811b7a32eaa86b",
+        "tempo:2be2b35b6aaad4904566ab7a14b9945d",
+        "tempo:4a07c89837e155ca5ab999c9de6aa8e9",
+        "tempo:28cadddda1a5a8e6d612c8173e4d29d5",
+        "tempo:c95aa4c0ba5c7aca96b273cbbb89a230",
+        "tempo:c623a96870d1c01112cbaabea87e26f1",
+        "tempo:8ad3d66916aad896bb04cbcff5ed9507",
+        "tempo:4bc2e6e46371c149b474d7d157846e4f"
+      ]
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": 0.092666,
+      "detail": {
+        "first_symptom_at": "2026-09-10T20:12:47.250668+00:00",
+        "deploy_changed_at": "2026-09-10T20:12:47.158002+00:00",
+        "first_symptom_reason": "ContainerCreating"
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1739",
+        "k8s_resource_event:1746"
+      ]
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "PASS",
+    "rca_correct": true,
+    "abstained": false,
+    "false_positive": false,
+    "predicted_category": "failed_deployment"
+  }
+}

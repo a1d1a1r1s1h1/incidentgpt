@@ -186,14 +186,56 @@ def _as_isoformat(value: Any) -> Any:
     return value.isoformat() if hasattr(value, "isoformat") else value
 
 
+def _deployment_rows_by_workload(
+    k8s_rows: list[dict[str, Any]], workload: str | None
+) -> dict[str, list[dict[str, Any]]]:
+    """Deployment rows grouped by name, newest last.
+
+    Grouping is not a tidiness measure. Comparing the first and last
+    Deployment rows in an ungrouped list compares whichever two
+    workloads happen to sit at the ends of it, and reports the
+    difference between them as a change. That produced a literal
+    "images changed from checkout:local to payment:local" -- two
+    different Deployments, neither of which had changed -- and handed
+    failed_deployment a 0.65 on a memory-exhaustion incident, beating
+    the correct diagnosis. A workload can only be compared with itself.
+    """
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in k8s_rows:
+        if row.get("resource_kind") != "Deployment":
+            continue
+        name = row.get("resource_name")
+        if workload is not None and name != workload:
+            continue
+        grouped.setdefault(name, []).append(row)
+    for rows in grouped.values():
+        rows.sort(key=lambda row: row["timestamp"])
+    return grouped
+
+
 def extract_recent_deploy_diff(
-    k8s_rows: list[dict[str, Any]], split_at: datetime.datetime
+    k8s_rows: list[dict[str, Any]],
+    split_at: datetime.datetime,
+    workload: str | None = None,
 ) -> dict[str, Any]:
-    deployment_rows = [row for row in k8s_rows if row.get("resource_kind") == "Deployment"]
-    if len(deployment_rows) < 2:
+    """Whether the incident's own workload changed spec in the window.
+
+    `workload` scopes this to the Deployment under investigation when
+    the caller knows it. An unrelated service rolling out during an
+    incident is not evidence about this incident, and attributing it
+    here is how a rollout of one service became the explanation for
+    another service's OOM kill.
+    """
+    candidates = [
+        rows for rows in _deployment_rows_by_workload(k8s_rows, workload).values()
+        if len(rows) >= 2
+    ]
+    if not candidates:
         return _feature(False, [])
 
-    ordered = sorted(deployment_rows, key=lambda row: row["timestamp"])
+    # The workload with the most recent activity, so a stale group
+    # cannot outrank the one that actually moved.
+    ordered = max(candidates, key=lambda rows: rows[-1]["timestamp"])
     first, last = ordered[0], ordered[-1]
     before = first.get("observed_state") or {}
     after = last.get("observed_state") or {}
@@ -447,7 +489,9 @@ def extract_container_start_failures(k8s_rows: list[dict[str, Any]]) -> dict[str
 
 
 def extract_deploy_symptom_lag(
-    k8s_rows: list[dict[str, Any]], split_at: datetime.datetime
+    k8s_rows: list[dict[str, Any]],
+    split_at: datetime.datetime,
+    workload: str | None = None,
 ) -> dict[str, Any]:
     """Seconds from the last deployment spec change to the first pod
     failure that followed it.
@@ -458,10 +502,9 @@ def extract_deploy_symptom_lag(
     side is missing -- a deploy with no subsequent symptom is not a
     failed deploy.
     """
-    deploys = sorted(
-        (row for row in k8s_rows if row.get("resource_kind") == "Deployment"),
-        key=lambda row: row["timestamp"],
-    )
+    grouped = _deployment_rows_by_workload(k8s_rows, workload)
+    candidates = [rows for rows in grouped.values() if len(rows) >= 2]
+    deploys = max(candidates, key=lambda rows: rows[-1]["timestamp"]) if candidates else []
     symptoms = sorted(
         (row for row in k8s_rows if row.get("resource_kind") == "Pod" and row.get("reason")),
         key=lambda row: row["timestamp"],
@@ -503,6 +546,7 @@ def build_evidence_summary(
     window_start: datetime.datetime,
     window_end: datetime.datetime,
     downstream_pods: set[str] | None = None,
+    workload: str | None = None,
 ) -> dict[str, Any]:
     rows = raw.k8s_resource_events
     return {
@@ -513,12 +557,12 @@ def build_evidence_summary(
         "cpu_usage_ratio": extract_cpu_usage_ratio(raw.metrics),
         "p99_latency_delta": extract_p99_latency_delta(raw.traces, detected_at),
         "error_rate_delta": extract_error_rate_delta(raw.logs, detected_at, window_start, window_end),
-        "recent_deploy_diff": extract_recent_deploy_diff(rows, detected_at),
+        "recent_deploy_diff": extract_recent_deploy_diff(rows, detected_at, workload),
         "dependency_error_correlation": extract_dependency_error_correlation(
             rows, downstream_pods or set(), detected_at
         ),
         "downstream_latency_share": extract_downstream_latency_share(raw.traces, detected_at),
         "downstream_error_origin": extract_downstream_error_origin(raw.traces, detected_at),
         "container_start_failures": extract_container_start_failures(rows),
-        "deploy_symptom_lag_seconds": extract_deploy_symptom_lag(rows, detected_at),
+        "deploy_symptom_lag_seconds": extract_deploy_symptom_lag(rows, detected_at, workload),
     }

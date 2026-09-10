@@ -240,6 +240,11 @@ def build_context(
         clients, conn, namespace, scope, pods, detected_at, window_start, window_end
     )
     summary = evidence.build_evidence_summary(
-        raw, detected_at, window_start, window_end, downstream_pods=pods["downstream"]
+        raw,
+        detected_at,
+        window_start,
+        window_end,
+        downstream_pods=pods["downstream"],
+        workload=scope.get("deployment"),
     )
     return raw, summary, pointers

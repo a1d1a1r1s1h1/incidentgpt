@@ -463,3 +463,50 @@ def test_deploy_symptom_lag_is_none_without_a_spec_change():
         _pod_row(3, "OOMKilled", offset_seconds=-30),
     ]
     assert evidence.extract_deploy_symptom_lag(rows, DETECTED_AT)["value"] is None
+
+
+def test_two_different_deployments_are_never_compared_with_each_other():
+    """The regression that cost a memory-exhaustion diagnosis. With one
+    prior-state row per workload in the list, comparing its first and
+    last rows compared *checkout* against *payment* and reported
+    'images changed from checkout:local to payment:local' -- two
+    Deployments, neither of which had changed. failed_deployment scored
+    0.65 on an OOM incident and beat memory_exhaustion."""
+    rows = [
+        {**_deployment_row(1, ["incidentgpt-demo/checkout:local"], 1, -600),
+         "resource_name": "checkout"},
+        {**_deployment_row(2, ["incidentgpt-demo/payment:local"], 1, -30),
+         "resource_name": "payment"},
+    ]
+    assert evidence.extract_recent_deploy_diff(rows, DETECTED_AT)["value"] is False
+    assert evidence.extract_deploy_symptom_lag(rows, DETECTED_AT)["value"] is None
+
+
+def test_a_real_change_within_one_workload_is_still_detected():
+    rows = [
+        {**_deployment_row(1, ["incidentgpt-demo/checkout:local"], 1, -600),
+         "resource_name": "checkout"},
+        {**_deployment_row(2, ["incidentgpt-demo/payment:v1"], 1, -300),
+         "resource_name": "payment"},
+        {**_deployment_row(3, ["incidentgpt-demo/payment:v2"], 1, -30),
+         "resource_name": "payment"},
+    ]
+    feature = evidence.extract_recent_deploy_diff(rows, DETECTED_AT)
+    assert feature["value"] is True
+    assert feature["detail"]["changed"]["images"] == {
+        "from": ["incidentgpt-demo/payment:v1"],
+        "to": ["incidentgpt-demo/payment:v2"],
+    }
+
+
+def test_scoping_to_a_workload_ignores_an_unrelated_rollout():
+    """Another service rolling out during an incident is not evidence
+    about this incident."""
+    rows = [
+        {**_deployment_row(1, ["incidentgpt-demo/checkout:v1"], 1, -600),
+         "resource_name": "checkout"},
+        {**_deployment_row(2, ["incidentgpt-demo/checkout:v2"], 1, -30),
+         "resource_name": "checkout"},
+    ]
+    assert evidence.extract_recent_deploy_diff(rows, DETECTED_AT, "payment")["value"] is False
+    assert evidence.extract_recent_deploy_diff(rows, DETECTED_AT, "checkout")["value"] is True
