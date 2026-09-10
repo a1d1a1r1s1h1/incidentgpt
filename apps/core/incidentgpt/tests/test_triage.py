@@ -340,3 +340,278 @@ def test_age_is_rendered_for_a_person_not_as_a_timestamp():
     assert triage.format_age(_now() - datetime.timedelta(hours=3)) == "3h"
     assert triage.format_age(_now() - datetime.timedelta(days=2)) == "2d"
     assert triage.format_age(None) == "-"
+
+
+# --- client construction ---------------------------------------------
+
+
+def test_the_kubernetes_client_is_not_built_at_import_time(monkeypatch):
+    """The real cause of an always-empty Pods section.
+
+    api/app.py imports this module at line 24 and loads kube config at
+    line 32, so a client constructed while the module body runs gets no
+    configuration and quietly points at localhost:80. Every pod query
+    then fails, which the page rendered as "no pods found" -- the
+    namespace looking empty when it was never actually queried.
+    """
+    import importlib
+
+    from kubernetes import client as k8s_client
+
+    constructed = []
+    monkeypatch.setattr(
+        k8s_client, "CoreV1Api", lambda *a, **k: constructed.append(1) or object()
+    )
+
+    import incidentgpt.api.ui as ui_module
+
+    importlib.reload(ui_module)
+    assert constructed == [], "the client must be created on use, after config is loaded"
+
+    ui_module.core_v1()
+    assert len(constructed) == 1, "the first call should construct it"
+    ui_module.core_v1()
+    assert len(constructed) == 1, "and it should be reused, not rebuilt per request"
+
+
+# --- what counts as active -------------------------------------------
+
+
+def test_a_recent_open_incident_is_active():
+    active, past = triage.partition_incidents(
+        [{"incident_id": "1", "status": "open", "detected_at": _now()}]
+    )
+    assert [item["incident_id"] for item in active] == ["1"]
+    assert past == []
+
+
+def test_an_incident_with_a_terminal_status_is_not_active():
+    active, past = triage.partition_incidents(
+        [{"incident_id": "1", "status": "verified", "detected_at": _now()}]
+    )
+    assert active == []
+    assert [item["incident_id"] for item in past] == ["1"]
+
+
+def test_an_old_open_incident_ages_out_of_active():
+    """Nothing closes an incident until Phase 12 builds verification, so
+    every record is still `open`. Without a time bound the console would
+    present every incident it has ever seen as happening right now."""
+    old = _now() - datetime.timedelta(hours=6)
+    active, past = triage.partition_incidents(
+        [{"incident_id": "old", "status": "open", "detected_at": old}]
+    )
+    assert active == []
+    assert [item["incident_id"] for item in past] == ["old"]
+
+
+def test_aged_out_incidents_are_marked_as_not_verified_closed():
+    """An incident that merely got old is not a resolved one, and the
+    console must not imply anyone confirmed it was fixed."""
+    old = _now() - datetime.timedelta(hours=6)
+    _active, past = triage.partition_incidents(
+        [{"incident_id": "old", "status": "open", "detected_at": old}]
+    )
+    assert past[0]["aged_out"] is True
+
+
+def test_the_newest_incidents_come_first():
+    older = _now() - datetime.timedelta(minutes=5)
+    active, _past = triage.partition_incidents(
+        [
+            {"incident_id": "older", "status": "open", "detected_at": older},
+            {"incident_id": "newer", "status": "open", "detected_at": _now()},
+        ]
+    )
+    assert [item["incident_id"] for item in active] == ["newer", "older"]
+
+
+class _FakeNodeApi:
+    def __init__(self, nodes=(), raises=False):
+        self._nodes = list(nodes)
+        self._raises = raises
+
+    def list_node(self):
+        if self._raises:
+            raise RuntimeError("403 Forbidden")
+        return SimpleNamespace(items=self._nodes)
+
+
+def _node(name, ready=True):
+    return SimpleNamespace(
+        metadata=SimpleNamespace(name=name),
+        status=SimpleNamespace(
+            conditions=[SimpleNamespace(type="Ready", status="True" if ready else "False")]
+        ),
+    )
+
+
+def test_nodes_are_reported_with_readiness():
+    rows = triage.node_status(_FakeNodeApi([_node("worker"), _node("worker2", ready=False)]))
+    assert [(row["name"], row["ready"]) for row in rows] == [
+        ("worker", True),
+        ("worker2", False),
+    ]
+
+
+def test_a_forbidden_node_query_is_an_error_not_a_cluster_with_no_nodes():
+    """The Core service account lacked `list nodes`, and the swallowed
+    403 rendered as a confident "0/0 nodes ready" -- a cluster with no
+    nodes, which is not a state that can exist."""
+    with pytest.raises(RuntimeError):
+        triage.node_status(_FakeNodeApi(raises=True))
+
+
+# --- deep links -------------------------------------------------------
+
+import json as _json
+import urllib.parse as _urlparse
+
+DETECTED = datetime.datetime(2026, 9, 10, 22, 45, 0, tzinfo=datetime.timezone.utc)
+
+
+def _pane(url):
+    query = _urlparse.parse_qs(_urlparse.urlparse(url).query)
+    return _json.loads(query["panes"][0])["incidentgpt"]
+
+
+def test_a_logs_link_is_scoped_to_the_pod_and_the_incident_window():
+    """A link that lands on a blank dashboard is the same as no link:
+    the responder rebuilds the query by hand either way."""
+    pane = _pane(triage.grafana_logs_url("demo", ["payment-abc"], DETECTED))
+    assert pane["datasource"] == triage.LOKI_UID
+    assert 'namespace="demo"' in pane["queries"][0]["expr"]
+    assert "payment-abc" in pane["queries"][0]["expr"]
+
+    start = datetime.datetime.fromtimestamp(
+        int(pane["range"]["from"]) / 1000, datetime.timezone.utc
+    )
+    end = datetime.datetime.fromtimestamp(
+        int(pane["range"]["to"]) / 1000, datetime.timezone.utc
+    )
+    assert start < DETECTED < end, "the window must straddle the moment of detection"
+
+
+def test_a_logs_link_with_no_pods_still_matches_the_namespace():
+    pane = _pane(triage.grafana_logs_url("demo", [], DETECTED))
+    assert 'pod=~".+"' in pane["queries"][0]["expr"]
+
+
+def test_a_metrics_link_points_at_prometheus_not_loki():
+    pane = _pane(triage.grafana_metrics_url("demo", ["payment-abc"], DETECTED))
+    assert pane["datasource"] == triage.PROMETHEUS_UID
+    assert "container_memory_working_set_bytes" in pane["queries"][0]["expr"]
+
+
+def test_a_trace_link_searches_by_service_name():
+    pane = _pane(triage.tempo_search_url("checkout", DETECTED))
+    assert pane["datasource"] == triage.TEMPO_UID
+    assert 'resource.service.name="checkout"' in pane["queries"][0]["query"]
+
+
+def test_link_datasource_uids_match_what_grafana_is_provisioned_with():
+    """These are pinned in the kube-prometheus-stack values. A link is
+    only as stable as the id it points at, and a changed uid 404s
+    silently."""
+    assert (triage.PROMETHEUS_UID, triage.LOKI_UID, triage.TEMPO_UID) == (
+        "prometheus",
+        "loki",
+        "tempo",
+    )
+
+
+# --- prometheus adapters ---------------------------------------------
+
+
+class _FakePrometheus:
+    def __init__(self, instant=None, ranged=None, raises=False):
+        self._instant = instant or {}
+        self._ranged = ranged or {"data": {"result": []}}
+        self._raises = raises
+        self.queries = []
+
+    def query(self, query):
+        self.queries.append(query)
+        if self._raises:
+            raise RuntimeError("prometheus down")
+        for fragment, payload in self._instant.items():
+            if fragment in query:
+                return payload
+        return {"data": {"result": []}}
+
+    def query_range(self, query, start, end, step="15s"):
+        if self._raises:
+            raise RuntimeError("prometheus down")
+        return self._ranged
+
+
+def _series(label, name, value):
+    return {"data": {"result": [{"metric": {label: name}, "value": [0, str(value)]}]}}
+
+
+def test_service_health_reads_rates_by_job_and_utilisation_by_container():
+    """cAdvisor reports under job="kubelet", so utilisation has to be
+    grouped by container -- grouping it by job collapsed every service
+    into one row and rendered a confident 0%."""
+    prometheus = _FakePrometheus(
+        instant={
+            "http_requests_total": _series("job", "payment", 0.9),
+            "container_memory_working_set_bytes": _series("container", "payment", 0.82),
+        }
+    )
+    health = triage.service_health(prometheus, "demo")
+    assert health["payment"]["memory_ratio"] == 0.82
+
+
+def test_a_prometheus_outage_leaves_health_empty_rather_than_wrong():
+    """No data is a legible state on a dashboard. A fabricated zero is
+    not."""
+    assert triage.service_health(_FakePrometheus(raises=True), "demo") == {}
+    assert triage.latency_trend(_FakePrometheus(raises=True), "demo") == {}
+    assert triage.active_alerts(_FakePrometheus(raises=True), "demo") == []
+
+
+def test_latency_trend_returns_a_series_per_service():
+    ranged = {
+        "data": {
+            "result": [
+                {"metric": {"job": "checkout"}, "values": [[0, "0.1"], [60, "0.2"]]}
+            ]
+        }
+    }
+    assert triage.latency_trend(_FakePrometheus(ranged=ranged), "demo") == {
+        "checkout": [0.1, 0.2]
+    }
+
+
+def test_unparseable_metric_values_are_skipped_not_crashed_on():
+    ranged = {
+        "data": {
+            "result": [{"metric": {"job": "checkout"}, "values": [[0, "NaN-ish"], [60, "0.2"]]}]
+        }
+    }
+    assert triage.latency_trend(_FakePrometheus(ranged=ranged), "demo") == {"checkout": [0.2]}
+
+
+def test_alerts_carry_the_labels_the_console_groups_by():
+    payload = {
+        "data": {
+            "result": [
+                {
+                    "metric": {
+                        "alertname": "DemoHighErrorRate",
+                        "job": "checkout",
+                        "failure_family": "error_spike",
+                        "severity": "warning",
+                    }
+                }
+            ]
+        }
+    }
+    alert = triage.active_alerts(_FakePrometheus(instant={"ALERTS": payload}), "demo")[0]
+    assert alert == {
+        "name": "DemoHighErrorRate",
+        "job": "checkout",
+        "family": "error_spike",
+        "severity": "warning",
+    }

@@ -36,3 +36,32 @@ roleRef:
   kind: Role
   name: incidentgpt-core-demo-reader
   apiGroup: rbac.authorization.k8s.io
+---
+# Nodes are cluster-scoped, so node readiness cannot come from the
+# namespaced Role above. Without this the triage console's node query
+# returned 403, and a swallowed 403 rendered as "0/0 nodes ready" -- a
+# cluster with no nodes, which is not a state that can exist.
+#
+# Read-only and nodes-only. The Execution Service's own permissions stay
+# separate and narrower still; nothing here can change cluster state.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: incidentgpt-core-node-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: incidentgpt-core-node-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: incidentgpt-core
+    namespace: incidentgpt
+roleRef:
+  kind: ClusterRole
+  name: incidentgpt-core-node-reader
+  apiGroup: rbac.authorization.k8s.io

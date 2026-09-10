@@ -31,10 +31,25 @@ from incidentgpt.detector import repository
 
 router = APIRouter()
 
-# Its own client rather than app.py's: app.py imports this module, so
-# reaching back into it would be a circular import. The Kubernetes
-# client reads the same already-loaded config either way.
-_core_v1 = k8s_client.CoreV1Api()
+_core_v1_client: Any = None
+
+
+def core_v1() -> Any:
+    """The Kubernetes client, built on first use rather than at import.
+
+    api/app.py imports this module before it loads kube config, so a
+    client constructed in this module's body gets no configuration at
+    all and quietly points at localhost:80. Every pod query then failed,
+    which the page rendered as "no pods found" -- the namespace looking
+    empty when it had never actually been queried.
+
+    Its own client rather than app.py's, because app.py imports this
+    module and reaching back would be circular.
+    """
+    global _core_v1_client
+    if _core_v1_client is None:
+        _core_v1_client = k8s_client.CoreV1Api()
+    return _core_v1_client
 
 _STYLE = """
 :root {
@@ -119,6 +134,50 @@ tr:hover td { background: var(--card); }
 .tool span { color: var(--muted); font-size: 12px; }
 .spark { display: block; margin-top: 8px; }
 .lines td { padding: 6px 12px; }
+.state { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 6px; }
+.state b { font-size: 26px; letter-spacing: -0.02em; }
+.state.HEALTHY b { color: var(--ok); }
+.state.DEGRADED b { color: var(--warn); }
+.state.CRITICAL b { color: var(--bad); }
+.state .when { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.stats { display: grid; gap: 10px; margin: 14px 0 0;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.stat { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.stat b { display: block; font-family: var(--mono); font-size: 17px; }
+.stat span { color: var(--muted); font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.05em; }
+.stat.bad b { color: var(--bad); } .stat.warn b { color: var(--warn); }
+.sev { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10px;
+  font-weight: 700; letter-spacing: 0.05em; border: 1px solid currentColor; }
+.sev.CRITICAL { color: var(--bad); } .sev.DEGRADED { color: var(--warn); }
+.sev.INFO { color: var(--muted); }
+.stage { font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em;
+  color: var(--accent); border: 1px solid var(--accent); border-radius: 4px;
+  padding: 1px 6px; }
+.icard { background: var(--card); border: 1px solid var(--line);
+  border-left: 3px solid var(--bad); border-radius: 8px; padding: 14px 16px;
+  margin-bottom: 10px; }
+.icard.DEGRADED { border-left-color: var(--warn); }
+.icard.INFO { border-left-color: var(--muted); }
+.icard .top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 8px; }
+.icard .top h3 { margin: 0; font-size: 15px; }
+.icard .id { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.icard .cause { font-size: 14px; margin: 0 0 6px; }
+.icard ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+.icard .links { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.icard .links a { font-size: 12px; text-decoration: none; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; }
+.icard .links a:hover { border-color: var(--accent); }
+.approve { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
+.approve button { font: inherit; font-size: 12px; padding: 5px 14px; border-radius: 6px;
+  border: 1px solid var(--line); background: transparent; color: inherit; }
+.resolved { font-size: 12px; }
+.resolved td { padding: 6px 12px; }
+.note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+.err { border-left: 3px solid var(--bad); padding: 10px 14px; background: var(--card);
+  border-radius: 0 8px 8px 0; font-size: 13px; }
 """
 
 
@@ -342,23 +401,24 @@ def _sparkline(points: list[float], width: int = 200, height: int = 26) -> str:
     )
 
 
-def _severity(metrics: dict[str, float]) -> str:
-    if metrics.get("error_ratio", 0) > 0.05:
-        return "bad"
-    if metrics.get("memory_ratio", 0) > 0.9 or metrics.get("cpu_ratio", 0) > 0.9:
-        return "warn"
-    if metrics.get("p95_seconds", 0) > 0.5:
-        return "warn"
-    return ""
-
-
 def _service_cards(
-    health: dict[str, dict[str, float]], trends: dict[str, list[float]]
+    health: dict[str, dict[str, float]],
+    trends: dict[str, list[float]],
+    alerts: list[dict[str, Any]] | None = None,
 ) -> str:
     if not health:
         return "<p class='empty'>No service metrics are being reported.</p>"
     cards = []
     for name, metrics in sorted(health.items()):
+        # loadgen exercises the system rather than serving it, so its
+        # state is labelled rather than counted alongside the services
+        # whose health actually matters.
+        infrastructure = triage.is_infrastructure_service(name)
+        state = (
+            "ok" if infrastructure else triage.service_state(name, metrics, alerts or [])
+        )
+        level = {"ok": "", "warning": "warn", "degraded": "bad"}[state]
+        label = " <span class='muted'>(test load)</span>" if infrastructure else ""
         rows = [
             ("requests", f"{metrics.get('requests_per_second', 0):.2f}/s"),
             ("errors", f"{metrics.get('error_ratio', 0) * 100:.1f}%"),
@@ -370,8 +430,8 @@ def _service_cards(
             f"<span>{_esc(label)}</span><b>{_esc(value)}</b>" for label, value in rows
         )
         cards.append(
-            f"<div class='svc'><h3><i class='dot {_severity(metrics)}'></i>"
-            f"{_esc(name)}</h3>"
+            f"<div class='svc'><h3><i class='dot {level}'></i>"
+            f"{_esc(name)}{label}</h3>"
             f"<div class='metrics'>{metric_html}</div>"
             f"{_sparkline(trends.get(name, []))}</div>"
         )
@@ -404,75 +464,307 @@ def _incident_cards(incidents: list[dict[str, Any]]) -> str:
 def home() -> HTMLResponse:
     prometheus = PrometheusClient(PROMETHEUS_URL)
     health = triage.service_health(prometheus, NAMESPACE)
-    trends = triage.latency_trend(prometheus, NAMESPACE)
-    alerts = triage.active_alerts(prometheus, NAMESPACE)
-    pods = triage.workload_status(_core_v1, NAMESPACE)
-    nodes = triage.node_status(_core_v1)
+    trends = triage.latency_trend(prometheus, NAMESPACE, minutes=10)
+    raw_alerts = triage.active_alerts(prometheus, NAMESPACE)
+    alerts = triage.actionable_alerts(raw_alerts)
+    # Both cluster queries report failure as failure rather than as an
+    # empty result -- see the note below.
+    nodes: list = []
+    nodes_error = None
+    try:
+        nodes = triage.node_status(core_v1())
+    except Exception as error:
+        nodes_error = f"{type(error).__name__}: {error}"
+
+    # A failed pod query is reported as a failure. Rendering it as an
+    # empty list would tell the responder the namespace is empty when
+    # the truth is that we could not see into it.
+    pods: list = []
+    pods_error = None
+    try:
+        pods = triage.workload_status(core_v1(), NAMESPACE)
+    except Exception as error:
+        pods_error = f"{type(error).__name__}: {error}"
 
     with db.get_connection() as conn:
-        incidents = repository.list_incidents(conn, limit=6)
+        recent = repository.list_incidents(conn, limit=60)
 
-    unhealthy = [pod for pod in pods if not pod["ready"]]
-    if alerts or unhealthy:
-        trouble = ", ".join(
-            sorted({alert["job"] for alert in alerts} | {pod["app"] for pod in unhealthy})
-        )
-        banner = (
-            "<div class='banner bad'><strong>Something is wrong right now</strong>"
-            f"<div class='muted'>{len(alerts)} firing alert(s), {len(unhealthy)} pod(s) "
-            f"not ready &mdash; {_esc(trouble)}</div></div>"
-        )
-    else:
-        banner = (
-            "<div class='banner ok'><strong>All services healthy</strong>"
-            f"<div class='muted'>{len(pods)} pods ready across "
-            f"{sum(1 for node in nodes if node['ready'])} of {len(nodes)} nodes"
-            "</div></div>"
-        )
+    grouped = triage.deduplicate_incidents(recent)
+    active, past = triage.partition_incidents(grouped)
 
-    alert_html = ""
-    if alerts:
-        rows = "".join(
-            f"<tr><td><strong>{_esc(alert['name'])}</strong></td>"
-            f"<td class='mono'>{_esc(alert['job'])}</td>"
-            f"<td class='mono muted'>{_esc(alert['family'])}</td></tr>"
-            for alert in alerts
-        )
-        alert_html = (
-            f"<h2>Firing alerts</h2><table class='lines'><tbody>{rows}</tbody></table>"
-        )
+    state = triage.overall_state(health, pods, nodes, raw_alerts)
+    healthy_services, total_services = triage.service_totals(health, raw_alerts)
+    application = {
+        name: metrics
+        for name, metrics in health.items()
+        if not triage.is_infrastructure_service(name)
+    }
+    aggregate_error = max(
+        (metrics.get("error_ratio", 0.0) for metrics in application.values()), default=0.0
+    )
+    worst_p95 = max(
+        (metrics.get("p95_seconds", 0.0) for metrics in application.values()), default=0.0
+    )
 
-    pod_rows = "".join(
-        f"<tr><td class='mono'>{_esc(pod['name'])}</td>"
-        f"<td><i class='dot {'' if pod['ready'] else 'bad'}'></i>"
-        f"{'Ready' if pod['ready'] else _esc(pod['reason'] or pod['phase'])}</td>"
-        f"<td class='mono'>{_esc(pod['restarts'])}</td></tr>"
-        for pod in pods
-    ) or "<tr><td colspan='3' class='empty'>No pods found.</td></tr>"
-
-    tools = (
-        f"<a class='tool' href='{triage.GRAFANA_BASE}' target='_blank' rel='noopener'>"
-        "<b>Grafana</b><span>Metrics, logs and traces</span></a>"
-        f"<a class='tool' href='{triage.CHAOS_BASE}' target='_blank' rel='noopener'>"
-        "<b>Chaos Mesh</b><span>Fault injection experiments</span></a>"
-        "<a class='tool' href='/ui'><b>All incidents</b>"
-        "<span>Full history with evidence</span></a>"
-        "<a class='tool' href='/docs'><b>API</b><span>OpenAPI reference</span></a>"
+    health_html = _system_health(
+        state=state,
+        healthy_services=healthy_services,
+        total_services=total_services,
+        ready_pods=sum(1 for pod in pods if pod["ready"]),
+        total_pods=len(pods),
+        ready_nodes=sum(1 for node in nodes if node["ready"]),
+        total_nodes=len(nodes),
+        nodes_error=nodes_error,
+        alerts=alerts,
+        error_ratio=aggregate_error,
+        p95_seconds=worst_p95,
+        trends=trends,
     )
 
     body = (
         "<h1>IncidentGPT</h1>"
-        f"<p class='sub'>Live view of the <code>{_esc(NAMESPACE)}</code> namespace.</p>"
-        f"{banner}"
+        f"<p class='sub'>Live triage for the <code>{_esc(NAMESPACE)}</code> namespace.</p>"
+        f"{health_html}"
         "<h2>Services</h2>"
-        f"{_service_cards(health, trends)}"
-        f"{alert_html}"
-        "<h2>Recent incidents</h2>"
-        f"{_incident_cards(incidents)}"
+        f"{_service_cards(health, trends, raw_alerts)}"
+        f"{_alerts_section(alerts)}"
+        "<h2>Active incidents</h2>"
+        f"{_active_incidents(active)}"
         "<h2>Pods</h2>"
-        "<table><thead><tr><th>Pod</th><th>State</th><th>Restarts</th></tr></thead>"
-        f"<tbody>{pod_rows}</tbody></table>"
+        f"{_pods_section(pods, pods_error)}"
+        f"{_resolved_section(past)}"
         "<h2>Tools</h2>"
-        f"<div class='tools'>{tools}</div>"
+        f"{_tools()}"
     )
     return _page("IncidentGPT", body)
+
+
+def _system_health(
+    state: str,
+    healthy_services: int,
+    total_services: int,
+    ready_pods: int,
+    total_pods: int,
+    ready_nodes: int,
+    total_nodes: int,
+    nodes_error: str | None,
+    alerts: list[dict[str, Any]],
+    error_ratio: float,
+    p95_seconds: float,
+    trends: dict[str, list[float]],
+) -> str:
+    """The question a responder asks first, answered before anything else."""
+    refreshed = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S UTC")
+
+    # The worst service at each point in time, so one degraded service
+    # cannot be averaged into invisibility by three healthy ones.
+    combined: list[float] = []
+    for series in trends.values():
+        for index, value in enumerate(series):
+            if index < len(combined):
+                combined[index] = max(combined[index], value)
+            else:
+                combined.append(value)
+
+    def _stat(label: str, value: str, level: str = "") -> str:
+        return f"<div class='stat {level}'><b>{_esc(value)}</b><span>{_esc(label)}</span></div>"
+
+    stats = "".join(
+        [
+            _stat(
+                "services healthy",
+                f"{healthy_services}/{total_services}",
+                "" if healthy_services == total_services else "warn",
+            ),
+            _stat(
+                "pods ready",
+                f"{ready_pods}/{total_pods}",
+                "" if ready_pods == total_pods else "bad",
+            ),
+            _stat("nodes ready", "unknown", "warn")
+            if nodes_error
+            else _stat(
+                "nodes ready",
+                f"{ready_nodes}/{total_nodes}",
+                "" if ready_nodes == total_nodes else "bad",
+            ),
+            _stat("firing alerts", str(len(alerts)), "" if not alerts else "warn"),
+            _stat("error rate", f"{error_ratio * 100:.1f}%", "" if error_ratio < 0.05 else "bad"),
+            _stat("p95 latency", f"{p95_seconds * 1000:.0f}ms", "" if p95_seconds < 0.5 else "warn"),
+        ]
+    )
+    trend = (
+        "<div class='note'>Worst p95 across services, last 10 minutes"
+        f"{_sparkline(combined, width=560, height=34)}</div>"
+        if len(combined) > 1
+        else ""
+    )
+    return (
+        f"<div class='banner {state}'><div class='state {state}'>"
+        f"<b>{_esc(state)}</b><span class='when'>refreshed {_esc(refreshed)}</span></div>"
+        f"<div class='stats'>{stats}</div>{trend}</div>"
+    )
+
+
+def _alerts_section(alerts: list[dict[str, Any]]) -> str:
+    if not alerts:
+        return ""
+    rows = "".join(
+        f"<tr><td><strong>{_esc(alert['name'])}</strong></td>"
+        f"<td class='mono'>{_esc(alert['job'])}</td>"
+        f"<td class='mono muted'>{_esc(alert['family'])}</td></tr>"
+        for alert in alerts
+    )
+    return (
+        "<h2>Firing alerts</h2>"
+        f"<table class='lines'><tbody>{rows}</tbody></table>"
+        "<p class='note'>Alerts the monitoring stack raises about itself are "
+        "excluded &mdash; they are not something a responder can act on.</p>"
+    )
+
+
+def _severity(incident: dict[str, Any]) -> str:
+    try:
+        score = float(incident.get("top_score") or 0.0)
+    except (TypeError, ValueError):
+        score = 0.0
+    if not incident.get("diagnosis"):
+        return "INFO"
+    return "CRITICAL" if score >= 0.7 else "DEGRADED"
+
+
+def _active_incidents(incidents: list[dict[str, Any]]) -> str:
+    if not incidents:
+        return "<p class='empty'>No active incidents.</p>"
+
+    cards = []
+    for incident in incidents:
+        severity = _severity(incident)
+        stage = triage.pipeline_stage(incident)
+        workload = incident.get("workload") or incident["fingerprint"]
+        diagnosis = incident.get("diagnosis")
+        cause = (
+            narrative.CATEGORY_PLAIN.get(diagnosis, (diagnosis, ""))[0]
+            if diagnosis
+            else "not yet established &mdash; the evidence has not named a cause"
+        )
+        remediation = narrative.CATEGORY_PLAIN.get(diagnosis, ("", ""))[1] if diagnosis else ""
+        repeats = (
+            f" &middot; {incident['signal_count']} signals"
+            if incident.get("signal_count", 1) > 1
+            else ""
+        )
+        # reasoning_confidence comes from the LLM Reasoning Engine, which
+        # is not wired into the live pipeline. Printing a number here
+        # would mean inventing one.
+        confidence = (
+            f"{float(incident['reasoning_confidence']):.2f}"
+            if incident.get("reasoning_confidence") is not None
+            else "n/a (LLM reasoning not enabled)"
+        )
+        evidence = "".join(
+            f"<li>{_esc(line)}</li>"
+            for line in narrative.findings(
+                {"deployment": workload}, incident.get("evidence_summary")
+            )[:3]
+        )
+        detected = incident["detected_at"]
+        pods = [incident["pod"]] if incident.get("pod") else []
+        links = (
+            f"<a href='{_esc(triage.grafana_metrics_url(NAMESPACE, pods, detected))}' "
+            "target='_blank' rel='noopener'>Metrics</a>"
+            f"<a href='{_esc(triage.grafana_logs_url(NAMESPACE, pods, detected))}' "
+            "target='_blank' rel='noopener'>Logs</a>"
+            f"<a href='{_esc(triage.tempo_search_url(workload, detected))}' "
+            "target='_blank' rel='noopener'>Traces</a>"
+            f"<a href='/ui/incidents/{_esc(incident['incident_id'])}'>Full evidence</a>"
+        )
+        approve = (
+            "<div class='approve'><button disabled>Approve</button>"
+            "<button disabled>Reject</button>"
+            "<span class='note'>Remediation is not built yet (Phase 12)</span></div>"
+            if stage == "AWAITING APPROVAL"
+            else ""
+        )
+        cause_html = f"<p class='cause'><strong>Probable cause:</strong> {cause}</p>"
+        evidence_html = f"<ul>{evidence}</ul>" if evidence else ""
+        remediation_html = (
+            f"<p class='note'><strong>Recommended:</strong> {_esc(remediation)}</p>"
+            if remediation
+            else ""
+        )
+        cards.append(
+            f"<div class='icard {severity}'>"
+            f"<div class='top'><span class='sev {severity}'>{severity}</span>"
+            f"<h3>{_esc(workload)}</h3>"
+            f"<span class='stage'>{_esc(stage)}</span>"
+            f"<span class='id'>{_esc(str(incident['incident_id'])[:8])}"
+            f"{repeats} &middot; {_when(detected)}</span></div>"
+            f"{cause_html}"
+            f"<p class='note'>reasoning_confidence: {_esc(confidence)}</p>"
+            f"{evidence_html}{remediation_html}"
+            f"<div class='links'>{links}</div>{approve}</div>"
+        )
+    return "".join(cards)
+
+
+def _pods_section(pods: list[dict[str, Any]], error: str | None) -> str:
+    if error:
+        return (
+            f"<div class='err'>Could not list pods in <code>{_esc(NAMESPACE)}</code>: "
+            f"{_esc(error)}</div>"
+        )
+    if not pods:
+        return f"<p class='empty'>No pods in the {_esc(NAMESPACE)} namespace.</p>"
+    rows = "".join(
+        f"<tr><td class='mono'>{_esc(pod['name'])}</td>"
+        f"<td>{_esc(pod['app'])}</td>"
+        f"<td><i class='dot {'' if pod['ready'] else 'bad'}'></i>"
+        f"{'Ready' if pod['ready'] else _esc(pod['reason'] or pod['phase'])}</td>"
+        f"<td class='mono'>{_esc(pod['restarts'])}</td>"
+        f"<td class='mono muted'>{_esc(pod['node'])}</td>"
+        f"<td class='mono muted'>{_esc(pod['age'])}</td></tr>"
+        for pod in pods
+    )
+    return (
+        "<table><thead><tr><th>Pod</th><th>Workload</th><th>State</th>"
+        "<th>Restarts</th><th>Node</th><th>Age</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+    )
+
+
+def _resolved_section(incidents: list[dict[str, Any]]) -> str:
+    if not incidents:
+        return ""
+    rows = "".join(
+        f"<tr><td class='mono'>{_when(item['detected_at'])}</td>"
+        f"<td><a href='/ui/incidents/{_esc(item['incident_id'])}'>"
+        f"{_esc(item['workload'] or '-')}</a></td>"
+        f"<td>{_esc(item.get('diagnosis') or 'abstained')}</td>"
+        f"<td class='mono muted'>"
+        f"{'aged out' if item.get('aged_out') else _esc(item['status'])}</td></tr>"
+        for item in incidents[:10]
+    )
+    # "aged out" rather than "resolved": nothing verified these were
+    # fixed, because no stage exists yet that could. Calling them
+    # resolved would claim an outcome nobody established.
+    return (
+        "<h2>Recently resolved</h2>"
+        f"<table class='resolved'><tbody>{rows}</tbody></table>"
+        "<p class='note'>Incidents age out of the active view after 30 minutes. "
+        "Verified closure arrives with remediation in Phase 12.</p>"
+    )
+
+
+def _tools() -> str:
+    return (
+        "<div class='tools'>"
+        f"<a class='tool' href='{triage.GRAFANA_BASE}' target='_blank' rel='noopener'>"
+        "<b>Grafana</b><span>Metrics, logs and traces</span></a>"
+        f"<a class='tool' href='{triage.CHAOS_BASE}' target='_blank' rel='noopener'>"
+        "<b>Chaos Mesh</b><span>Fault injection experiments</span></a>"
+        "<a class='tool' href='/ui'><b>Incident history</b>"
+        "<span>Every incident with evidence</span></a>"
+        "<a class='tool' href='/docs'><b>API</b><span>OpenAPI reference</span></a>"
+        "</div>"
+    )

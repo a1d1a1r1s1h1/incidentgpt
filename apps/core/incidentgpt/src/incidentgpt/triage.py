@@ -289,10 +289,14 @@ def workload_status(core_v1: Any, namespace: str) -> list[dict[str, Any]]:
 
 
 def node_status(core_v1: Any) -> list[dict[str, Any]]:
-    try:
-        nodes = core_v1.list_node().items
-    except Exception:
-        return []
+    """Node readiness.
+
+    Raises rather than returning an empty list, for the same reason
+    workload_status does. A swallowed 403 rendered as "0/0 nodes ready"
+    -- a cluster with no nodes, which is not a state that can exist, and
+    which reads as a catastrophe rather than as a missing permission.
+    """
+    nodes = core_v1.list_node().items
     rows = []
     for node in nodes:
         conditions = {c.type: c.status for c in (node.status.conditions or [])}
@@ -522,3 +526,40 @@ def deduplicate_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, Any
         entry["first_seen"] = min(member["detected_at"] for member in group["members"])
         collapsed.append(entry)
     return collapsed
+
+
+# How recently an incident must have been detected to count as
+# happening now. Nothing marks an incident closed until Phase 12 builds
+# verification, so every record stays `open` forever -- without a bound
+# the console would present every incident it has ever seen as current.
+ACTIVE_WINDOW = datetime.timedelta(minutes=30)
+
+# Statuses that mean the pipeline reached an end state for this
+# incident, whatever that end was.
+TERMINAL_STATUSES = frozenset({"verified", "resolved", "closed", "remediated", "rejected"})
+
+
+def partition_incidents(
+    incidents: list[dict[str, Any]], now: datetime.datetime | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split into (active, past), newest first.
+
+    An incident that merely got old is flagged `aged_out` rather than
+    being presented as resolved. Nothing has verified it was fixed --
+    the pipeline has no stage that could -- and a console implying
+    otherwise would be claiming an outcome nobody established.
+    """
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    ordered = sorted(incidents, key=lambda item: item["detected_at"], reverse=True)
+
+    active: list[dict[str, Any]] = []
+    past: list[dict[str, Any]] = []
+    for incident in ordered:
+        status = (incident.get("status") or "open").lower()
+        if status in TERMINAL_STATUSES:
+            past.append({**incident, "aged_out": False})
+        elif now - incident["detected_at"] <= ACTIVE_WINDOW:
+            active.append(incident)
+        else:
+            past.append({**incident, "aged_out": True})
+    return active, past

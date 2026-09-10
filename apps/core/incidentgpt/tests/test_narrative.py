@@ -145,3 +145,160 @@ def test_groups_are_ordered_by_how_often_they_happened():
 
 def test_blank_lines_are_ignored():
     assert narrative.group_log_lines(["", "   ", "\n"]) == []
+
+
+# --- remaining finding branches --------------------------------------
+
+
+def test_a_dependency_that_is_slow_is_distinguished_from_one_that_is_failing():
+    slow = narrative.findings(
+        SCOPE, _summary(downstream_latency_share=0.92, downstream_error_origin=None)
+    )
+    assert any("waiting on inventory" in line for line in slow)
+
+    failing = narrative.findings(SCOPE, _summary(downstream_error_origin=0.95))
+    assert any("failed on an outbound call" in line for line in failing)
+
+
+def test_a_local_delay_is_named_as_local():
+    lines = narrative.findings(SCOPE, _summary(downstream_latency_share=0.08))
+    assert any("the delay is inside payment" in line for line in lines)
+
+
+def test_errors_originating_locally_are_named_as_local():
+    lines = narrative.findings(SCOPE, _summary(downstream_error_origin=0.0))
+    assert any("in this service's own work" in line for line in lines)
+
+
+def test_a_rollout_is_described_by_the_images_it_changed_between():
+    lines = narrative.findings(
+        SCOPE,
+        _summary(
+            recent_deploy_diff={
+                "value": True,
+                "evidence_refs": [],
+                "detail": {"changed": {"images": {"from": ["app:v1"], "to": ["app:v2"]}}},
+            }
+        ),
+    )
+    assert any("app:v1" in line and "app:v2" in line for line in lines)
+
+
+def test_a_rollout_with_no_image_detail_still_reports_the_change():
+    lines = narrative.findings(SCOPE, _summary(recent_deploy_diff=True))
+    assert any("deployment spec changed" in line for line in lines)
+
+
+def test_a_failure_preceding_its_deployment_is_called_out_in_the_findings():
+    lines = narrative.findings(SCOPE, _summary(deploy_symptom_lag_seconds=-81.0))
+    assert any("unlikely to be the cause" in line for line in lines)
+
+
+def test_container_start_failures_name_their_reasons():
+    lines = narrative.findings(
+        SCOPE,
+        _summary(
+            container_start_failures={
+                "value": 5,
+                "evidence_refs": [],
+                "detail": {"reasons": ["ErrImagePull", "ImagePullBackOff"]},
+            }
+        ),
+    )
+    assert any("ErrImagePull" in line and "5 times" in line for line in lines)
+
+
+def test_a_dependency_failing_alongside_is_reported():
+    lines = narrative.findings(SCOPE, _summary(dependency_error_correlation=True))
+    assert any("depends on was also failing" in line for line in lines)
+
+
+def test_flat_latency_is_reported_as_flat_not_omitted():
+    lines = narrative.findings(SCOPE, _summary(p99_latency_delta=-0.2))
+    assert any("did not rise" in line for line in lines)
+
+
+# --- headline fallbacks ----------------------------------------------
+
+
+def test_an_image_that_cannot_be_pulled_leads_the_headline():
+    text = narrative.headline(
+        SCOPE,
+        _summary(
+            container_start_failures={
+                "value": 3,
+                "evidence_refs": [],
+                "detail": {"reasons": ["ImagePullBackOff"]},
+            }
+        ),
+    )
+    assert "image cannot be pulled" in text
+
+
+def test_a_start_failure_without_an_image_reason_still_leads():
+    text = narrative.headline(
+        SCOPE,
+        _summary(
+            container_start_failures={
+                "value": 2,
+                "evidence_refs": [],
+                "detail": {"reasons": ["CreateContainerConfigError"]},
+            }
+        ),
+    )
+    assert "cannot start its container" in text
+
+
+def test_downstream_failures_lead_the_headline_when_nothing_crashed():
+    assert "calls to a service it depends on" in narrative.headline(
+        SCOPE, _summary(downstream_error_origin=0.9)
+    )
+
+
+def test_throttling_leads_when_nothing_else_does():
+    assert "throttled against its CPU limit" in narrative.headline(
+        SCOPE, _summary(cpu_throttled_pct=0.8)
+    )
+
+
+def test_restarts_lead_when_nothing_else_does():
+    assert "restarted 3 times" in narrative.headline(SCOPE, _summary(restart_delta=3))
+
+
+def test_an_investigation_that_found_nothing_says_so():
+    assert "nothing clearly wrong" in narrative.headline(SCOPE, _summary())
+
+
+def test_a_very_large_slowdown_drops_the_decimal():
+    lines = narrative.findings(
+        SCOPE,
+        _summary(
+            p99_latency_delta={
+                "value": 19.0,
+                "evidence_refs": [],
+                "detail": {"p99_baseline_ms": 10.0, "p99_incident_ms": 200.0},
+            }
+        ),
+    )
+    assert any("20x slower" in line for line in lines)
+
+
+def test_an_unknown_category_still_produces_readable_text():
+    """A category with no plain-language entry must not render its
+    internal name raw, nor crash."""
+    result = narrative.verdict(
+        {"top_category": "some_new_class", "top_score": 0.8, "abstain_threshold": 0.35}
+    )
+    assert "some new class" in result["summary"]
+
+
+def test_contradictions_cover_the_remaining_categories():
+    assert narrative.contradictions(
+        _summary(downstream_error_origin=0.9), {"top_category": "network_latency"}
+    )
+    assert narrative.contradictions(
+        _summary(downstream_error_origin=0.1), {"top_category": "dependency_outage"}
+    )
+    assert narrative.contradictions(
+        _summary(cpu_throttled_pct=0.3), {"top_category": "cpu_throttling"}
+    )
