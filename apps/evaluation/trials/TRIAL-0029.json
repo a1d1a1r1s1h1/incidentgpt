@@ -1,0 +1,71 @@
+{
+  "trial_id": "TRIAL-0029",
+  "started_at": "2026-09-10T17:44:29.526550+00:00",
+  "completed_at": "2026-09-10T18:12:09.511731+00:00",
+  "experiment": {
+    "experiment_id": "dependency-outage-inventory",
+    "description": "checkout partitioned from inventory; inventory itself stays healthy"
+  },
+  "ground_truth": {
+    "category": "dependency_outage",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "dependency_outage"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "inventory",
+    "parameters": {
+      "caller": "checkout",
+      "callee": "inventory",
+      "duration": "300s"
+    },
+    "chaos_resource": "dependency-outage-inventory-e87f2a84",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-5ddddb6955-522f5",
+        "ready": true,
+        "restart_count": 0
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 350,
+    "previous_trial_ended_at": "2026-09-10T17:34:29.341864+00:00"
+  },
+  "excluded": true,
+  "excluded_reason": "the host suspended seconds after injection -- Prometheus recorded no scrapes between 17:45:13Z and 18:12:13Z, so the fault ran entirely inside a window in which the cluster was not running and no alert could evaluate; the alert fired 0.6s after the trial gave up. Recorded before the wall-clock stall guard existed.",
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": null,
+    "abstain_threshold": null
+  },
+  "incidents_opened": 0,
+  "incident_ids": [],
+  "prediction_incident_id": null,
+  "evidence_snapshot_id": null,
+  "snapshot_hash": null,
+  "correlation_result": null,
+  "evidence_summary": null,
+  "scoring": {
+    "outcome": "ABSTAINED",
+    "rca_correct": false,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  },
+  "timing": {
+    "wall_clock_seconds": 1660,
+    "expected_budget_seconds": 675,
+    "stalled": true
+  }
+}

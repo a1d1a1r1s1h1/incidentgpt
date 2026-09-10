@@ -43,6 +43,12 @@ CHAOS_VERSION = "v1alpha1"
 # contamination.
 LOOKBACK_MINUTES = 10
 
+# How far past its own budget a trial may run before its wall clock is
+# treated as evidence that the host or cluster stopped, rather than
+# that the system under test was slow. Generous, because the point is
+# to catch a suspend measured in tens of minutes, not ordinary jitter.
+STALL_MARGIN_SECONDS = 300
+
 _INVALID_NAME_CHARS = re.compile(r"[^a-z0-9.-]+")
 
 
@@ -578,6 +584,34 @@ class LiveHarness:
                 "measured a cluster where nothing happened"
             )
 
+        # A suspended host is indistinguishable from a broken pipeline
+        # in the trial record, and it fails in the direction that blames
+        # the system under test. A laptop sleeping through an entire
+        # injection produced exactly that: Prometheus stopped scraping
+        # for 27 minutes from seconds after the fault landed, no alert
+        # could evaluate while the cluster was frozen, and the trial
+        # recorded zero incidents detected for a fault that was never
+        # observable. The alert fired 0.6s after the trial gave up.
+        #
+        # Wall clock is what catches it. The trial's own sleeps and
+        # timeouts bound how long it can legitimately take; running far
+        # past that means time passed without the cluster running in it.
+        wall_clock_seconds = (
+            datetime.datetime.now(datetime.timezone.utc) - started_at
+        ).total_seconds()
+        budget_seconds = (
+            experiment.detection_timeout_seconds
+            + experiment.convergence_seconds
+            + STALL_MARGIN_SECONDS
+        )
+        stalled = wall_clock_seconds > budget_seconds
+        if stalled:
+            exclusion_reasons.append(
+                f"took {wall_clock_seconds:.0f}s against a {budget_seconds:.0f}s budget -- "
+                "the host or cluster stopped during the trial, so the fault was not "
+                "observable for part or all of its duration"
+            )
+
         scored = trial_scoring.score_trial(
             fault.category, fault.acceptable_labels, correlation_result, len(incidents)
         )
@@ -605,6 +639,11 @@ class LiveHarness:
             },
             "baseline": baseline,
             "evidence_window": evidence_window,
+            "timing": {
+                "wall_clock_seconds": round(wall_clock_seconds),
+                "expected_budget_seconds": budget_seconds,
+                "stalled": stalled,
+            },
             "excluded": bool(exclusion_reasons),
             "excluded_reason": "; ".join(exclusion_reasons) or None,
             "pipeline": {
