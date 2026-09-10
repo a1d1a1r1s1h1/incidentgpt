@@ -54,9 +54,22 @@ def partition(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list
     return included, excluded
 
 
+def is_unknown_fault(record: dict[str, Any]) -> bool:
+    return record["ground_truth"].get("taxonomy_status") == "unknown_to_rules"
+
+
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     records, excluded = partition(records)
-    fault_trials = [r for r in records if r["ground_truth"]["category"] is not None]
+    injected = [r for r in records if r["ground_truth"]["category"] is not None]
+    # The unknown-fault trial is reported on its own and never averaged
+    # into the headline number. It is a single held-out fault outside
+    # the taxonomy, run to see what the system does with a class it was
+    # never given a rule for -- not a sample from the same population.
+    # Averaging it into known-class accuracy would move that figure
+    # while telling you nothing, and would dress up one observation as
+    # evidence of zero-shot generalization.
+    fault_trials = [r for r in injected if not is_unknown_fault(r)]
+    unknown_trials = [r for r in injected if is_unknown_fault(r)]
     control_trials = [r for r in records if r["ground_truth"]["category"] is None]
 
     by_experiment: dict[str, Any] = {}
@@ -85,6 +98,16 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
             for record in excluded
         ],
         "fault_trials": _bucket(fault_trials) if fault_trials else None,
+        "unknown_fault_trials": [
+            {
+                "trial_id": record["trial_id"],
+                "experiment_id": record["experiment"]["experiment_id"],
+                "ground_truth": record["ground_truth"]["category"],
+                "predicted": record["scoring"].get("predicted_category"),
+                "outcome": record["scoring"]["outcome"],
+            }
+            for record in unknown_trials
+        ],
         "negative_controls": _bucket(control_trials) if control_trials else None,
         "false_positives": sum(
             1 for record in control_trials if record["scoring"].get("false_positive")
@@ -124,10 +147,15 @@ def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> s
         "",
         "| Group | Trials | Passed | Abstained | Pass rate | 95% Wilson interval |",
         "|---|---|---|---|---|---|",
-        _format_bucket("Injected faults", summary["fault_trials"]),
+        _format_bucket("Injected faults (known classes)", summary["fault_trials"]),
         _format_bucket("Negative controls", summary["negative_controls"]),
         "",
         f"False positives on negative controls: **{summary['false_positives']}**",
+        "",
+        "The unknown-fault trial is deliberately absent from the table above",
+        "and reported separately below. It is one held-out fault from outside",
+        "the taxonomy, not a sample from the same population, so averaging it",
+        "into the accuracy figure would move that number without informing it.",
         "",
         "Intervals are Wilson score intervals. At these trial counts the",
         "normal approximation would run outside [0, 1] and collapse to zero",
@@ -161,6 +189,29 @@ def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> s
             f"| {scoring['outcome']} "
             f"| {record.get('evidence_snapshot_id') or '-'} |"
         )
+
+    if summary["unknown_fault_trials"]:
+        lines += [
+            "",
+            "## Unknown-fault trial",
+            "",
+            "A failure class the rules cannot express, run to see what the",
+            "system does when the right answer is not in its vocabulary. For",
+            "the rules-only configuration there are only two defensible",
+            "outcomes: abstain, or name a taxonomy category and be wrong.",
+            "Naming the wrong cause here is a recorded result, not a defect in",
+            "the trial -- it is the measurement this trial exists to take, and",
+            "it is the baseline the LLM's `propose_new` path has to beat.",
+            "",
+            "| Trial | Experiment | Ground truth | Predicted | Outcome |",
+            "|---|---|---|---|---|",
+        ]
+        for item in summary["unknown_fault_trials"]:
+            lines.append(
+                f"| {item['trial_id']} | {item['experiment_id']} "
+                f"| {item['ground_truth']} "
+                f"| {item['predicted'] or '(abstained)'} | {item['outcome']} |"
+            )
 
     if summary["excluded_trials"]:
         lines += [
