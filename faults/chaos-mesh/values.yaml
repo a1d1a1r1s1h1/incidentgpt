@@ -5,6 +5,22 @@
 chaosDaemon:
   runtime: containerd
   socketPath: /run/containerd/containerd.sock
+  # Run on every node, control-plane included.
+  #
+  # chaos-daemon is a DaemonSet with no tolerations by default, so the
+  # control-plane's NoSchedule taint kept it off that node -- and a pod
+  # on a node with no daemon cannot be injected into at all. Both
+  # CoreDNS replicas live there, so the DNS experiment failed with
+  # "cannot find daemonIP on node incidentgpt-control-plane" while
+  # reporting Selected=True: the pods were found, they just could not
+  # be reached. Any kube-system target has the same problem.
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+    - key: node-role.kubernetes.io/master
+      operator: Exists
+      effect: NoSchedule
 
 dashboard:
   create: true
