@@ -255,29 +255,80 @@ class LiveHarness:
                 )
                 return cursor.fetchone()["recent"]
 
+    def count_recent_incidents(self, namespace: str, service: str) -> int:
+        """Incidents already opened on this service inside the lookback.
+
+        Catches the contamination k8s rows cannot see. Latency and error
+        faults leave pods Ready with no restarts, so counting Pod rows
+        reports a clean window while the telemetry is still full of the
+        previous disturbance. An incident is the system's own record
+        that something was recently wrong here, whatever its shape.
+        """
+        with psycopg.connect(
+            self.config.database_url, row_factory=dict_row, connect_timeout=10
+        ) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT count(*) AS recent
+                    FROM incidents
+                    WHERE (fingerprint LIKE %s OR fingerprint LIKE %s)
+                      AND detected_at >= clock_timestamp() - make_interval(mins => %s)
+                    """,
+                    (
+                        f"{namespace}:{service}-%",
+                        f"{namespace}:{service}:%",
+                        LOOKBACK_MINUTES,
+                    ),
+                )
+                return cursor.fetchone()["recent"]
+
     def wait_for_quiet_window(
         self, namespace: str, service: str, timeout_seconds: int = 900
     ) -> dict[str, Any]:
         """Block until the target's evidence window is actually clean.
 
-        A negative control only measures false positives if there is no
-        real fault evidence left to find. Waiting a fixed wall-clock gap
-        is not enough -- it assumes when the last fault happened, and an
-        assumption that is wrong silently turns a contaminated trial
-        into a reported false positive. Checking the rows directly is
-        the thing that cannot be wrong about it.
+        Every trial needs this, not only the negative controls. A
+        control measures false positives only if there is no real fault
+        evidence left to find -- but a *fault* trial depends on a clean
+        window just as much, because each of its headline features is a
+        delta against the pre-incident baseline. Run one while the
+        previous disturbance is still inside the lookback and the
+        baseline becomes the disturbance: a trial injecting 500ms of
+        delay measured a 2711ms p99 baseline against a 1033ms incident
+        and produced a *negative* latency delta, so the fault being
+        injected registered as an improvement.
+
+        Waiting a fixed wall-clock gap is not enough -- that assumes
+        when the last disturbance ended, and an assumption that is
+        wrong turns a contaminated trial into a reported result.
+        Checking directly is the part that cannot be wrong about it.
         """
         deadline = time.monotonic() + timeout_seconds
-        recent = self.count_recent_fault_evidence(namespace, service)
-        while recent > 0 and time.monotonic() < deadline:
+
+        def _measure() -> tuple[int, int]:
+            return (
+                self.count_recent_fault_evidence(namespace, service),
+                self.count_recent_incidents(namespace, service),
+            )
+
+        rows, incidents = _measure()
+        while (rows or incidents) and time.monotonic() < deadline:
             logger.info(
-                "waiting for a quiet evidence window: %s fault row(s) still within %s minutes",
-                recent,
+                "waiting for a quiet window on %s: %s fault row(s), %s incident(s) "
+                "still within %s minutes",
+                service,
+                rows,
+                incidents,
                 LOOKBACK_MINUTES,
             )
             time.sleep(30)
-            recent = self.count_recent_fault_evidence(namespace, service)
-        return {"clean": recent == 0, "recent_fault_rows": recent}
+            rows, incidents = _measure()
+        return {
+            "clean": not rows and not incidents,
+            "recent_fault_rows": rows,
+            "recent_incidents": incidents,
+        }
 
     def _incidents_since(
         self, started_at: datetime.datetime, namespace: str, service: str
@@ -355,11 +406,11 @@ class LiveHarness:
         fault = experiment.fault
         is_negative_control = fault.category is None
 
-        evidence_window: dict[str, Any] = {"clean": True, "recent_fault_rows": 0}
-        if is_negative_control:
-            evidence_window = self.wait_for_quiet_window(
-                fault.namespace, fault.observed_service
-            )
+        # Every trial, not just the controls: a fault trial's features
+        # are deltas against the pre-incident baseline, so a dirty
+        # window corrupts the measurement just as thoroughly as it
+        # corrupts a control.
+        evidence_window = self.wait_for_quiet_window(fault.namespace, fault.observed_service)
 
         baseline = self.baseline_health_check(fault.namespace, fault.observed_service)
         started_at = datetime.datetime.now(datetime.timezone.utc)
@@ -424,11 +475,16 @@ class LiveHarness:
             },
             "baseline": baseline,
             "evidence_window": evidence_window,
-            "excluded": bool(is_negative_control and not evidence_window["clean"]),
+            "excluded": not evidence_window["clean"],
             "excluded_reason": (
-                "negative control ran with fault evidence still inside the lookback window"
-                if is_negative_control and not evidence_window["clean"]
-                else None
+                None
+                if evidence_window["clean"]
+                else (
+                    "ran with a contaminated lookback window "
+                    f"({evidence_window['recent_fault_rows']} fault row(s), "
+                    f"{evidence_window['recent_incidents']} incident(s) inside "
+                    f"{LOOKBACK_MINUTES} minutes)"
+                )
             ),
             "pipeline": {
                 "configuration": "rules_only",

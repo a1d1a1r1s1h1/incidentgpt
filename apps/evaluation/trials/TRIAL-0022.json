@@ -1,0 +1,260 @@
+{
+  "trial_id": "TRIAL-0022",
+  "started_at": "2026-09-10T16:15:06.158898+00:00",
+  "completed_at": "2026-09-10T16:17:53.703489+00:00",
+  "experiment": {
+    "experiment_id": "network-latency-500ms",
+    "description": "NetworkChaos delay of 500ms on payment, observed by checkout"
+  },
+  "ground_truth": {
+    "category": "network_latency",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "network_latency"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "payment",
+    "parameters": {
+      "latency": "500ms",
+      "duration": "300s"
+    },
+    "chaos_resource": "network-latency-500ms-0c8842fa",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-68c47ddbc4-6g676",
+        "ready": true,
+        "restart_count": 1
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.0",
+    "abstain_threshold": 0.35
+  },
+  "incidents_opened": 1,
+  "incident_ids": [
+    "51456050-be0f-45d6-8544-d8b21c9eb841"
+  ],
+  "prediction_incident_id": "51456050-be0f-45d6-8544-d8b21c9eb841",
+  "evidence_snapshot_id": "EVT-51456050-be0f-45d6-8544-d8b21c9eb841-v1",
+  "snapshot_hash": "0cd36742587e1fe40e267f734b1a3dc0e52007f5246452a9874ab58e19340d67",
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_score": 0.075,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "deploy_in_incident_window",
+            "activation": 0.3,
+            "contribution": 0.075
+          }
+        ],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.075,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1295",
+          "k8s_resource_event:1304"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "memory_pressure",
+            "activation": 0.0726,
+            "contribution": 0.0254
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0254,
+        "supporting_evidence_refs": [
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": null,
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.0"
+  },
+  "evidence_summary": {
+    "restart_delta": {
+      "value": 0,
+      "detail": {
+        "max": 1,
+        "min": 1
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1293"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": 0.07294229258945129,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": -1.0,
+      "detail": {
+        "baseline_errors": 14,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.023333333333333334,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": [
+        "loki:demo"
+      ]
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.02333333333333333,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.7645263671875,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": -0.6188761675340771,
+      "detail": {
+        "p99_baseline_ms": 2711.4010470399976,
+        "p99_incident_ms": 1033.3795584
+      },
+      "evidence_refs": [
+        "tempo:2c69560de61e70e570f8c1091d8f6385",
+        "tempo:c13a79a94a922de880776ff4ed46fa9e",
+        "tempo:a8455c4c6f3037eab925bc9d3fd5ec25",
+        "tempo:966c41bbeffe0e946fd66bedf82cb5d9",
+        "tempo:52075b096d42b7e403e18421ff9eb0bc",
+        "tempo:5d9518453813f77415dc1fb075d7a681",
+        "tempo:ae562ffbf5ce0da7209b527b9a193825",
+        "tempo:4b39ed7e349697c1e82e433c7967b005",
+        "tempo:95601fbf78da393f3f4eb8258d496b56",
+        "tempo:d50bd2d6fedd029c7887ac3c6325c660",
+        "tempo:109d00ef3ad021f1457a9141ab1b2038",
+        "tempo:4086312c042105c4e9c3e30efa6db68f",
+        "tempo:1237865f0b77b38694394e9057fb9da6",
+        "tempo:d8203cd18cee4f5f7d903fde78d26661",
+        "tempo:338f6ad0dbf051783ff684f8207733e7",
+        "tempo:ababd58b8f9db188709b18cb20593c75",
+        "tempo:cb69a65a5c44594358b7da338028509b",
+        "tempo:e8711fd5795818ca8da9c30a403a9fc",
+        "tempo:92001a52adea6b6699cb3a861df3237",
+        "tempo:2cce84a3e6f503e1d932b80a77aaf41e",
+        "tempo:9082785fed1971bb9ac6d0f204392bfa",
+        "tempo:a382b6264588aea31e0ff82ff7dc276d",
+        "tempo:c67a192e44be40de6b39c4bd9c131b6e",
+        "tempo:333050570c1523603cfb687a490c63cb",
+        "tempo:bb203f87bb6442fad39ce92df78ff27b",
+        "tempo:91a608c26f6a1253f373f004f0aa1e11",
+        "tempo:7daab08270eb705d59f4951c8e9ebb9c",
+        "tempo:11fd0c59d051eb90fbb5aeb04b247f9a"
+      ]
+    },
+    "recent_deploy_diff": {
+      "value": true,
+      "detail": {
+        "changed": {
+          "images": {
+            "to": [
+              "incidentgpt-demo/payment:local"
+            ],
+            "from": [
+              "incidentgpt-demo/checkout:local"
+            ]
+          }
+        },
+        "changed_at": "2026-09-10T16:09:59.301392+00:00",
+        "within_incident_window": false
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1295",
+        "k8s_resource_event:1304"
+      ]
+    },
+    "downstream_error_origin": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "container_start_failures": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "downstream_latency_share": {
+      "value": 0.49471966881891866,
+      "detail": {
+        "traces_measured": 6
+      },
+      "evidence_refs": [
+        "tempo:9082785fed1971bb9ac6d0f204392bfa",
+        "tempo:a382b6264588aea31e0ff82ff7dc276d",
+        "tempo:c67a192e44be40de6b39c4bd9c131b6e",
+        "tempo:333050570c1523603cfb687a490c63cb",
+        "tempo:bb203f87bb6442fad39ce92df78ff27b",
+        "tempo:91a608c26f6a1253f373f004f0aa1e11"
+      ]
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": -0.20768,
+      "detail": {
+        "first_symptom_at": "2026-09-10T16:09:59.093712+00:00",
+        "deploy_changed_at": "2026-09-10T16:09:59.301392+00:00",
+        "first_symptom_reason": "Unknown"
+      },
+      "evidence_refs": [
+        "k8s_resource_event:1304",
+        "k8s_resource_event:1293"
+      ]
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "ABSTAINED",
+    "rca_correct": false,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  }
+}
