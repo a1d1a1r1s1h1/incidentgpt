@@ -36,6 +36,13 @@ def _bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
         "passed": passes,
         "failed": sum(1 for outcome in outcomes if outcome == trial_scoring.FAIL),
         "abstained": sum(1 for outcome in outcomes if outcome == trial_scoring.ABSTAINED),
+        # Counted and shown separately: a fault nobody detected never
+        # reached the correlation engine, so folding it in with either
+        # the failures or the abstentions would attribute a detection
+        # outcome to the diagnosis stage.
+        "not_detected": sum(
+            1 for outcome in outcomes if outcome == trial_scoring.NO_DETECTION
+        ),
         "pass_rate": summary.proportion,
         "wilson_lower": summary.lower,
         "wilson_upper": summary.upper,
@@ -122,9 +129,10 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _format_bucket(name: str, bucket: dict[str, Any] | None) -> str:
     if not bucket:
-        return f"| {name} | 0 | - | - | - | - |"
+        return f"| {name} | 0 | - | - | - | - | - |"
     return (
         f"| {name} | {bucket['trials']} | {bucket['passed']} | {bucket['abstained']} | "
+        f"{bucket['not_detected']} | "
         f"{bucket['pass_rate']:.3f} | {bucket['wilson_lower']:.3f} - {bucket['wilson_upper']:.3f} |"
     )
 
@@ -145,8 +153,8 @@ def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> s
         "",
         "## Results",
         "",
-        "| Group | Trials | Passed | Abstained | Pass rate | 95% Wilson interval |",
-        "|---|---|---|---|---|---|",
+        "| Group | Trials | Passed | Abstained | Not detected | Pass rate | 95% Wilson interval |",
+        "|---|---|---|---|---|---|---|",
         _format_bucket("Injected faults (known classes)", summary["fault_trials"]),
         _format_bucket("Negative controls", summary["negative_controls"]),
         "",
@@ -164,8 +172,8 @@ def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> s
         "",
         "## By experiment",
         "",
-        "| Experiment | Trials | Passed | Abstained | Pass rate | 95% Wilson interval |",
-        "|---|---|---|---|---|---|",
+        "| Experiment | Trials | Passed | Abstained | Not detected | Pass rate | 95% Wilson interval |",
+        "|---|---|---|---|---|---|---|",
     ]
     for experiment_id, bucket in summary["by_experiment"].items():
         lines.append(_format_bucket(experiment_id, bucket))

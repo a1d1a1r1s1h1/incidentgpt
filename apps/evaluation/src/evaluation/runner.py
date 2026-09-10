@@ -509,7 +509,7 @@ class LiveHarness:
                 logger.exception("snapshot freeze failed")
 
         scored = trial_scoring.score_trial(
-            fault.category, fault.acceptable_labels, correlation_result
+            fault.category, fault.acceptable_labels, correlation_result, len(incidents)
         )
 
         record = {

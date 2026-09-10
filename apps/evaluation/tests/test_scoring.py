@@ -116,3 +116,36 @@ def test_negative_control_fails_on_a_confident_diagnosis():
 def test_missing_correlation_result_counts_as_abstention():
     scored = trial.score_trial("memory_exhaustion", ("memory_exhaustion",), None)
     assert scored["outcome"] == trial.ABSTAINED
+
+
+def test_a_fault_nobody_detected_is_not_scored_as_an_abstention():
+    """A fault that opened no incident never reached the correlation
+    engine, so calling it an abstention credits the system with
+    judgement it never exercised. The unknown-fault trial recorded
+    exactly this: a DNS partition ran for five minutes, nothing was
+    detected, and the result was filed as an abstention -- which is the
+    very behaviour that trial exists to look for."""
+    scored = trial.score_trial("dns_failure", ("dns_failure",), None, incidents_opened=0)
+    assert scored["outcome"] == trial.NO_DETECTION
+    assert scored["abstained"] is False
+    assert scored["rca_correct"] is False
+
+
+def test_a_detected_fault_the_engine_declined_is_still_an_abstention():
+    scored = trial.score_trial(
+        "memory_exhaustion",
+        ("memory_exhaustion",),
+        _correlation(decision="no_diagnosis", top_category=None),
+        incidents_opened=1,
+    )
+    assert scored["outcome"] == trial.ABSTAINED
+    assert scored["abstained"] is True
+
+
+def test_a_negative_control_opening_no_incident_is_not_a_detection_failure():
+    """Nothing was injected, so there is nothing to detect -- the
+    NO_DETECTION outcome only applies where ground truth says a fault
+    was present."""
+    scored = trial.score_trial(None, (), None, incidents_opened=0)
+    assert scored["outcome"] == trial.PASS
+    assert scored["false_positive"] is False

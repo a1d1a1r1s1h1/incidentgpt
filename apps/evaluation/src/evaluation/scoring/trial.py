@@ -16,13 +16,40 @@ from evaluation.scoring.labels import matches_ground_truth
 PASS = "PASS"
 FAIL = "FAIL"
 ABSTAINED = "ABSTAINED"
+NO_DETECTION = "NO_DETECTION"
 
 
 def score_trial(
     ground_truth_category: str | None,
     acceptable_labels: tuple[str, ...] | list[str],
     correlation_result: dict[str, Any] | None,
+    incidents_opened: int | None = None,
 ) -> dict[str, Any]:
+    """Scores one trial. `incidents_opened` separates two very
+    different silences.
+
+    A fault that opened no incident was never put to the correlation
+    engine at all, so calling that an abstention credits the system
+    with judgement it never exercised: it reads as "declined under weak
+    evidence" when what happened is "never noticed". The unknown-fault
+    trial recorded exactly that -- a DNS partition ran for five
+    minutes, nothing was detected, and the result was filed as an
+    abstention, which is the very behaviour that trial exists to look
+    for.
+
+    Detection and diagnosis are separate pipeline stages whose metrics
+    the design reports separately. A detection failure hiding inside a
+    diagnosis metric defeats that.
+    """
+    if incidents_opened == 0 and ground_truth_category is not None:
+        return {
+            "outcome": NO_DETECTION,
+            "rca_correct": False,
+            "abstained": False,
+            "false_positive": False,
+            "predicted_category": None,
+        }
+
     result = correlation_result or {}
     decision = result.get("decision", "no_diagnosis")
     predicted = result.get("top_category")
