@@ -101,3 +101,47 @@ def test_a_memory_verdict_without_a_kill_is_flagged():
 
 def test_an_abstention_has_no_contradictions_to_report():
     assert narrative.contradictions(_summary(oom_killed_count=0), {"top_category": None}) == []
+
+
+# --- log grouping ----------------------------------------------------
+
+
+def test_variable_parts_are_stripped_so_repeats_collapse():
+    """Timestamps, ids, addresses and counters make every line unique,
+    so one problem repeated a thousand times reads as a thousand
+    problems."""
+    lines = [
+        "2026-09-10T22:45:06.522611Z ERROR connection refused to 10.96.0.10:8000 after 3021ms",
+        "2026-09-10T22:45:07.100000Z ERROR connection refused to 10.96.0.11:8000 after 2011ms",
+        "2026-09-10T22:45:09.100000Z ERROR connection refused to 10.96.0.12:8000 after 1500ms",
+    ]
+    groups = narrative.group_log_lines(lines)
+    assert len(groups) == 1
+    assert groups[0]["count"] == 3
+    assert groups[0]["shape"] == "<time> ERROR connection refused to <addr> after <size>"
+
+
+def test_a_uuid_is_not_shredded_into_separate_numbers():
+    """The bare-number rule would turn an id into <n>-<n>-<n>, so the
+    more specific patterns have to run first."""
+    shape = narrative.normalise_log_line("request 3f2a1b6c-1111-2222-3333-444455556666 ok")
+    assert shape == "request <id> ok"
+
+
+def test_the_example_kept_is_a_real_line_not_the_normalised_shape():
+    """A responder needs something they can search for or paste into a
+    ticket."""
+    lines = ["ERROR pod payment-abc-123 exceeded 64Mi", "ERROR pod payment-xyz-999 exceeded 64Mi"]
+    group = narrative.group_log_lines(lines)[0]
+    assert group["example"] in lines
+    assert "<" not in group["example"]
+
+
+def test_groups_are_ordered_by_how_often_they_happened():
+    lines = ["rare thing"] + ["common thing"] * 5
+    groups = narrative.group_log_lines(lines)
+    assert [g["count"] for g in groups] == [5, 1]
+
+
+def test_blank_lines_are_ignored():
+    assert narrative.group_log_lines(["", "   ", "\n"]) == []

@@ -24,6 +24,7 @@ Two rules hold throughout:
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # What each failure class means in plain terms, and what to do first.
@@ -360,3 +361,64 @@ def summarise(
         "verdict": verdict(correlation_result),
         "contradictions": contradictions(evidence_summary, correlation_result),
     }
+
+
+# --- logs ------------------------------------------------------------
+
+_NOISE = (
+    # Order matters: the more specific patterns run first, so a UUID is
+    # not first mangled into <n>-<n>-<n> by the bare-number rule.
+    (
+        re.compile(
+            r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+            re.I,
+        ),
+        "<id>",
+    ),
+    (re.compile(r"\b[0-9a-f]{16,}\b", re.I), "<id>"),
+    (
+        re.compile(
+            r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}"
+            r"(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+        ),
+        "<time>",
+    ),
+    (re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b"), "<addr>"),
+    (re.compile(r"0x[0-9a-f]+", re.I), "<hex>"),
+    (re.compile(r"\b\d+(?:\.\d+)?(?:ms|s|us|ns|KB|MB|GB|Mi|Gi)\b", re.I), "<size>"),
+    (re.compile(r"\b\d+\b"), "<n>"),
+)
+
+
+def normalise_log_line(line: str) -> str:
+    """Strip the parts that differ between otherwise identical lines.
+
+    Timestamps, request ids, addresses and counters make every line
+    unique, so a thousand instances of one problem read as a thousand
+    problems. Replacing them collapses the log to its distinct shapes,
+    which is what a responder is actually looking for.
+    """
+    text = line.strip()
+    for pattern, placeholder in _NOISE:
+        text = pattern.sub(placeholder, text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def group_log_lines(lines: list[str], limit: int = 8) -> list[dict[str, Any]]:
+    """Distinct log shapes, most frequent first, with a real example.
+
+    The example is a verbatim line rather than the normalised form: the
+    normalised shape is how lines are grouped, but a responder needs to
+    see an actual one to search for it or paste it into a ticket.
+    """
+    groups: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        if not line or not line.strip():
+            continue
+        shape = normalise_log_line(line)
+        if not shape:
+            continue
+        entry = groups.setdefault(shape, {"shape": shape, "count": 0, "example": line.strip()})
+        entry["count"] += 1
+    ranked = sorted(groups.values(), key=lambda item: -item["count"])
+    return ranked[:limit]
