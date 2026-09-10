@@ -28,19 +28,54 @@ def fetch_k8s_resource_events(
     """Pod/Event rows are filtered to the scoped pods, but Deployment
     and ReplicaSet rows are always included for the namespace -- their
     resource_name is a workload name, not a pod name, and dropping
-    them would blind the recent-deploy-diff feature."""
+    them would blind the recent-deploy-diff feature.
+
+    The last known state of each workload from *before* the window is
+    included too. A Kubernetes watch only emits on change, so a
+    Deployment nobody touched for ten minutes has no rows inside the
+    window at all, and the first row that does appear is already the
+    post-rollout state. Comparing rows within the window then finds
+    nothing changed: a deliberately broken rollout reported
+    recent_deploy_diff=False while its own pods sat in
+    ImagePullBackOff, leaving failed_deployment to score on container
+    start failures alone. The baseline for a change is the state
+    before the window opened, not the earliest row inside it.
+    """
     with conn.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             """
-            SELECT id, "timestamp", resource_kind, namespace, resource_name,
-                   resource_uid, event_type, reason, observed_state, resource_version
-            FROM k8s_resource_events
-            WHERE namespace = %s
-              AND "timestamp" BETWEEN %s AND %s
-              AND (resource_name = ANY(%s) OR resource_kind IN ('Deployment', 'ReplicaSet'))
+            WITH in_window AS (
+                SELECT id, "timestamp", resource_kind, namespace, resource_name,
+                       resource_uid, event_type, reason, observed_state, resource_version
+                FROM k8s_resource_events
+                WHERE namespace = %(namespace)s
+                  AND "timestamp" BETWEEN %(start)s AND %(end)s
+                  AND (
+                      resource_name = ANY(%(pods)s)
+                      OR resource_kind IN ('Deployment', 'ReplicaSet')
+                  )
+            ),
+            prior_workload_state AS (
+                SELECT DISTINCT ON (resource_kind, resource_name)
+                       id, "timestamp", resource_kind, namespace, resource_name,
+                       resource_uid, event_type, reason, observed_state, resource_version
+                FROM k8s_resource_events
+                WHERE namespace = %(namespace)s
+                  AND "timestamp" < %(start)s
+                  AND resource_kind IN ('Deployment', 'ReplicaSet')
+                ORDER BY resource_kind, resource_name, "timestamp" DESC
+            )
+            SELECT * FROM in_window
+            UNION
+            SELECT * FROM prior_workload_state
             ORDER BY "timestamp"
             """,
-            (namespace, window_start, window_end, list(pods)),
+            {
+                "namespace": namespace,
+                "start": window_start,
+                "end": window_end,
+                "pods": list(pods),
+            },
         )
         return cursor.fetchall()
 

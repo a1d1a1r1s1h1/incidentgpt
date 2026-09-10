@@ -1,0 +1,65 @@
+{
+  "trial_id": "TRIAL-0028",
+  "started_at": "2026-09-10T17:28:12.928467+00:00",
+  "completed_at": "2026-09-10T17:34:29.341864+00:00",
+  "experiment": {
+    "experiment_id": "unknown-fault-dns",
+    "description": "demo namespace partitioned from kube-dns; a class the rules cannot express"
+  },
+  "ground_truth": {
+    "category": "dns_failure",
+    "taxonomy_status": "unknown_to_rules",
+    "acceptable_labels": [
+      "dns_failure",
+      "dns_resolution_failure"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "checkout",
+    "parameters": {
+      "duration": "300s"
+    },
+    "chaos_resource": "unknown-fault-dns-7d48eb39",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-5ddddb6955-522f5",
+        "ready": true,
+        "restart_count": 0
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 600,
+    "previous_trial_ended_at": "2026-09-10T17:18:12.881057+00:00"
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": null,
+    "abstain_threshold": null
+  },
+  "incidents_opened": 0,
+  "incident_ids": [],
+  "prediction_incident_id": null,
+  "evidence_snapshot_id": null,
+  "snapshot_hash": null,
+  "correlation_result": null,
+  "evidence_summary": null,
+  "scoring": {
+    "outcome": "ABSTAINED",
+    "rca_correct": false,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  }
+}

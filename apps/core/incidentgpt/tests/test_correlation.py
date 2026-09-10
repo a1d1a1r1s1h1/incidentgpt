@@ -409,3 +409,38 @@ def test_every_category_stays_below_threshold_on_a_quiet_cluster():
     assert result["decision"] == "no_diagnosis"
     assert result["top_category"] is None
     assert result["top_score"] < engine.ABSTAIN_THRESHOLD
+
+
+def test_an_unreachable_dependency_is_not_mistaken_for_slowness():
+    """A partitioned dependency makes the caller wait, so the latency
+    signals all look right -- share 0.999, p99 up. The only thing that
+    separates it from real network latency is that the calls are
+    *failing*, and traces are where that shows up. Reading only
+    log-derived errors, network_latency scored 0.54 and out-ranked the
+    correct dependency_outage at 0.45 on a live trial."""
+    partitioned = _summary(
+        p99_latency_delta=(0.61, ["tempo:t1"]),
+        error_rate_delta=(None, []),  # nothing matched the log error pattern
+        downstream_latency_share=(0.999, ["tempo:t1"]),
+        downstream_error_origin=(1.0, ["tempo:t1"]),
+        dependency_error_correlation=(False, []),
+    )
+    result = engine.correlate(partitioned)
+    assert result["top_category"] == "dependency_outage"
+    scores = {h["category"]: h["hypothesis_score"] for h in result["hypotheses"]}
+    assert scores["network_latency"] < scores["dependency_outage"]
+
+
+def test_erroring_traces_disqualify_the_without_errors_signal():
+    """Presence, not magnitude: any erroring trace in the window means
+    this is not 'latency without errors', whatever the log pipeline
+    managed to capture."""
+    quiet = _summary(
+        p99_latency_delta=(2.0, ["tempo:t1"]),
+        error_rate_delta=(None, []),
+        downstream_error_origin=(None, []),
+    )
+    erroring = {**quiet, "downstream_error_origin": {"value": 0.0, "evidence_refs": ["tempo:t1"]}}
+
+    assert _score("cpu_throttling", quiet) > 0
+    assert _score("cpu_throttling", erroring) == 0.0

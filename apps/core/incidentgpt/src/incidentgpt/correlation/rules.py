@@ -85,9 +85,25 @@ def _latency_degraded_without_errors(summary: dict[str, Any]) -> float:
     Latency plus errors looks like something failing; latency without
     errors is the shape throttling makes, which is why the design's
     CPU-throttling signature is worded that way.
+
+    Both error sources are consulted, not only the log-derived one.
+    They fail independently: a partitioned dependency makes the
+    caller's outbound calls fail, which traces record as erroring
+    client spans, while the application may log nothing matching an
+    error pattern. Reading `error_rate_delta` alone in exactly that
+    case, this signal concluded "latency, and no errors" while the
+    traces said every erroring trace had failed downstream -- handing
+    network_latency 0.19 it had not earned, enough for a 0.54 that
+    out-ranked the correct dependency_outage at 0.45.
+
+    A non-None `downstream_error_origin` means erroring traces exist in
+    the window at all, whatever their origin, so it is its presence
+    that disqualifies this signal rather than its value.
     """
     error_delta = feature_value(summary, "error_rate_delta")
     if error_delta is not None and error_delta > 0.5:
+        return 0.0
+    if feature_value(summary, "downstream_error_origin") is not None:
         return 0.0
     return ramp(feature_value(summary, "p99_latency_delta"), 0.25, 1.0)
 
