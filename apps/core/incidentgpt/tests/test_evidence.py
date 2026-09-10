@@ -510,3 +510,46 @@ def test_scoping_to_a_workload_ignores_an_unrelated_rollout():
     ]
     assert evidence.extract_recent_deploy_diff(rows, DETECTED_AT, "payment")["value"] is False
     assert evidence.extract_recent_deploy_diff(rows, DETECTED_AT, "checkout")["value"] is True
+
+
+def test_a_benign_lifecycle_state_is_not_a_symptom():
+    """`Unknown` and `ContainerCreating` share the reason field with real
+    failures, and together with `Completed` they were the majority of
+    reasons this cluster had recorded. A stray `Unknown` row 1.4s before
+    a deliberately broken rollout became "the first symptom", made the
+    lag negative, and silenced the signal meant to catch that rollout."""
+    rows = [
+        _deployment_row(1, ["demo/inventory:local"], 1, -600),
+        {**_pod_row(2, "Unknown", offset_seconds=-62), "resource_name": "inventory-abc"},
+        _deployment_row(3, ["demo/inventory:broken"], 1, -60),
+        {**_pod_row(4, "ErrImagePull", offset_seconds=-30), "resource_name": "inventory-abc"},
+    ]
+    feature = evidence.extract_deploy_symptom_lag(rows, DETECTED_AT)
+    assert feature["value"] == 30.0, "the rollout must precede the symptom"
+    assert feature["detail"]["first_symptom_reason"] == "ErrImagePull"
+
+
+def test_container_creating_on_a_dependency_is_not_a_dependency_outage():
+    """Any non-null reason used to count, so a pod merely starting up
+    read as the dependency failing."""
+    benign = {**_pod_row(1, "ContainerCreating", offset_seconds=20), "resource_name": "inv-x"}
+    failing = {**_pod_row(2, "OOMKilled", offset_seconds=20), "resource_name": "inv-x"}
+
+    assert (
+        evidence.extract_dependency_error_correlation([benign], {"inv-x"}, DETECTED_AT)["value"]
+        is False
+    )
+    assert (
+        evidence.extract_dependency_error_correlation([failing], {"inv-x"}, DETECTED_AT)["value"]
+        is True
+    )
+
+
+def test_the_failure_reason_set_fails_closed_on_unknown_reasons():
+    """An unrecognised reason is not a failure. Getting that backwards
+    costs a correct diagnosis; missing a novel reason costs one
+    signal's contribution."""
+    assert "OOMKilled" in evidence.POD_FAILURE_REASONS
+    assert "ImagePullBackOff" in evidence.POD_FAILURE_REASONS
+    for benign in ("Unknown", "ContainerCreating", "Completed", "PodInitializing", "Running"):
+        assert benign not in evidence.POD_FAILURE_REASONS, benign

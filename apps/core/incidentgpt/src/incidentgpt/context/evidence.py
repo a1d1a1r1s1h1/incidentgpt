@@ -277,8 +277,7 @@ def extract_dependency_error_correlation(
     refs = [
         f"k8s_resource_event:{row['id']}"
         for row in k8s_rows
-        if row.get("reason")
-        and row.get("resource_kind") == "Pod"
+        if is_failure_row(row)
         and row.get("resource_name") in downstream_pods
         and (split_at is None or row["timestamp"] >= split_at)
     ]
@@ -471,6 +470,36 @@ START_FAILURE_REASONS = frozenset(
 )
 
 
+# Reasons that mean a container is actually in trouble.
+#
+# An allowlist, because "any reason at all" is not one. Kubernetes puts
+# benign lifecycle states in the same field -- ContainerCreating,
+# Unknown and Completed together account for more than half the reasons
+# this cluster has ever recorded -- and counting those as symptoms is
+# not a rounding error. A stray `Unknown` row timed 1.4 seconds before
+# a deliberately broken rollout became "the first symptom", made the
+# deploy-to-symptom lag negative, and silenced the causal signal that
+# was supposed to detect that exact rollout.
+#
+# Fails closed on purpose: an unrecognised reason is not treated as a
+# failure. Getting that backwards costs a correct diagnosis, whereas
+# missing a novel reason costs one signal's contribution.
+POD_FAILURE_REASONS = frozenset(
+    {
+        "OOMKilled",
+        "Error",
+        "CrashLoopBackOff",
+        "ContainerCannotRun",
+        "DeadlineExceeded",
+        "Evicted",
+    }
+) | START_FAILURE_REASONS
+
+
+def is_failure_row(row: dict[str, Any]) -> bool:
+    return row.get("resource_kind") == "Pod" and row.get("reason") in POD_FAILURE_REASONS
+
+
 def extract_container_start_failures(k8s_rows: list[dict[str, Any]]) -> dict[str, Any]:
     refs: list[str] = []
     reasons: list[str] = []
@@ -506,7 +535,7 @@ def extract_deploy_symptom_lag(
     candidates = [rows for rows in grouped.values() if len(rows) >= 2]
     deploys = max(candidates, key=lambda rows: rows[-1]["timestamp"]) if candidates else []
     symptoms = sorted(
-        (row for row in k8s_rows if row.get("resource_kind") == "Pod" and row.get("reason")),
+        (row for row in k8s_rows if is_failure_row(row)),
         key=lambda row: row["timestamp"],
     )
     if len(deploys) < 2 or not symptoms:
