@@ -226,17 +226,39 @@ def active_alerts(prometheus: Any, namespace: str) -> list[dict[str, str]]:
     return alerts
 
 
+def format_age(created_at: datetime.datetime | None) -> str:
+    """Age at the precision a responder cares about.
+
+    "restarted 45s ago" and "up for 2d" answer different questions, and
+    a full timestamp answers neither without arithmetic.
+    """
+    if created_at is None:
+        return "-"
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=datetime.timezone.utc)
+    seconds = (datetime.datetime.now(datetime.timezone.utc) - created_at).total_seconds()
+    if seconds < 60:
+        return f"{int(seconds)}s"
+    if seconds < 3600:
+        return f"{int(seconds // 60)}m"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)}h"
+    return f"{int(seconds // 86400)}d"
+
+
 def workload_status(core_v1: Any, namespace: str) -> list[dict[str, Any]]:
-    """Pod readiness and restarts, straight from the API server.
+    """Pod readiness, restarts, node and age, straight from the API.
 
     Deliberately not derived from metrics: a pod that cannot start
     produces no metrics at all, and that is exactly the case a health
     view must not render as silence.
+
+    A failed query raises rather than returning an empty list.
+    Swallowing it renders "no pods found", which tells the responder the
+    opposite of what happened -- that the namespace is empty, rather
+    than that we could not see into it.
     """
-    try:
-        pods = core_v1.list_namespaced_pod(namespace).items
-    except Exception:
-        return []
+    pods = core_v1.list_namespaced_pod(namespace).items
 
     rows = []
     for pod in pods:
@@ -259,6 +281,8 @@ def workload_status(core_v1: Any, namespace: str) -> list[dict[str, Any]]:
                 "ready": ready,
                 "restarts": restarts,
                 "reason": waiting,
+                "node": (pod.spec.node_name if pod.spec else None) or "-",
+                "age": format_age(getattr(pod.metadata, "creation_timestamp", None)),
             }
         )
     return sorted(rows, key=lambda row: (row["ready"], row["name"]))
@@ -274,3 +298,227 @@ def node_status(core_v1: Any) -> list[dict[str, Any]]:
         conditions = {c.type: c.status for c in (node.status.conditions or [])}
         rows.append({"name": node.metadata.name, "ready": conditions.get("Ready") == "True"})
     return rows
+
+
+# --- what the console decides ----------------------------------------
+
+# Alerts the monitoring stack raises about itself. Watchdog fires
+# permanently by design to prove the pipeline is alive, and
+# InfoInhibitor exists only to suppress other alerts. Neither describes
+# anything a responder can act on -- and InfoInhibitor has already
+# opened a real incident against a workload that was entirely healthy.
+INFRASTRUCTURE_ALERTS = frozenset({"InfoInhibitor", "Watchdog"})
+
+# Workloads that exist to exercise the system rather than serve it.
+# Counting the load generator among healthy services inflates a number
+# that is supposed to mean "how much of the application is working".
+INFRASTRUCTURE_SERVICES = frozenset({"loadgen"})
+
+# Utilisation this close to a limit is worth surfacing before anything
+# fails, because the failure it precedes is abrupt.
+MEMORY_WARNING = 0.90
+CPU_WARNING = 0.90
+LATENCY_WARNING_SECONDS = 0.5
+ERROR_DEGRADED = 0.05
+ERROR_CRITICAL = 0.20
+
+# How far apart two signals for the same workload and failure family
+# must be before they are separate incidents rather than repeats of one.
+# Matches the Context Builder's lookback: inside that window they are
+# reasoning over the same evidence.
+DEDUPE_WINDOW = datetime.timedelta(minutes=10)
+
+
+def is_actionable_alert(alert: dict[str, Any]) -> bool:
+    """Whether an alert describes something a responder can act on."""
+    if alert.get("name") in INFRASTRUCTURE_ALERTS:
+        return False
+    # Every rule this project defines carries a failure_family; foreign
+    # alerts do not, and the Detector has nothing to fingerprint them by.
+    family = alert.get("family")
+    return bool(family) and family != "-"
+
+
+def actionable_alerts(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [alert for alert in alerts if is_actionable_alert(alert)]
+
+
+def is_infrastructure_service(name: str) -> bool:
+    return name in INFRASTRUCTURE_SERVICES
+
+
+def service_state(name: str, metrics: dict[str, float], alerts: list[dict[str, Any]]) -> str:
+    """One service's state from its own alerts and its own telemetry.
+
+    Scoped to this service deliberately: a cluster-wide banner tells a
+    responder that something is wrong, and this tells them where.
+    """
+    for alert in actionable_alerts(alerts):
+        if alert.get("job") == name:
+            return "degraded"
+
+    if metrics.get("error_ratio", 0.0) > ERROR_DEGRADED:
+        return "degraded"
+    if metrics.get("memory_ratio", 0.0) > MEMORY_WARNING:
+        return "warning"
+    if metrics.get("cpu_ratio", 0.0) > CPU_WARNING:
+        return "warning"
+    if metrics.get("p95_seconds", 0.0) > LATENCY_WARNING_SECONDS:
+        return "warning"
+    return "ok"
+
+
+def service_totals(
+    services: dict[str, dict[str, float]], alerts: list[dict[str, Any]]
+) -> tuple[int, int]:
+    """(healthy, total) across application services only."""
+    application = {
+        name: metrics
+        for name, metrics in services.items()
+        if not is_infrastructure_service(name)
+    }
+    healthy = sum(
+        1 for name, metrics in application.items() if service_state(name, metrics, alerts) == "ok"
+    )
+    return healthy, len(application)
+
+
+def overall_state(
+    services: dict[str, dict[str, float]],
+    pods: list[dict[str, Any]],
+    nodes: list[dict[str, Any]],
+    alerts: list[dict[str, Any]],
+) -> str:
+    """HEALTHY, DEGRADED or CRITICAL for the whole namespace.
+
+    CRITICAL is reserved for something being down: a pod or node not
+    ready, or errors reaching users at a rate nobody would tolerate.
+    DEGRADED means it still works and something is wrong with it.
+
+    Telemetry is judged directly rather than only through alerts,
+    because the alert rules average over two minutes and then hold for
+    thirty seconds. A console that stays green for that long while
+    two-fifths of requests fail is not a triage tool.
+    """
+    if any(not pod.get("ready") for pod in pods):
+        return "CRITICAL"
+    if any(not node.get("ready") for node in nodes):
+        return "CRITICAL"
+
+    application = {
+        name: metrics
+        for name, metrics in services.items()
+        if not is_infrastructure_service(name)
+    }
+    if any(metrics.get("error_ratio", 0.0) >= ERROR_CRITICAL for metrics in application.values()):
+        return "CRITICAL"
+
+    if actionable_alerts(alerts):
+        return "DEGRADED"
+    if any(
+        service_state(name, metrics, alerts) != "ok" for name, metrics in application.items()
+    ):
+        return "DEGRADED"
+    return "HEALTHY"
+
+
+# Stages in the order the pipeline reaches them, so the console can show
+# progress rather than only a terminal state.
+PIPELINE_STAGES = (
+    "DETECTED",
+    "CONTEXT BUILDING",
+    "CORRELATING",
+    "DIAGNOSING",
+    "AWAITING APPROVAL",
+    "REMEDIATING",
+    "VERIFYING",
+)
+
+
+def pipeline_stage(incident: dict[str, Any]) -> str:
+    """How far this incident has travelled through the pipeline.
+
+    Derived from what the record actually contains rather than from a
+    status column, so a stage can never claim work that did not happen.
+    The later stages exist because the shape is settled even though
+    remediation is not built; they simply do not occur yet.
+    """
+    status = (incident.get("status") or "").lower()
+    if status in {"remediated", "verifying"}:
+        return "VERIFYING"
+    if status == "remediating":
+        return "REMEDIATING"
+
+    if incident.get("remediation_plan"):
+        return "AWAITING APPROVAL"
+    if incident.get("diagnosis"):
+        return "DIAGNOSING"
+
+    if incident.get("correlation_result"):
+        # Converged: later ticks stopped changing the ranking. Before
+        # that it is still correlating on evidence that keeps arriving.
+        if (incident.get("enrichment_ticks") or 0) >= 4:
+            return "DIAGNOSING"
+        return "CORRELATING"
+
+    if incident.get("evidence_summary"):
+        return "CONTEXT BUILDING"
+    return "DETECTED"
+
+
+def _family(fingerprint: str | None) -> str:
+    # namespace:workload:failure_family:time_bucket
+    parts = (fingerprint or "").split(":")
+    return parts[2] if len(parts) > 2 else ""
+
+
+def deduplicate_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse repeated signals for one underlying incident.
+
+    A single fault opens several: an OOM surfaces as both
+    memory_exhaustion and pod_crash_loop, Alertmanager re-sends on its
+    repeat interval, and each lands in a different time bucket so each
+    gets its own fingerprint. Shown as separate cards, one problem looks
+    like a pile of them.
+
+    Grouped by workload and failure family within the lookback window,
+    since two signals that close together are reasoning over the same
+    evidence. The same workload failing the same way hours later is a
+    genuinely new incident and stays separate.
+
+    The strongest-scoring member represents the group, so the card
+    carries the diagnosis that actually converged rather than whichever
+    signal happened to arrive first.
+    """
+
+    def _score(item: dict[str, Any]) -> float:
+        try:
+            return float(item.get("top_score") or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    ordered = sorted(incidents, key=lambda item: item["detected_at"], reverse=True)
+    groups: list[dict[str, Any]] = []
+
+    for incident in ordered:
+        key = (incident.get("workload"), _family(incident.get("fingerprint")))
+        for group in groups:
+            if group["_key"] != key:
+                continue
+            if abs(group["_anchor"] - incident["detected_at"]) > DEDUPE_WINDOW:
+                continue
+            group["members"].append(incident)
+            break
+        else:
+            groups.append(
+                {"_key": key, "_anchor": incident["detected_at"], "members": [incident]}
+            )
+
+    collapsed = []
+    for group in groups:
+        entry = dict(max(group["members"], key=_score))
+        entry["signal_count"] = len(group["members"])
+        entry["signal_ids"] = [member["incident_id"] for member in group["members"]]
+        entry["first_seen"] = min(member["detected_at"] for member in group["members"])
+        collapsed.append(entry)
+    return collapsed
