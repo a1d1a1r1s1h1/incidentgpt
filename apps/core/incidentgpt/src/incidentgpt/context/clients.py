@@ -21,6 +21,17 @@ class PrometheusClient:
     def __init__(self, base_url: str) -> None:
         self.base_url = base_url.rstrip("/")
 
+    def query(self, query: str) -> dict[str, Any]:
+        """Instant query -- the value now, not a series.
+
+        The triage view asks what is true at this moment, and a range
+        query answers a different question at several times the cost.
+        """
+        with httpx.Client(timeout=_TIMEOUT_SECONDS) as client:
+            response = client.get(f"{self.base_url}/api/v1/query", params={"query": query})
+            response.raise_for_status()
+            return response.json()
+
     def query_range(
         self,
         query: str,

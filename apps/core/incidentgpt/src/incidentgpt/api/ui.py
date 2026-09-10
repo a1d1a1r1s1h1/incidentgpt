@@ -17,27 +17,38 @@ from __future__ import annotations
 import datetime
 import html
 import json
+import os
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
-from incidentgpt import db
+from kubernetes import client as k8s_client
+
+from incidentgpt import db, narrative, triage
+from incidentgpt.context.clients import PrometheusClient
 from incidentgpt.detector import repository
 
 router = APIRouter()
+
+# Its own client rather than app.py's: app.py imports this module, so
+# reaching back into it would be a circular import. The Kubernetes
+# client reads the same already-loaded config either way.
+_core_v1 = k8s_client.CoreV1Api()
 
 _STYLE = """
 :root {
   color-scheme: light dark;
   --bg: #fbfbfa; --fg: #1a1a19; --muted: #6b6b68; --line: #e3e3e0;
-  --card: #ffffff; --accent: #2f5d50; --warn: #8a5a00;
+  --card: #ffffff; --accent: #2f5d50; --warn: #8a5a00; --ok: #3f7d55;
+  --bad: #a33232;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #161614; --fg: #e8e8e4; --muted: #9a9a94; --line: #2e2e2b;
-    --card: #1e1e1c; --accent: #7fb3a2; --warn: #d9a441;
+    --card: #1e1e1c; --accent: #7fb3a2; --warn: #d9a441; --ok: #6fbf87;
+    --bad: #e07070;
   }
 }
 * { box-sizing: border-box; }
@@ -77,6 +88,37 @@ tr:hover td { background: var(--card); }
 .back { display: inline-block; margin-bottom: 18px; color: var(--muted);
   text-decoration: none; font-size: 13px; }
 .back:hover { color: var(--fg); }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.svc { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px; }
+.svc h3 { margin: 0 0 2px; font-size: 14px; }
+.svc .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px;
+  margin-top: 10px; font-size: 12px; }
+.svc .metrics span { color: var(--muted); }
+.svc .metrics b { font-family: var(--mono); font-weight: 600; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ok); margin-right: 7px; vertical-align: 1px; }
+.dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+.banner { border-radius: 10px; padding: 14px 18px; margin-bottom: 20px;
+  border: 1px solid var(--line); background: var(--card); }
+.banner.ok { border-color: var(--ok); }
+.banner.bad { border-color: var(--bad); }
+.banner strong { font-size: 15px; }
+.inc { display: block; background: var(--card); border: 1px solid var(--line);
+  border-left: 3px solid var(--accent); border-radius: 8px; padding: 14px 16px;
+  margin-bottom: 10px; text-decoration: none; }
+.inc:hover { border-color: var(--accent); }
+.inc.abstained { border-left-color: var(--warn); }
+.inc h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.inc p { margin: 0; color: var(--muted); font-size: 13px; }
+.tools { display: flex; flex-wrap: wrap; gap: 10px; }
+.tool { flex: 1 1 200px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; text-decoration: none; }
+.tool:hover { border-color: var(--accent); }
+.tool b { display: block; font-size: 13px; }
+.tool span { color: var(--muted); font-size: 12px; }
+.spark { display: block; margin-top: 8px; }
+.lines td { padding: 6px 12px; }
 """
 
 
@@ -265,3 +307,172 @@ def incident_detail(incident_id: str) -> HTMLResponse:
         f"{_evidence_table(incident.get('evidence_summary') or {})}"
     )
     return _page(f"Incident - {title}", body)
+
+
+# --- triage home -----------------------------------------------------
+
+NAMESPACE = os.environ.get("DEMO_NAMESPACE", "demo")
+PROMETHEUS_URL = os.environ.get(
+    "PROMETHEUS_URL", "http://kps-kube-prometheus-stack-prometheus.monitoring:9090"
+)
+
+
+def _sparkline(points: list[float], width: int = 200, height: int = 26) -> str:
+    """A shape, not a chart.
+
+    One current number cannot tell "recovering" from "about to get
+    worse", and those call for opposite actions. No axes, because this
+    is for the direction of travel -- the figure itself is in the cell
+    directly above it.
+    """
+    if len(points) < 2:
+        return ""
+    lowest, highest = min(points), max(points)
+    span = (highest - lowest) or 1.0
+    step = width / (len(points) - 1)
+    coords = " ".join(
+        f"{index * step:.1f},{height - ((value - lowest) / span) * (height - 4) - 2:.1f}"
+        for index, value in enumerate(points)
+    )
+    return (
+        f"<svg class='spark' width='{width}' height='{height}' "
+        f"viewBox='0 0 {width} {height}' preserveAspectRatio='none' aria-hidden='true'>"
+        f"<polyline points='{coords}' fill='none' stroke='currentColor' "
+        f"stroke-width='1.5' opacity='0.55'/></svg>"
+    )
+
+
+def _severity(metrics: dict[str, float]) -> str:
+    if metrics.get("error_ratio", 0) > 0.05:
+        return "bad"
+    if metrics.get("memory_ratio", 0) > 0.9 or metrics.get("cpu_ratio", 0) > 0.9:
+        return "warn"
+    if metrics.get("p95_seconds", 0) > 0.5:
+        return "warn"
+    return ""
+
+
+def _service_cards(
+    health: dict[str, dict[str, float]], trends: dict[str, list[float]]
+) -> str:
+    if not health:
+        return "<p class='empty'>No service metrics are being reported.</p>"
+    cards = []
+    for name, metrics in sorted(health.items()):
+        rows = [
+            ("requests", f"{metrics.get('requests_per_second', 0):.2f}/s"),
+            ("errors", f"{metrics.get('error_ratio', 0) * 100:.1f}%"),
+            ("p95", f"{metrics.get('p95_seconds', 0) * 1000:.0f}ms"),
+            ("cpu", f"{metrics.get('cpu_ratio', 0) * 100:.0f}%"),
+            ("memory", f"{metrics.get('memory_ratio', 0) * 100:.0f}%"),
+        ]
+        metric_html = "".join(
+            f"<span>{_esc(label)}</span><b>{_esc(value)}</b>" for label, value in rows
+        )
+        cards.append(
+            f"<div class='svc'><h3><i class='dot {_severity(metrics)}'></i>"
+            f"{_esc(name)}</h3>"
+            f"<div class='metrics'>{metric_html}</div>"
+            f"{_sparkline(trends.get(name, []))}</div>"
+        )
+    return f"<div class='grid'>{''.join(cards)}</div>"
+
+
+def _incident_cards(incidents: list[dict[str, Any]]) -> str:
+    if not incidents:
+        return "<p class='empty'>No incidents recorded.</p>"
+    cards = []
+    for item in incidents:
+        diagnosis = item.get("diagnosis")
+        # An abstention gets its own colour and its own words rather
+        # than a diagnosis-shaped card with a quieter label.
+        klass = "inc" if diagnosis else "inc abstained"
+        plain = (
+            narrative.CATEGORY_PLAIN.get(diagnosis, (diagnosis, ""))[0]
+            if diagnosis
+            else "the evidence was not strong enough to name a cause"
+        )
+        cards.append(
+            f"<a class='{klass}' href='/ui/incidents/{_esc(item['incident_id'])}'>"
+            f"<h3>{_esc(item['workload'] or item['fingerprint'])}</h3>"
+            f"<p>{_esc(plain)} &middot; {_when(item['detected_at'])}</p></a>"
+        )
+    return "".join(cards)
+
+
+@router.get("/", response_class=HTMLResponse)
+def home() -> HTMLResponse:
+    prometheus = PrometheusClient(PROMETHEUS_URL)
+    health = triage.service_health(prometheus, NAMESPACE)
+    trends = triage.latency_trend(prometheus, NAMESPACE)
+    alerts = triage.active_alerts(prometheus, NAMESPACE)
+    pods = triage.workload_status(_core_v1, NAMESPACE)
+    nodes = triage.node_status(_core_v1)
+
+    with db.get_connection() as conn:
+        incidents = repository.list_incidents(conn, limit=6)
+
+    unhealthy = [pod for pod in pods if not pod["ready"]]
+    if alerts or unhealthy:
+        trouble = ", ".join(
+            sorted({alert["job"] for alert in alerts} | {pod["app"] for pod in unhealthy})
+        )
+        banner = (
+            "<div class='banner bad'><strong>Something is wrong right now</strong>"
+            f"<div class='muted'>{len(alerts)} firing alert(s), {len(unhealthy)} pod(s) "
+            f"not ready &mdash; {_esc(trouble)}</div></div>"
+        )
+    else:
+        banner = (
+            "<div class='banner ok'><strong>All services healthy</strong>"
+            f"<div class='muted'>{len(pods)} pods ready across "
+            f"{sum(1 for node in nodes if node['ready'])} of {len(nodes)} nodes"
+            "</div></div>"
+        )
+
+    alert_html = ""
+    if alerts:
+        rows = "".join(
+            f"<tr><td><strong>{_esc(alert['name'])}</strong></td>"
+            f"<td class='mono'>{_esc(alert['job'])}</td>"
+            f"<td class='mono muted'>{_esc(alert['family'])}</td></tr>"
+            for alert in alerts
+        )
+        alert_html = (
+            f"<h2>Firing alerts</h2><table class='lines'><tbody>{rows}</tbody></table>"
+        )
+
+    pod_rows = "".join(
+        f"<tr><td class='mono'>{_esc(pod['name'])}</td>"
+        f"<td><i class='dot {'' if pod['ready'] else 'bad'}'></i>"
+        f"{'Ready' if pod['ready'] else _esc(pod['reason'] or pod['phase'])}</td>"
+        f"<td class='mono'>{_esc(pod['restarts'])}</td></tr>"
+        for pod in pods
+    ) or "<tr><td colspan='3' class='empty'>No pods found.</td></tr>"
+
+    tools = (
+        f"<a class='tool' href='{triage.GRAFANA_BASE}' target='_blank' rel='noopener'>"
+        "<b>Grafana</b><span>Metrics, logs and traces</span></a>"
+        f"<a class='tool' href='{triage.CHAOS_BASE}' target='_blank' rel='noopener'>"
+        "<b>Chaos Mesh</b><span>Fault injection experiments</span></a>"
+        "<a class='tool' href='/ui'><b>All incidents</b>"
+        "<span>Full history with evidence</span></a>"
+        "<a class='tool' href='/docs'><b>API</b><span>OpenAPI reference</span></a>"
+    )
+
+    body = (
+        "<h1>IncidentGPT</h1>"
+        f"<p class='sub'>Live view of the <code>{_esc(NAMESPACE)}</code> namespace.</p>"
+        f"{banner}"
+        "<h2>Services</h2>"
+        f"{_service_cards(health, trends)}"
+        f"{alert_html}"
+        "<h2>Recent incidents</h2>"
+        f"{_incident_cards(incidents)}"
+        "<h2>Pods</h2>"
+        "<table><thead><tr><th>Pod</th><th>State</th><th>Restarts</th></tr></thead>"
+        f"<tbody>{pod_rows}</tbody></table>"
+        "<h2>Tools</h2>"
+        f"<div class='tools'>{tools}</div>"
+    )
+    return _page("IncidentGPT", body)

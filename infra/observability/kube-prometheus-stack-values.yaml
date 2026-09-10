@@ -41,6 +41,22 @@ alertmanager:
 grafana:
   enabled: true
   adminPassword: admin
+  # Loki and Tempo are deployed but were never registered with Grafana,
+  # so logs and traces were only reachable by querying them directly.
+  # The UIDs are pinned rather than generated because IncidentGPT builds
+  # Explore deep links against them -- a link is only as stable as the
+  # id it points at, and a regenerated uid would silently 404.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      access: proxy
+      url: http://loki.monitoring.svc.cluster.local:3100
+    - name: Tempo
+      type: tempo
+      uid: tempo
+      access: proxy
+      url: http://tempo.monitoring.svc.cluster.local:3200
   resources:
     requests: {cpu: "50m", memory: "128Mi"}
     limits: {cpu: "200m", memory: "256Mi"}
