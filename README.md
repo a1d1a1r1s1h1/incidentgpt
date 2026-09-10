@@ -14,9 +14,17 @@ for the full design, v1/Phase-2 scope split, and the phased build order.
 
 ## Status
 
-Early build — Phase 0 (repository + environment) in progress. See the
-Build Order and Implementation Plan sections of the design spec for
-what's next.
+Phase 11 of 14. The deterministic pipeline runs end to end against a
+local `kind` cluster: watch -> detect -> build context -> correlate,
+evaluated by live Chaos Mesh fault injection across all five failure
+classes plus negative controls and one held-out unknown fault.
+
+The LLM Reasoning Engine and RAG retrieval are built and unit-tested
+but not yet wired into the live pipeline, so current results are the
+rules-only configuration. Remediation (Phase 12) and its human-approval
+UI are not started -- `frontend/` is deliberately empty.
+
+See the Build Order in the design spec for what remains.
 
 ## Repository layout
 
@@ -35,5 +43,11 @@ what's next.
 
 ## Development setup
 
-Requires Python 3.12, Docker, and `kind`. See `docs/adr/` for the
-technology choices and rationale.
+Requires Python 3.12, Docker, `kind`, `kubectl` and `helm`. See
+[docs/running-locally.md](docs/running-locally.md) for the full setup
+and how to run trials, and `docs/adr/` for the technology choices and
+their rationale.
+
+Threats to the validity of the live evaluation, and the guards built
+against each, are recorded in
+[docs/experiments/evaluation-validity.md](docs/experiments/evaluation-validity.md).
