@@ -694,5 +694,56 @@ class LiveHarness:
         for offset, experiment in enumerate(ordered):
             trial_id = f"TRIAL-{start_index + offset:04d}"
             logger.info("running %s (%s)", trial_id, experiment.experiment_id)
-            records.append(self.run_trial(experiment, trial_id))
+            try:
+                records.append(self.run_trial(experiment, trial_id))
+            except Exception as error:
+                # One trial failing must not take the queue with it. A
+                # suite runs for hours, and a transient error -- a
+                # port-forward dropping while Core restarts, say --
+                # aborted eleven queued trials after the first: an
+                # evening of cluster time lost to something that had
+                # already recovered by the time anyone looked.
+                #
+                # The failure is recorded rather than swallowed. An
+                # excluded trial naming its error is evidence about the
+                # run; a silently absent trial id is not.
+                logger.exception("%s failed; continuing with the rest", trial_id)
+                records.append(self._record_harness_failure(experiment, trial_id, error))
         return records
+
+    def _record_harness_failure(
+        self, experiment: ExperimentDefinition, trial_id: str, error: Exception
+    ) -> dict[str, Any]:
+        fault = experiment.fault
+        now = datetime.datetime.now(datetime.timezone.utc)
+        record = {
+            "trial_id": trial_id,
+            "started_at": now,
+            "completed_at": now,
+            "experiment": {
+                "experiment_id": experiment.experiment_id,
+                "description": experiment.description,
+            },
+            "ground_truth": {
+                "category": fault.category,
+                "taxonomy_status": fault.taxonomy_status,
+                "acceptable_labels": list(fault.acceptable_labels),
+            },
+            "fault": {"namespace": fault.namespace, "service": fault.service},
+            "excluded": True,
+            "excluded_reason": f"harness error: {type(error).__name__}: {error}",
+            "pipeline": {"configuration": "rules_only"},
+            "incidents_opened": 0,
+            "incident_ids": [],
+            "correlation_result": None,
+            "evidence_summary": None,
+            "scoring": {
+                "outcome": trial_scoring.NO_DETECTION,
+                "rca_correct": False,
+                "abstained": False,
+                "false_positive": False,
+                "predicted_category": None,
+            },
+        }
+        self._write_record(record)
+        return record

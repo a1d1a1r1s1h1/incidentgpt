@@ -231,3 +231,64 @@ def test_a_resource_that_never_injects_is_reported_as_not_injected(monkeypatch):
 
     status = harness.wait_for_chaos_injected("networkchaos", "demo", "x", timeout_seconds=0.01)
     assert status["injected"] is False
+
+
+# --- suite resilience -----------------------------------------------
+
+
+def test_one_failing_trial_does_not_abort_the_queue(tmp_path, monkeypatch):
+    """A suite runs for hours. A transient error -- a port-forward
+    dropping while Core restarts -- aborted eleven queued trials after
+    the first, losing an evening of cluster time to something that had
+    already recovered."""
+    from evaluation.runner import HarnessConfig
+
+    harness = LiveHarness.__new__(LiveHarness)
+    harness.config = HarnessConfig(
+        database_url="postgresql://unused", core_url="http://unused", trials_dir=tmp_path
+    )
+
+    attempted = []
+
+    def _run_trial(experiment, trial_id):
+        attempted.append(experiment.experiment_id)
+        if len(attempted) == 1:
+            raise ConnectionError("port-forward dropped")
+        return {"trial_id": trial_id}
+
+    monkeypatch.setattr(harness, "run_trial", _run_trial)
+
+    chosen = [
+        catalog.EXPERIMENTS["memory-exhaustion-80MB"],
+        catalog.EXPERIMENTS["memory-exhaustion-100MB"],
+        catalog.EXPERIMENTS["memory-exhaustion-150MB"],
+    ]
+    records = harness.run_suite(chosen, start_index=1)
+
+    assert len(attempted) == 3, "the queue must continue past a failure"
+    assert len(records) == 3
+
+
+def test_a_failed_trial_is_recorded_with_its_error_not_silently_missing(tmp_path, monkeypatch):
+    """A silently absent trial id tells a later reader nothing; an
+    excluded trial naming its error is evidence about the run."""
+    import json
+
+    from evaluation.runner import HarnessConfig
+
+    harness = LiveHarness.__new__(LiveHarness)
+    harness.config = HarnessConfig(
+        database_url="postgresql://unused", core_url="http://unused", trials_dir=tmp_path
+    )
+    monkeypatch.setattr(
+        harness, "run_trial", lambda e, t: (_ for _ in ()).throw(ConnectionError("boom"))
+    )
+
+    harness.run_suite([catalog.EXPERIMENTS["memory-exhaustion-80MB"]], start_index=7)
+
+    written = json.loads((tmp_path / "TRIAL-0007.json").read_text(encoding="utf-8"))
+    assert written["excluded"] is True
+    assert "ConnectionError" in written["excluded_reason"]
+    assert "boom" in written["excluded_reason"]
+    assert written["ground_truth"]["category"] == "memory_exhaustion"
+    assert written["scoring"]["outcome"] == "NO_DETECTION"
