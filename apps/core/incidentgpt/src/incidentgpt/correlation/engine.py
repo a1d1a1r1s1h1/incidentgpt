@@ -20,7 +20,18 @@ from typing import Any
 
 from incidentgpt.correlation import rules
 
-CORRELATION_VERSION = "1.0"
+# 1.0 -- memory_exhaustion and cpu_throttling only (Phase 6).
+# 1.1 -- Phase 11: adds network_latency, dependency_outage and
+#        failed_deployment; rebalances failed_deployment's weights; and
+#        makes the "without errors" latency signal consult trace
+#        evidence rather than log-derived errors alone.
+#
+# Bumped because trials are only comparable within a version. The rules
+# changed materially through Phase 11 while this string stayed at "1.0",
+# so trial records claimed one version across genuinely different rule
+# sets -- which defeats the point of recording it, since a number could
+# no longer be traced back to the rules that produced it.
+CORRELATION_VERSION = "1.1"
 
 # Provisional: tuned during development, and to be FROZEN before the
 # held-out evaluation set is run. Choosing it after seeing test

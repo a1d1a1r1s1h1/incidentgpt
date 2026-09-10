@@ -65,8 +65,36 @@ def is_unknown_fault(record: dict[str, Any]) -> bool:
     return record["ground_truth"].get("taxonomy_status") == "unknown_to_rules"
 
 
+def correlation_version(record: dict[str, Any]) -> str:
+    return record["pipeline"].get("correlation_version") or "unknown"
+
+
+def latest_version(records: list[dict[str, Any]]) -> str | None:
+    versions = {correlation_version(record) for record in records}
+    versions.discard("unknown")
+    return max(versions) if versions else None
+
+
 def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     records, excluded = partition(records)
+
+    # Only trials sharing a rule version are pooled. Correlation
+    # changed materially during Phase 11 -- three categories added,
+    # weights rebalanced, a signal's inputs corrected -- and averaging
+    # results from before and after into one accuracy figure describes
+    # no system that ever existed. Older trials stay in the record,
+    # reported under their own version.
+    current = latest_version(records)
+    superseded = [
+        record
+        for record in records
+        if current is not None and correlation_version(record) != current
+    ]
+    records = [
+        record
+        for record in records
+        if current is None or correlation_version(record) == current
+    ]
     injected = [r for r in records if r["ground_truth"]["category"] is not None]
     # The unknown-fault trial is reported on its own and never averaged
     # into the headline number. It is a single held-out fault outside
@@ -95,7 +123,17 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
     return {
+        "correlation_version": current,
         "total_trials": len(records),
+        "superseded_trials": [
+            {
+                "trial_id": record["trial_id"],
+                "experiment_id": record["experiment"]["experiment_id"],
+                "correlation_version": correlation_version(record),
+                "outcome": record["scoring"]["outcome"],
+            }
+            for record in superseded
+        ],
         "excluded_trials": [
             {
                 "trial_id": record["trial_id"],
@@ -139,6 +177,9 @@ def _format_bucket(name: str, bucket: dict[str, Any] | None) -> str:
 
 def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> str:
     records, _excluded = partition(records)
+    current = summary.get("correlation_version")
+    if current is not None:
+        records = [r for r in records if correlation_version(r) == current]
     lines = [
         "# IncidentGPT evaluation - RCA accuracy (rules only, no AI)",
         "",
@@ -147,7 +188,7 @@ def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> s
         "pipeline measured on its own, before any AI component is added as",
         "an experimental treatment.",
         "",
-        f"- Correlation version(s): {', '.join(summary['correlation_versions']) or 'n/a'}",
+        f"- Correlation version: {summary.get('correlation_version') or 'n/a'}",
         f"- Abstention threshold(s): {', '.join(str(t) for t in summary['abstain_thresholds']) or 'n/a'}",
         f"- Total trials: {summary['total_trials']}",
         "",
@@ -197,6 +238,26 @@ def render_markdown(records: list[dict[str, Any]], summary: dict[str, Any]) -> s
             f"| {scoring['outcome']} "
             f"| {record.get('evidence_snapshot_id') or '-'} |"
         )
+
+    if summary["superseded_trials"]:
+        lines += [
+            "",
+            "## Superseded trials",
+            "",
+            "Run against an earlier version of the correlation rules and",
+            "therefore not pooled with the numbers above. They are kept because",
+            "they are real results -- just results about a different system.",
+            "Averaging accuracy from before and after a rule change would",
+            "describe no system that ever existed.",
+            "",
+            "| Trial | Experiment | Correlation version | Outcome |",
+            "|---|---|---|---|",
+        ]
+        for item in summary["superseded_trials"]:
+            lines.append(
+                f"| {item['trial_id']} | {item['experiment_id']} "
+                f"| {item['correlation_version']} | {item['outcome']} |"
+            )
 
     if summary["unknown_fault_trials"]:
         lines += [

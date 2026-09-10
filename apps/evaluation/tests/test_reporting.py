@@ -126,3 +126,51 @@ def test_excluded_trials_are_kept_and_named_not_silently_dropped():
         }
     ]
     assert "contaminated evidence window" in render_markdown(records, summary)
+
+
+def test_trials_from_an_earlier_rule_version_are_not_pooled():
+    """Correlation changed materially during Phase 11 -- categories
+    added, weights rebalanced, a signal's inputs corrected. Averaging
+    accuracy from before and after describes no system that ever
+    existed."""
+    old = _known("TRIAL-0001", "FAIL", predicted="cpu_throttling")
+    old["pipeline"]["correlation_version"] = "1.0"
+    new = _known("TRIAL-0002", "PASS")
+    new["pipeline"]["correlation_version"] = "1.1"
+
+    summary = summarize([old, new])
+    assert summary["correlation_version"] == "1.1"
+    assert summary["fault_trials"]["trials"] == 1
+    assert summary["fault_trials"]["pass_rate"] == 1.0
+
+
+def test_superseded_trials_are_listed_rather_than_discarded():
+    old = _known("TRIAL-0001", "FAIL", predicted="cpu_throttling")
+    old["pipeline"]["correlation_version"] = "1.0"
+    new = _known("TRIAL-0002", "PASS")
+    new["pipeline"]["correlation_version"] = "1.1"
+
+    summary = summarize([old, new])
+    assert summary["superseded_trials"] == [
+        {
+            "trial_id": "TRIAL-0001",
+            "experiment_id": "memory-exhaustion-100MB",
+            "correlation_version": "1.0",
+            "outcome": "FAIL",
+        }
+    ]
+
+    markdown = render_markdown([old, new], summary)
+    assert "## Superseded trials" in markdown
+    assert "TRIAL-0001" in markdown
+    # ...but its outcome must not appear in the main trials table.
+    main = markdown.split("## Superseded trials")[0]
+    assert "TRIAL-0002" in main
+    assert "TRIAL-0001" not in main
+
+
+def test_a_single_version_reports_nothing_as_superseded():
+    records = [_known("TRIAL-0001", "PASS"), _known("TRIAL-0002", "PASS")]
+    summary = summarize(records)
+    assert summary["superseded_trials"] == []
+    assert summary["fault_trials"]["trials"] == 2
