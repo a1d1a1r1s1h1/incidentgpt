@@ -1,0 +1,224 @@
+"""The investigation workspace's node graph.
+
+The graph is the whole pipeline, not only the parts that are built. A
+responder needs to see where an incident actually got to, and a stage
+that never ran has to look different from one that ran and found
+nothing -- otherwise the picture implies work that did not happen.
+"""
+import datetime
+
+from incidentgpt import pipeline
+
+
+def _incident(**overrides):
+    base = {
+        "incident_id": "abc-123",
+        "fingerprint": "demo:payment:memory_exhaustion:29818005",
+        "status": "open",
+        "detected_at": datetime.datetime(2026, 9, 10, 22, 45, tzinfo=datetime.timezone.utc),
+        "enrichment_ticks": 4,
+        "scope": {
+            "pod": "payment-abc",
+            "deployment": "payment",
+            "node": "worker",
+            "services": ["payment"],
+            "upstream_services": ["checkout"],
+            "downstream_services": [],
+        },
+        "evidence_summary": {
+            "oom_killed_count": {"value": 5, "evidence_refs": ["k8s_resource_event:1"]},
+            "memory_peak_ratio": {"value": 0.98, "evidence_refs": ["prometheus:memory_ratio"]},
+        },
+        "evidence_pointers": {
+            "trace_ids": ["t1", "t2", "t3"],
+            "k8s_event_ids": [1, 2],
+            "pods": ["payment-abc"],
+            "loki_query": '{namespace="demo"}',
+            "prometheus_queries": {"memory_ratio": "...", "cpu_usage_ratio": "..."},
+            "window": {"start": "2026-09-10T22:35:00+00:00", "end": "2026-09-10T22:47:00+00:00"},
+        },
+        "correlation_result": {
+            "top_category": "memory_exhaustion",
+            "top_score": 0.76,
+            "decision": "candidate",
+            "abstain_threshold": 0.35,
+            "correlation_version": "1.2",
+            "hypotheses": [
+                {
+                    "category": "memory_exhaustion",
+                    "hypothesis_score": 0.76,
+                    "signals": [
+                        {"name": "oom_killed", "activation": 1.0, "contribution": 0.45}
+                    ],
+                },
+                {"category": "cpu_throttling", "hypothesis_score": 0.10, "signals": []},
+            ],
+        },
+    }
+    base.update(overrides)
+    return base
+
+
+def _by_id(graph):
+    return {node["id"]: node for node in graph["nodes"]}
+
+
+# --- shape ------------------------------------------------------------
+
+
+def test_the_graph_covers_the_whole_pipeline_in_order():
+    graph = pipeline.build_graph(_incident())
+    assert [node["id"] for node in graph["nodes"]] == [
+        "alert_trigger",
+        "incident_scope",
+        "metrics",
+        "logs",
+        "traces",
+        "k8s_events",
+        "deploy_history",
+        "context_builder",
+        "correlation",
+        "hypotheses",
+        "rag",
+        "llm_reasoning",
+        "diagnosis",
+        "remediation_plan",
+        "policy_check",
+        "approval",
+        "execute",
+        "verify",
+    ]
+
+
+def test_the_five_telemetry_sources_all_feed_the_context_builder():
+    graph = pipeline.build_graph(_incident())
+    into_builder = {source for source, target in graph["edges"] if target == "context_builder"}
+    assert into_builder == {"metrics", "logs", "traces", "k8s_events", "deploy_history"}
+
+
+def test_scope_fans_out_to_every_telemetry_source():
+    graph = pipeline.build_graph(_incident())
+    from_scope = {target for source, target in graph["edges"] if source == "incident_scope"}
+    assert from_scope == {"metrics", "logs", "traces", "k8s_events", "deploy_history"}
+
+
+def test_every_edge_connects_two_real_nodes():
+    graph = pipeline.build_graph(_incident())
+    ids = {node["id"] for node in graph["nodes"]}
+    for source, target in graph["edges"]:
+        assert source in ids and target in ids, (source, target)
+
+
+def test_every_node_has_a_position_so_the_canvas_can_lay_it_out():
+    graph = pipeline.build_graph(_incident())
+    for node in graph["nodes"]:
+        assert isinstance(node["x"], (int, float))
+        assert isinstance(node["y"], (int, float))
+
+
+# --- live data on the nodes -------------------------------------------
+
+
+def test_the_alert_trigger_names_what_opened_the_incident():
+    node = _by_id(pipeline.build_graph(_incident()))["alert_trigger"]
+    assert any("memory_exhaustion" in line for line in node["lines"])
+
+
+def test_scope_shows_the_workload_and_its_dependencies():
+    node = _by_id(pipeline.build_graph(_incident()))["incident_scope"]
+    joined = " ".join(node["lines"])
+    assert "payment-abc" in joined
+    assert "checkout" in joined
+
+
+def test_telemetry_nodes_report_what_was_actually_collected():
+    nodes = _by_id(pipeline.build_graph(_incident()))
+    assert any("3" in line for line in nodes["traces"]["lines"]), "3 traces"
+    assert any("2" in line for line in nodes["k8s_events"]["lines"]), "2 event rows"
+    assert any("2" in line for line in nodes["metrics"]["lines"]), "2 queries"
+
+
+def test_the_context_builder_reports_its_features_and_ticks():
+    node = _by_id(pipeline.build_graph(_incident()))["context_builder"]
+    joined = " ".join(node["lines"])
+    assert "2" in joined, "two features extracted"
+    assert "4" in joined, "four enrichment ticks"
+
+
+def test_the_correlation_node_carries_the_ranked_hypotheses():
+    node = _by_id(pipeline.build_graph(_incident()))["hypotheses"]
+    joined = " ".join(node["lines"])
+    assert "memory_exhaustion" in joined
+    assert "0.76" in joined
+    assert "cpu_throttling" in joined
+
+
+def test_the_diagnosis_node_names_the_leading_cause():
+    node = _by_id(pipeline.build_graph(_incident()))["diagnosis"]
+    assert any("memory_exhaustion" in line for line in node["lines"])
+
+
+# --- honest status ----------------------------------------------------
+
+
+def test_stages_that_ran_are_marked_complete():
+    nodes = _by_id(pipeline.build_graph(_incident()))
+    for stage in ("alert_trigger", "incident_scope", "context_builder", "correlation"):
+        assert nodes[stage]["status"] == "complete", stage
+
+
+def test_the_llm_stage_is_unavailable_rather_than_showing_a_confidence():
+    """The Reasoning Engine is built and unit-tested but not wired into
+    the live pipeline. A number here would be invented."""
+    node = _by_id(pipeline.build_graph(_incident()))["llm_reasoning"]
+    assert node["status"] == "unavailable"
+    assert "not enabled" in " ".join(node["lines"]).lower()
+
+
+def test_remediation_stages_are_unavailable_not_pending():
+    """Pending would say "this is about to happen". Nothing is coming --
+    the stage does not exist yet."""
+    nodes = _by_id(pipeline.build_graph(_incident()))
+    for stage in ("remediation_plan", "policy_check", "approval", "execute", "verify"):
+        assert nodes[stage]["status"] == "unavailable", stage
+        assert "Phase 12" in " ".join(nodes[stage]["lines"])
+
+
+def test_an_abstention_is_shown_as_an_abstention_not_a_diagnosis():
+    incident = _incident(
+        correlation_result={
+            "top_category": None,
+            "top_score": 0.28,
+            "decision": "no_diagnosis",
+            "abstain_threshold": 0.35,
+            "hypotheses": [
+                {"category": "cpu_throttling", "hypothesis_score": 0.28, "signals": []}
+            ],
+        }
+    )
+    node = _by_id(pipeline.build_graph(incident))["diagnosis"]
+    assert node["status"] == "abstained"
+    assert "abstain" in " ".join(node["lines"]).lower()
+
+
+def test_a_stage_that_has_not_run_yet_is_pending():
+    """An incident still gathering evidence has not reached correlation.
+    Marking it complete would claim a result that does not exist."""
+    incident = _incident(enrichment_ticks=1, correlation_result=None)
+    nodes = _by_id(pipeline.build_graph(incident))
+    assert nodes["correlation"]["status"] == "pending"
+    assert nodes["hypotheses"]["status"] == "pending"
+
+
+def test_telemetry_that_returned_nothing_is_empty_not_complete():
+    """A source that produced no data did run -- but "complete" next to
+    a zero invites reading it as "nothing was wrong there"."""
+    incident = _incident(evidence_pointers={"trace_ids": [], "k8s_event_ids": []})
+    nodes = _by_id(pipeline.build_graph(incident))
+    assert nodes["traces"]["status"] == "empty"
+
+
+def test_exactly_one_node_is_the_current_stage():
+    graph = pipeline.build_graph(_incident())
+    current = [node for node in graph["nodes"] if node.get("current")]
+    assert len(current) == 1
