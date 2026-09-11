@@ -222,3 +222,60 @@ def test_exactly_one_node_is_the_current_stage():
     graph = pipeline.build_graph(_incident())
     current = [node for node in graph["nodes"] if node.get("current")]
     assert len(current) == 1
+
+
+# --- every incident, whatever state it is in --------------------------
+
+
+def test_a_bare_incident_still_produces_a_whole_graph():
+    """An incident detected a second ago has no scope, no evidence and
+    no correlation. The workspace is how a responder watches it fill in,
+    so it has to render at exactly the moment there is least to show."""
+    graph = pipeline.build_graph(
+        {
+            "incident_id": "new",
+            "fingerprint": "demo:payment:memory_exhaustion:1",
+            "detected_at": datetime.datetime.now(datetime.timezone.utc),
+        }
+    )
+    assert len(graph["nodes"]) == len(pipeline.STAGES)
+    nodes = _by_id(graph)
+    assert nodes["alert_trigger"]["status"] == "complete"
+    assert nodes["incident_scope"]["status"] == "pending"
+    assert nodes["context_builder"]["status"] == "pending"
+    assert len([n for n in graph["nodes"] if n["current"]]) == 1
+
+
+def test_an_incident_whose_scope_never_resolved_still_renders():
+    """Scope computation reads live cluster state for a pod that may
+    already be gone -- that is an expected failure, not a broken
+    incident, and two of them exist in the database."""
+    graph = pipeline.build_graph(
+        {
+            "incident_id": "x",
+            "fingerprint": "demo:payment:memory_exhaustion:1",
+            "detected_at": datetime.datetime.now(datetime.timezone.utc),
+            "scope": None,
+            "evidence_summary": {"oom_killed_count": {"value": 1, "evidence_refs": []}},
+            "correlation_result": {"top_category": None, "top_score": 0.1,
+                                   "hypotheses": []},
+        }
+    )
+    nodes = _by_id(graph)
+    assert nodes["incident_scope"]["status"] == "pending"
+    assert nodes["diagnosis"]["status"] == "abstained"
+
+
+def test_missing_keys_never_raise():
+    """The row shape has grown across phases, so older records lack keys
+    newer ones have. A workspace that raises on those is a workspace
+    that cannot open most of the history."""
+    for incident in (
+        {"incident_id": "a", "detected_at": datetime.datetime.now(datetime.timezone.utc)},
+        {"incident_id": "b", "fingerprint": None,
+         "detected_at": datetime.datetime.now(datetime.timezone.utc),
+         "scope": {}, "evidence_summary": {}, "evidence_pointers": {},
+         "correlation_result": {}},
+    ):
+        graph = pipeline.build_graph(incident)
+        assert len(graph["nodes"]) == len(pipeline.STAGES)

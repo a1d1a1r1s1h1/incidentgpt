@@ -318,7 +318,7 @@ def incident_list(limit: int = 100) -> HTMLResponse:
         rows = "".join(
             "<tr>"
             f"<td class='mono'>{_when(item['detected_at'])}</td>"
-            f"<td><a href='/ui/incidents/{_esc(item['incident_id'])}'>"
+            f"<td><a href='/ui/incidents/{_esc(item['incident_id'])}/workspace'>"
             f"{_esc(item['workload'] or '-')}</a>"
             f"<div class='sig'>{_esc(item['fingerprint'])}</div></td>"
             f"<td>{_verdict(item['top_score'], item['diagnosis'])}</td>"
@@ -762,8 +762,8 @@ def _active_incidents(incidents: list[dict[str, Any]]) -> str:
             f"<a href='{_esc(triage.tempo_search_url(workload, detected))}' "
             "target='_blank' rel='noopener'>Traces</a>"
             f"<a href='/ui/incidents/{_esc(incident['incident_id'])}/workspace'>"
-            "Open investigation</a>"
-            f"<a href='/ui/incidents/{_esc(incident['incident_id'])}'>Full evidence</a>"
+            "Investigate</a>"
+            f"<a href='/ui/incidents/{_esc(incident['incident_id'])}'>Evidence table</a>"
         )
         approve = (
             "<div class='approve'><button disabled>Approve</button>"
@@ -824,7 +824,7 @@ def _resolved_section(incidents: list[dict[str, Any]]) -> str:
         return ""
     rows = "".join(
         f"<tr><td class='mono'>{_when(item['detected_at'])}</td>"
-        f"<td><a href='/ui/incidents/{_esc(item['incident_id'])}'>"
+        f"<td><a href='/ui/incidents/{_esc(item['incident_id'])}/workspace'>"
         f"{_esc(item['workload'] or '-')}</a></td>"
         f"<td>{_esc(item.get('diagnosis') or 'abstained')}</td>"
         f"<td class='mono muted'>"
