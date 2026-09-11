@@ -25,7 +25,7 @@ from fastapi.responses import HTMLResponse
 
 from kubernetes import client as k8s_client
 
-from incidentgpt import db, narrative, triage
+from incidentgpt import db, narrative, pipeline, triage
 from incidentgpt.context.clients import PrometheusClient
 from incidentgpt.detector import repository
 
@@ -176,6 +176,88 @@ tr:hover td { background: var(--card); }
 .resolved { font-size: 12px; }
 .resolved td { padding: 6px 12px; }
 .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+
+/* --- investigation workspace ------------------------------------- */
+.ws { position: fixed; inset: 0; color: #e7e7f0; overflow: hidden; background:
+  radial-gradient(1200px 600px at 18% -10%, #1b1b36 0%, transparent 60%),
+  radial-gradient(900px 520px at 92% 112%, #141a30 0%, transparent 55%), #0b0b10; }
+.ws::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(circle, rgba(255,255,255,0.055) 1px, transparent 1px);
+  background-size: 26px 26px; }
+.ws-bar { position: absolute; top: 0; left: 0; right: 0; height: 56px; z-index: 5;
+  display: flex; align-items: center; gap: 16px; padding: 0 20px;
+  background: rgba(12,12,18,0.72); backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255,255,255,0.07); }
+.ws-bar a { color: #9aa0c0; text-decoration: none; font-size: 13px; }
+.ws-bar a:hover { color: #e7e7f0; }
+.ws-bar h1 { font-size: 14px; margin: 0; font-weight: 600; letter-spacing: -0.01em; }
+.ws-bar .fp { font-family: var(--mono); font-size: 11px; color: #6d739a; }
+.ws-canvas { position: absolute; inset: 56px 420px 0 0; overflow: auto; }
+.ws-inner { position: relative; width: 3800px; height: 840px; }
+.wire { position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; overflow: visible; }
+.wire path { fill: none; stroke: rgba(150,160,220,0.2); stroke-width: 1.2; }
+.wire path.live { stroke: rgba(139,160,255,0.72); stroke-width: 1.5;
+  stroke-dasharray: 5 7; animation: flow 1.4s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+.node { position: absolute; width: 206px; border-radius: 14px; padding: 12px 14px;
+  background: rgba(26,27,40,0.72); backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.08); color: #e7e7f0;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
+.node:hover { transform: translateY(-2px); border-color: rgba(139,160,255,0.45);
+  box-shadow: 0 16px 42px rgba(0,0,0,0.6), 0 0 0 1px rgba(139,160,255,0.14); }
+.node h3 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600;
+  letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
+.node ul { margin: 0; padding: 0; list-style: none; }
+.node li { font-family: var(--mono); font-size: 10.5px; line-height: 1.65;
+  color: #9aa0c0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node .pin { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #6d739a; }
+.node.complete .pin { background: #6fe3a8; box-shadow: 0 0 9px rgba(111,227,168,0.65); }
+.node.abstained .pin { background: #e8c46a; box-shadow: 0 0 9px rgba(232,196,106,0.6); }
+.node.pending { opacity: 0.62; }
+.node.pending .pin { background: #4d5378; }
+.node.unavailable { opacity: 0.42; border-style: dashed; }
+.node.unavailable .pin { background: #4d5378; }
+.node.current { border-color: rgba(139,160,255,0.6);
+  box-shadow: 0 0 0 1px rgba(139,160,255,0.3), 0 0 34px rgba(110,130,255,0.28),
+  0 14px 40px rgba(0,0,0,0.55); }
+.node.current::after { content: ""; position: absolute; inset: -1px; border-radius: 14px;
+  pointer-events: none; animation: pulse 2.6s ease-in-out infinite;
+  box-shadow: 0 0 0 0 rgba(139,160,255,0.34); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(139,160,255,0); } }
+.lane { position: absolute; font-size: 9.5px; letter-spacing: 0.16em; color: #4d5378;
+  text-transform: uppercase; }
+.ws-panel { position: absolute; top: 56px; right: 0; bottom: 0; width: 420px;
+  overflow: auto; padding: 22px; z-index: 4;
+  background: rgba(14,14,22,0.82); backdrop-filter: blur(18px);
+  border-left: 1px solid rgba(255,255,255,0.07); }
+.ws-panel h2 { color: #6d739a; font-size: 10px; letter-spacing: 0.14em; margin: 22px 0 9px; }
+.ws-panel h2:first-child { margin-top: 0; }
+.ws-verdict { font-size: 19px; line-height: 1.35; margin: 8px 0 6px; letter-spacing: -0.01em; }
+.ws-sub { color: #9aa0c0; font-size: 13px; margin: 0 0 14px; line-height: 1.55; }
+.chip { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
+  padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; }
+.chip.ok { color: #6fe3a8; } .chip.warn { color: #e8c46a; }
+.ws-panel ul { margin: 0; padding-left: 17px; }
+.ws-panel li { font-size: 12.5px; line-height: 1.65; color: #c3c7de; margin-bottom: 3px; }
+.ws-panel li.against { color: #e8a0a0; }
+.ws-kv { display: grid; grid-template-columns: 132px 1fr; gap: 5px 12px;
+  font-size: 12px; margin: 0; }
+.ws-kv dt { color: #6d739a; }
+.ws-kv dd { margin: 0; font-family: var(--mono); font-size: 11.5px; color: #c3c7de;
+  overflow-wrap: anywhere; }
+.ws-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ws-links a { display: block; text-align: center; font-size: 12px; text-decoration: none;
+  color: #c3c7de; padding: 8px; border-radius: 9px;
+  border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.025);
+  transition: border-color .18s ease, background .18s ease; }
+.ws-links a:hover { border-color: rgba(139,160,255,0.5); background: rgba(139,160,255,0.08); }
+.ws-approve { display: flex; gap: 8px; }
+.ws-approve button { flex: 1; font: inherit; font-size: 12px; padding: 9px;
+  border-radius: 9px; border: 1px solid rgba(255,255,255,0.09);
+  background: rgba(255,255,255,0.025); color: #6d739a; }
+.ws-note { color: #6d739a; font-size: 11.5px; line-height: 1.6; margin-top: 9px; }
 .err { border-left: 3px solid var(--bad); padding: 10px 14px; background: var(--card);
   border-radius: 0 8px 8px 0; font-size: 13px; }
 """
@@ -358,6 +440,8 @@ def incident_detail(incident_id: str) -> HTMLResponse:
     body = (
         "<a class='back' href='/ui'>&larr; all incidents</a>"
         f"<h1>{_esc(title)}</h1>"
+        f"<p class='sub'><a href='/ui/incidents/{_esc(incident_id)}/workspace'>"
+        "Open investigation workspace &rarr;</a></p>"
         f"<p class='sub'>{_verdict(correlation.get('top_score'), correlation.get('top_category'))}</p>"
         f"<div class='card'><dl class='kv'>{facts_html}</dl></div>"
         "<h2>Ranked hypotheses</h2>"
@@ -677,6 +761,8 @@ def _active_incidents(incidents: list[dict[str, Any]]) -> str:
             "target='_blank' rel='noopener'>Logs</a>"
             f"<a href='{_esc(triage.tempo_search_url(workload, detected))}' "
             "target='_blank' rel='noopener'>Traces</a>"
+            f"<a href='/ui/incidents/{_esc(incident['incident_id'])}/workspace'>"
+            "Open investigation</a>"
             f"<a href='/ui/incidents/{_esc(incident['incident_id'])}'>Full evidence</a>"
         )
         approve = (
@@ -767,4 +853,166 @@ def _tools() -> str:
         "<span>Every incident with evidence</span></a>"
         "<a class='tool' href='/docs'><b>API</b><span>OpenAPI reference</span></a>"
         "</div>"
+    )
+
+
+# --- incident investigation workspace --------------------------------
+
+_LANES = (
+    ("DETECT", 0),
+    ("TELEMETRY", 520),
+    ("CONTEXT", 780),
+    ("CORRELATE", 1040),
+    ("REASON", 1560),
+    ("REMEDIATE", 2340),
+)
+
+_NODE_WIDTH = 206
+_PAD = 44
+
+
+def _wire(nodes: dict[str, Any], edges: list) -> str:
+    """Bezier connectors between node edges.
+
+    Drawn from the right edge of the source to the left edge of the
+    target with horizontal control points, so a line leaves and enters
+    each card along its own axis rather than cutting across it.
+    """
+    paths = []
+    for source_id, target_id in edges:
+        source, target = nodes.get(source_id), nodes.get(target_id)
+        if not source or not target:
+            continue
+        x1 = source["x"] + _NODE_WIDTH + _PAD
+        y1 = source["y"] + _PAD + 46
+        x2 = target["x"] + _PAD
+        y2 = target["y"] + _PAD + 46
+        grip = max(48, (x2 - x1) * 0.5)
+        # A connector is live only where evidence actually flowed: both
+        # ends reached. Animating an edge into a stage that never ran
+        # would show data moving where none did.
+        live = source["status"] in {"complete", "abstained"} and target["status"] in {
+            "complete",
+            "abstained",
+            "empty",
+        }
+        paths.append(
+            f"<path class='{'live' if live else ''}' "
+            f"d='M {x1} {y1} C {x1 + grip} {y1}, {x2 - grip} {y2}, {x2} {y2}'/>"
+        )
+    return f"<svg class='wire'>{''.join(paths)}</svg>"
+
+
+def _nodes_html(nodes: list) -> str:
+    lanes = "".join(
+        f"<div class='lane' style='left:{x + _PAD}px;top:14px'>{_esc(label)}</div>"
+        for label, x in _LANES
+    )
+    cards = []
+    for node in nodes:
+        lines = "".join(f"<li>{_esc(line)}</li>" for line in node["lines"])
+        classes = f"node {node['status']}" + (" current" if node["current"] else "")
+        cards.append(
+            f"<div class='{classes}' style='left:{node['x'] + _PAD}px;"
+            f"top:{node['y'] + _PAD}px' title='{_esc(node['status'])}'>"
+            f"<h3><i class='pin'></i>{_esc(node['title'])}</h3>"
+            f"<ul>{lines}</ul></div>"
+        )
+    return lanes + "".join(cards)
+
+
+def _panel(incident: dict[str, Any], story: dict[str, Any]) -> str:
+    scope = incident.get("scope") or {}
+    correlation = incident.get("correlation_result") or {}
+    verdict = story["verdict"]
+    workload = scope.get("deployment") or incident["fingerprint"]
+    detected = incident["detected_at"]
+    pods = [scope["pod"]] if scope.get("pod") else []
+
+    chip = (
+        "<span class='chip ok'>diagnosed</span>"
+        if verdict["decided"]
+        else "<span class='chip warn'>abstained</span>"
+    )
+    findings = "".join(f"<li>{_esc(line)}</li>" for line in story["findings"][:6])
+    against = "".join(
+        f"<li class='against'>{_esc(line)}</li>" for line in story["contradictions"]
+    )
+    facts = {
+        "Incident": str(incident["incident_id"])[:8],
+        "Workload": workload,
+        "Pod": scope.get("pod") or "-",
+        "Node": scope.get("node") or "-",
+        "Detected": _when(detected),
+        "Stage": triage.pipeline_stage(incident),
+        "Score": f"{float(correlation.get('top_score') or 0):.4f}",
+        "Threshold": str(correlation.get("abstain_threshold") or "-"),
+        "Pipeline": f"v{correlation.get('correlation_version') or '-'}",
+        # Not a placeholder for a number we have. The Reasoning Engine is
+        # built and unit-tested but not wired in, so there is no
+        # confidence to report and inventing one is not an option.
+        "reasoning_confidence": "n/a - LLM not enabled",
+    }
+    facts_html = "".join(
+        f"<dt>{_esc(key)}</dt><dd>{_esc(value)}</dd>" for key, value in facts.items()
+    )
+    against_html = f"<h2>Does not fit</h2><ul>{against}</ul>" if against else ""
+
+    return (
+        "<div class='ws-panel'>"
+        f"<h2>Result</h2>{chip}"
+        f"<p class='ws-verdict'>{_esc(story['headline'])}</p>"
+        f"<p class='ws-sub'>{_esc(verdict['summary'])}</p>"
+        f"<h2>Evidence</h2><ul>{findings or '<li>No evidence extracted.</li>'}</ul>"
+        f"{against_html}"
+        f"<h2>Recommended</h2><p class='ws-sub'>{_esc(verdict['next_step'])}</p>"
+        "<div class='ws-approve'><button disabled>Approve</button>"
+        "<button disabled>Reject</button></div>"
+        "<p class='ws-note'>Remediation planning, the policy gate and execution "
+        "arrive in Phase 12. These controls are inert because there is nothing "
+        "yet to approve.</p>"
+        "<h2>Investigate</h2><div class='ws-links'>"
+        f"<a href='{_esc(triage.grafana_metrics_url(NAMESPACE, pods, detected))}' "
+        "target='_blank' rel='noopener'>Metrics</a>"
+        f"<a href='{_esc(triage.grafana_logs_url(NAMESPACE, pods, detected))}' "
+        "target='_blank' rel='noopener'>Logs</a>"
+        f"<a href='{_esc(triage.tempo_search_url(workload, detected))}' "
+        "target='_blank' rel='noopener'>Traces</a>"
+        f"<a href='{triage.CHAOS_BASE}' target='_blank' rel='noopener'>Chaos Mesh</a>"
+        f"<a href='/ui/incidents/{_esc(incident['incident_id'])}'>Full evidence</a>"
+        "<a href='/'>Triage board</a></div>"
+        f"<h2>Provenance</h2><dl class='ws-kv'>{facts_html}</dl>"
+        "</div>"
+    )
+
+
+@router.get("/ui/incidents/{incident_id}/workspace", response_class=HTMLResponse)
+def investigation_workspace(incident_id: str) -> HTMLResponse:
+    with db.get_connection() as conn:
+        incident = repository.get_incident(conn, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="incident not found")
+
+    graph = pipeline.build_graph(incident)
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    story = narrative.summarise(
+        incident.get("scope"),
+        incident.get("evidence_summary"),
+        incident.get("correlation_result"),
+    )
+    workload = (incident.get("scope") or {}).get("deployment") or incident["fingerprint"]
+
+    return HTMLResponse(
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>Investigation - {_esc(workload)}</title><style>{_STYLE}</style></head>"
+        "<body><div class='ws'>"
+        "<div class='ws-bar'><a href='/'>&larr; Triage</a>"
+        f"<h1>{_esc(workload)}</h1>"
+        f"<span class='fp'>{_esc(incident['fingerprint'])}</span></div>"
+        "<div class='ws-canvas'><div class='ws-inner'>"
+        f"{_wire(nodes, graph['edges'])}{_nodes_html(graph['nodes'])}"
+        "</div></div>"
+        f"{_panel(incident, story)}"
+        "</div></body></html>"
     )
