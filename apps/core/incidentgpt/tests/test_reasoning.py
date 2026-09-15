@@ -101,6 +101,27 @@ def test_validate_reports_problems_without_raising():
     assert verdict["hallucinated_refs"] == ["nope"]
 
 
+def test_a_diagnosis_missing_a_required_field_is_flagged():
+    """Anthropic's strict tool use guarantees every required field is
+    present; a self-hosted model's tool call carries no such
+    guarantee -- one omitted needs_more_data and alternative_hypothesis
+    entirely rather than sending null. A caller reading either with
+    .get() would silently treat the omission as None/False rather than
+    as the incomplete answer it is."""
+    diagnosis = _submit().tool_calls[0].arguments.copy()
+    del diagnosis["needs_more_data"]
+    del diagnosis["alternative_hypothesis"]
+    verdict = guardrails.validate(diagnosis, ["k8s_resource_event:1"])
+    assert verdict["grounded"] is False
+    assert set(verdict["missing_fields"]) == {"needs_more_data", "alternative_hypothesis"}
+
+
+def test_a_complete_diagnosis_reports_no_missing_fields():
+    diagnosis = _submit().tool_calls[0].arguments
+    verdict = guardrails.validate(diagnosis, ["k8s_resource_event:1"])
+    assert verdict["missing_fields"] == []
+
+
 # --- engine ---------------------------------------------------------
 
 

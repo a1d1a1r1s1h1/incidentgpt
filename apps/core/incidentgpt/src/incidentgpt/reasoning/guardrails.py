@@ -6,12 +6,29 @@ exist in the incident's real evidence, and a diagnosis citing an id
 that was never supplied is treated as ungrounded rather than
 accepted -- otherwise a fabricated citation reads exactly like a real
 one downstream.
+
+Schema completeness is checked here too, not only citations.
+Anthropic's `strict: true` tool use guarantees every required field of
+`SUBMIT_DIAGNOSIS_TOOL` is present; a self-hosted model's tool call
+carries no such guarantee. A real local-model run omitted
+`needs_more_data` and `alternative_hypothesis` entirely rather than
+sending null for either -- silent under any `.get()` accessor
+downstream, which is exactly the confident-incomplete-answer shape
+this project's own postmortems keep finding elsewhere. Checked here,
+once, rather than trusted to every caller remembering to check for it.
 """
 from __future__ import annotations
 
 from typing import Any
 
+from incidentgpt.reasoning.schemas import SUBMIT_DIAGNOSIS_TOOL
+
 CITATION_FIELDS = ("supporting_evidence", "contradictory_evidence")
+REQUIRED_DIAGNOSIS_FIELDS = tuple(SUBMIT_DIAGNOSIS_TOOL["input_schema"]["required"])
+
+
+def find_missing_required_fields(diagnosis: dict[str, Any]) -> list[str]:
+    return [field for field in REQUIRED_DIAGNOSIS_FIELDS if field not in diagnosis]
 
 
 def find_hallucinated_citations(
@@ -42,8 +59,11 @@ def validate(diagnosis: dict[str, Any], allowed_refs: list[str] | set[str]) -> d
     with an ungrounded answer (retry, or record it as such)."""
     fabricated = find_hallucinated_citations(diagnosis, allowed_refs)
     unsupported = requires_supporting_evidence(diagnosis)
+    missing = find_missing_required_fields(diagnosis)
 
     problems = []
+    if missing:
+        problems.append("omitted required field(s): " + ", ".join(missing))
     if fabricated:
         problems.append(
             "cited evidence reference ids that do not exist: " + ", ".join(fabricated)
@@ -55,6 +75,7 @@ def validate(diagnosis: dict[str, Any], allowed_refs: list[str] | set[str]) -> d
         "grounded": not problems,
         "hallucinated_refs": fabricated,
         "unsupported_diagnosis": unsupported,
+        "missing_fields": missing,
         "problems": problems,
     }
 
@@ -69,7 +90,7 @@ def correction_message(verdict: dict[str, Any], allowed_refs: list[str] | set[st
     lines.append(", ".join(sorted(allowed_refs)) or "(none)")
     lines.append("")
     lines.append(
-        "Call submit_diagnosis again, citing only those ids. If none of them support "
-        "a diagnosis, abstain -- that is a valid answer."
+        "Call submit_diagnosis again with every required field filled in, citing only "
+        "those ids. If none of them support a diagnosis, abstain -- that is a valid answer."
     )
     return "\n".join(lines)
