@@ -1,0 +1,14 @@
+# Copy this file next to the GGUF you brought back from the cloud
+# instance, rename the FROM path if needed, then:
+#
+#   ollama create incidentgpt-reasoner -f Modelfile
+#
+# Unsloth's save_pretrained_gguf() bakes the tokenizer's chat template
+# (Qwen2.5's own, tool-calling included) into the GGUF's metadata, so
+# no TEMPLATE directive is needed here -- Ollama reads it from the
+# file. Only override it if `ollama run incidentgpt-reasoner` produces
+# obviously wrong-looking output.
+FROM ./gguf-out/unsloth.Q4_K_M.gguf
+
+PARAMETER temperature 0.3
+PARAMETER num_ctx 4096

@@ -1,0 +1,15 @@
+# Cloud GPU instance only -- do NOT install into the local project venv.
+# This is a separate, GPU-specific environment (CUDA + a matching torch
+# build) that has nothing to do with the CPU-only apps/core,
+# apps/watcher, apps/evaluation packages this repo otherwise uses.
+#
+# Plain `pip install unsloth` auto-detects the right torch/CUDA build
+# as of the version current when this was written (confirmed via
+# Unsloth's own install docs). If auto-detection ever fails on your
+# instance's specific CUDA version, their docs list CUDA-version-
+# pinned extras (e.g. "unsloth[cu121-torch240] @ git+...") as the
+# fallback -- check https://unsloth.ai/docs/get-started/install for
+# the current list before assuming this file is stale.
+unsloth
+datasets==3.0.1
+huggingface_hub==0.25.2
