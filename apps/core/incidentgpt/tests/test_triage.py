@@ -780,3 +780,24 @@ def test_format_activity_falls_back_to_the_raw_kind_for_an_unknown_event():
     still render as something, not disappear or raise."""
     rows = [{"at": _now(), "kind": "some_new_event", "workload": "x", "payload": {}}]
     assert triage.format_activity(rows)[0]["label"] == "some_new_event"
+
+
+def test_namespace_utilization_trend_reads_both_series():
+    ranged_responses = {
+        "cpu_usage_seconds_total": {"data": {"result": [{"metric": {}, "values": [[0, "0.2"], [1, "0.3"]]}]}},
+    }
+
+    class _MultiRangePrometheus:
+        def query_range(self, query, start, end, step="15s"):
+            for fragment, payload in ranged_responses.items():
+                if fragment in query:
+                    return payload
+            return {"data": {"result": [{"metric": {}, "values": [[0, "0.4"], [1, "0.5"]]}]}}
+
+    cpu, memory = triage.namespace_utilization_trend(_MultiRangePrometheus(), "demo")
+    assert cpu == [0.2, 0.3]
+    assert memory == [0.4, 0.5]
+
+
+def test_namespace_utilization_trend_on_an_outage_is_two_empty_lists():
+    assert triage.namespace_utilization_trend(_FakePrometheus(raises=True), "demo") == ([], [])

@@ -704,3 +704,56 @@ def format_activity(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             label = ACTIVITY_LABELS.get(kind, kind)
         formatted.append({"at": row.get("at"), "label": label, "workload": row.get("workload")})
     return formatted
+
+
+# One aggregate line per metric, not a per-service breakdown -- the
+# per-service utilisation cards already exist; this is the dashboard's
+# single "how loaded is the application, over time" chart.
+# container!="loadgen" is included directly in the query (rather than
+# filtering the result afterwards) so the average itself is computed
+# only over application containers, matching namespace_utilization()'s
+# own exclusion.
+_NAMESPACE_TREND_QUERIES = {
+    "cpu": (
+        'avg(sum by (container) (rate(container_cpu_usage_seconds_total{{namespace="{ns}", '
+        'container!="", container!="POD", container!="loadgen"}}[2m])) / clamp_min('
+        'sum by (container) (kube_pod_container_resource_limits{{namespace="{ns}", '
+        'resource="cpu", container!=""}}), 0.001))'
+    ),
+    "memory": (
+        'avg(sum by (container) (container_memory_working_set_bytes{{namespace="{ns}", '
+        'container!="", container!="POD", container!="loadgen"}}) / clamp_min('
+        'sum by (container) (kube_pod_container_resource_limits{{namespace="{ns}", '
+        'resource="memory", container!=""}}), 0.001))'
+    ),
+}
+
+
+def _range_series(prometheus: Any, query: str) -> list[float]:
+    try:
+        payload = prometheus.query_range(
+            query,
+            datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=10),
+            datetime.datetime.now(datetime.timezone.utc),
+            step="30s",
+        )
+    except Exception:
+        return []
+    for series in (payload or {}).get("data", {}).get("result", []):
+        points = []
+        for _timestamp, raw in series.get("values", []):
+            try:
+                points.append(float(raw))
+            except (TypeError, ValueError):
+                continue
+        if points:
+            return points
+    return []
+
+
+def namespace_utilization_trend(prometheus: Any, namespace: str) -> tuple[list[float], list[float]]:
+    """(cpu series, memory series) -- empty lists, not fabricated
+    zeros, on an outage."""
+    cpu = _range_series(prometheus, _NAMESPACE_TREND_QUERIES["cpu"].format(ns=namespace))
+    memory = _range_series(prometheus, _NAMESPACE_TREND_QUERIES["memory"].format(ns=namespace))
+    return (cpu, memory)
