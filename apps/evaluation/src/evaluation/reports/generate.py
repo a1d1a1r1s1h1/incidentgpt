@@ -27,7 +27,7 @@ def load_trials(trials_dir: pathlib.Path) -> list[dict[str, Any]]:
     ]
 
 
-def _bucket(records: list[dict[str, Any]]) -> dict[str, Any]:
+def bucket_outcomes(records: list[dict[str, Any]]) -> dict[str, Any]:
     outcomes = [record["scoring"]["outcome"] for record in records]
     passes = sum(1 for outcome in outcomes if outcome == trial_scoring.PASS)
     summary = summarize_proportion(passes, len(records))
@@ -142,7 +142,7 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
             }
             for record in excluded
         ],
-        "fault_trials": _bucket(fault_trials) if fault_trials else None,
+        "fault_trials": bucket_outcomes(fault_trials) if fault_trials else None,
         "unknown_fault_trials": [
             {
                 "trial_id": record["trial_id"],
@@ -153,12 +153,12 @@ def summarize(records: list[dict[str, Any]]) -> dict[str, Any]:
             }
             for record in unknown_trials
         ],
-        "negative_controls": _bucket(control_trials) if control_trials else None,
+        "negative_controls": bucket_outcomes(control_trials) if control_trials else None,
         "false_positives": sum(
             1 for record in control_trials if record["scoring"].get("false_positive")
         ),
         "by_experiment": {
-            experiment_id: _bucket(items) for experiment_id, items in sorted(by_experiment.items())
+            experiment_id: bucket_outcomes(items) for experiment_id, items in sorted(by_experiment.items())
         },
         "correlation_versions": sorted(versions),
         "abstain_thresholds": sorted(thresholds),

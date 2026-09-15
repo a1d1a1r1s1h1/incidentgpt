@@ -1,0 +1,133 @@
+"""Offline replay mode: runs a pipeline configuration against a frozen
+Evidence Snapshot and scores it against the same ground truth its live
+trial recorded -- no cluster, no fault injection, no waiting.
+
+A replay record deliberately mirrors the live trial record's shape
+(`ground_truth`, `pipeline`, `correlation_result`, `scoring`,
+`excluded`/`excluded_reason`) rather than inventing a parallel one:
+`reports/compare.py` and every existing report helper in
+`scoring/` already know how to read that shape, and a second shape
+would just be a second thing to keep in sync with the first.
+"""
+from __future__ import annotations
+
+import datetime
+import json
+import pathlib
+from typing import Any
+
+from evaluation.replay import configurations, loader
+from evaluation.scoring import trial as trial_scoring
+
+
+def replay_trial(
+    trial_record: dict[str, Any],
+    snapshots_dir: pathlib.Path,
+    configuration: str,
+    *,
+    reasoning_engine: Any | None = None,
+) -> dict[str, Any]:
+    """Raises FileNotFoundError (propagated from the loader) if the
+    trial's snapshot is not present locally -- the caller decides
+    whether that is fatal for a whole run or just this one trial."""
+    snapshot_id = trial_record["evidence_snapshot_id"]
+    snapshot = loader.load_snapshot(loader.snapshot_path(snapshots_dir, snapshot_id))
+
+    outcome = configurations.run(
+        configuration, snapshot.scope, snapshot.evidence_summary, reasoning_engine=reasoning_engine
+    )
+
+    ground_truth = trial_record["ground_truth"]
+    scored = (
+        None
+        if outcome["not_run"]
+        else trial_scoring.score_trial(
+            ground_truth["category"],
+            tuple(ground_truth.get("acceptable_labels") or ()),
+            outcome["correlation_result"],
+            # A replayed snapshot was, by construction, a real opened
+            # incident -- there is nothing left in a frozen snapshot to
+            # ask "was this even detected", so NO_DETECTION (a live-mode
+            # concept) cannot occur here.
+            incidents_opened=1,
+        )
+    )
+
+    return {
+        "trial_id": f"REPLAY-{trial_record['trial_id']}-{configuration}",
+        "replayed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "replay_of": {
+            "trial_id": trial_record["trial_id"],
+            "evidence_snapshot_id": snapshot_id,
+            "original_configuration": trial_record.get("pipeline", {}).get("configuration"),
+        },
+        "ground_truth": ground_truth,
+        "pipeline": {
+            "configuration": configuration,
+            "correlation_version": outcome["correlation_result"].get("correlation_version")
+            or trial_record.get("pipeline", {}).get("correlation_version"),
+        },
+        "correlation_result": outcome["correlation_result"],
+        "diagnosis": outcome.get("diagnosis"),
+        "excluded": outcome["not_run"],
+        "excluded_reason": outcome.get("reason"),
+        "scoring": scored,
+    }
+
+
+def load_local_trials(trials_dir: pathlib.Path) -> list[dict[str, Any]]:
+    return [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted(pathlib.Path(trials_dir).glob("TRIAL-*.json"))
+    ]
+
+
+def replay_all(
+    trials_dir: pathlib.Path,
+    snapshots_dir: pathlib.Path,
+    configuration: str,
+    *,
+    reasoning_engine: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Replays every locally recorded trial. A trial whose snapshot is
+    missing locally is recorded as excluded rather than aborting the
+    whole run -- one un-copied snapshot must not cost every other
+    trial's result."""
+    records = []
+    for trial_record in load_local_trials(trials_dir):
+        try:
+            records.append(
+                replay_trial(
+                    trial_record, snapshots_dir, configuration, reasoning_engine=reasoning_engine
+                )
+            )
+        except FileNotFoundError as error:
+            records.append(
+                {
+                    "trial_id": f"REPLAY-{trial_record['trial_id']}-{configuration}",
+                    "replayed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    "replay_of": {
+                        "trial_id": trial_record["trial_id"],
+                        "evidence_snapshot_id": trial_record.get("evidence_snapshot_id"),
+                        "original_configuration": trial_record.get("pipeline", {}).get(
+                            "configuration"
+                        ),
+                    },
+                    "ground_truth": trial_record["ground_truth"],
+                    "pipeline": {"configuration": configuration},
+                    "correlation_result": None,
+                    "diagnosis": None,
+                    "excluded": True,
+                    "excluded_reason": str(error),
+                    "scoring": None,
+                }
+            )
+    return records
+
+
+def write_replay_record(record: dict[str, Any], output_dir: pathlib.Path) -> pathlib.Path:
+    output_dir = pathlib.Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    path = output_dir / f"{record['trial_id']}.json"
+    path.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
+    return path

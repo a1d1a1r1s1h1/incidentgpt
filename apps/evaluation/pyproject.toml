@@ -11,6 +11,13 @@ dependencies = [
     "httpx==0.27.2",
     "psycopg[binary]==3.2.3",
     "kubernetes==31.0.0",
+    # Offline replay reuses the live pipeline's own correlation and
+    # reasoning modules directly, rather than a second implementation
+    # that could drift from what live trials actually ran. Not on
+    # PyPI -- resolved from the sibling install in the same command,
+    # per docs/running-locally.md's `pip install -e apps/core/incidentgpt
+    # -e apps/evaluation`.
+    "incidentgpt",
 ]
 
 [tool.hatch.build.targets.wheel]
