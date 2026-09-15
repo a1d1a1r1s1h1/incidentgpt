@@ -1056,7 +1056,8 @@ def _resolved_section(incidents: list[dict[str, Any]]) -> str:
         "<h2>Recently resolved</h2>"
         f"<table class='resolved'><tbody>{rows}</tbody></table>"
         "<p class='note'>Incidents age out of the active view after 30 minutes. "
-        "Verified closure arrives with remediation in Phase 12.</p>"
+        "\"aged out\" means the window closed with nothing verified either way; "
+        "verified, rejected and failed remediations show their real status.</p>"
     )
 
 

@@ -1,36 +1,53 @@
 # Running IncidentGPT locally
 
 Everything runs in a local `kind` cluster. Nothing here touches a cloud
-account and no API keys are required — the LLM reasoning stage is not
-wired into the live pipeline yet, so what runs today is the
-deterministic path: watch → detect → build context → correlate.
+account and no API keys are required — the LLM reasoning and RAG
+stages are built and unit-tested but not wired into the live pipeline,
+so what runs live today is the deterministic path: watch → detect →
+build context → correlate → plan remediation → policy check → (on
+approval) execute → verify.
 
 ## What you can look at right now
 
-If the cluster is already up, these are the interfaces that exist.
-There is **no IncidentGPT UI yet** — the frontend belongs to Phase 12's
-human-approval gate and has not been built. `frontend/` is empty on
-purpose.
+If the cluster is already up, the fastest way to reach everything is
 
 ```bash
-kubectl -n monitoring port-forward svc/kps-grafana 3000:80
+./scripts/host.sh
 ```
-Grafana at <http://localhost:3000>, login `admin` / `admin` (chart
-default, dev-only). Metrics, logs and traces for the demo app.
 
-```bash
-kubectl -n chaos-mesh port-forward svc/chaos-dashboard 2333:2333
-```
-Chaos Mesh at <http://localhost:2333> — the fault-injection experiments
-and their status.
+which checks Docker and the cluster, waits for `incidentgpt-core`'s
+rollout, and opens and supervises three port-forwards at once
+(reconnecting automatically if a pod restart drops one):
+
+- **Triage console** — <http://localhost:8000> — the primary
+  interface: system health, per-service cards, active incidents with
+  their diagnosis and a live remediation recommendation, pods, and
+  recently resolved incidents. Click any incident for its evidence
+  table, or "Investigate" for the node-graph investigation workspace
+  showing the full 18-stage pipeline for that specific incident.
+  Incident detail and workspace pages both carry real
+  Approve/Reject/Verify forms wherever a remediation plan exists and
+  policy allows it — this is a real human-approval gate, not a mockup;
+  approving really executes the action against the cluster.
+- **Incident history** — <http://localhost:8000/ui> — every recorded
+  incident.
+- **API reference** — <http://localhost:8000/docs> — OpenAPI docs.
+- Grafana at <http://localhost:3000> (`admin`/`admin`, dev-only) —
+  metrics, logs and traces for the demo app.
+- Chaos Mesh at <http://localhost:2333> — fault-injection experiments
+  and their status.
+
+To bring these up individually instead:
 
 ```bash
 kubectl -n incidentgpt port-forward svc/incidentgpt-core 8000:8000
+kubectl -n monitoring port-forward svc/kps-grafana 3000:80
+kubectl -n chaos-mesh port-forward svc/chaos-dashboard 2333:2333
 ```
-IncidentGPT Core's OpenAPI docs at <http://localhost:8000/docs>.
 
-Incidents themselves are rows in Postgres. Until the UI exists, read
-them with the query at the end of this document.
+Incidents are also rows in Postgres, for anything the console doesn't
+surface directly — read them with the query at the end of this
+document.
 
 ## Prerequisites
 

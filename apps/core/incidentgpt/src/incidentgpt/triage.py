@@ -444,8 +444,9 @@ def pipeline_stage(incident: dict[str, Any]) -> str:
 
     Derived from what the record actually contains rather than from a
     status column, so a stage can never claim work that did not happen.
-    The later stages exist because the shape is settled even though
-    remediation is not built; they simply do not occur yet.
+    The later stages are real now (Phase 12): they simply do not occur
+    for every incident, since most categories never reach an
+    actionable plan and most plans never get approved.
     """
     status = (incident.get("status") or "").lower()
     # Checked before remediation_plan below, which otherwise stays
@@ -542,9 +543,11 @@ def deduplicate_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, Any
 
 
 # How recently an incident must have been detected to count as
-# happening now. Nothing marks an incident closed until Phase 12 builds
-# verification, so every record stays `open` forever -- without a bound
-# the console would present every incident it has ever seen as current.
+# happening now. Verification (Phase 12) closes an incident once a
+# human has acted on it, but plenty never reach that -- an abstained
+# incident, or one nobody has approved yet, stays `open` indefinitely.
+# Without a bound the console would present every incident it has ever
+# seen as current.
 ACTIVE_WINDOW = datetime.timedelta(minutes=30)
 
 # Statuses that mean the pipeline reached an end state for this
