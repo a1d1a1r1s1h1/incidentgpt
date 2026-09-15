@@ -97,6 +97,28 @@ def next_trial_index(trials_dir: pathlib.Path) -> int:
     return highest + 1
 
 
+def _knowledge_index_for(configuration: str):
+    """The design spec's table says llm_rag and full see retrieved
+    knowledge and llm_only/rules_llm do not -- that distinction lives
+    entirely in whether the ReasoningEngine instance handed to
+    configurations.run() was built with a knowledge_index, since
+    engine.reason() gates retrieval on nothing else. Building one
+    engine per CLI invocation regardless of which row was asked for
+    would have made llm_rag and llm_only behave identically.
+
+    HashingEmbedder is deterministic and dependency-free -- no
+    external embedding API, so this costs nothing extra whichever
+    provider is doing the reasoning."""
+    if configuration not in (replay_configurations.LLM_RAG, replay_configurations.FULL):
+        return None
+    from incidentgpt.rag.corpus import load_corpus
+    from incidentgpt.rag.embeddings import HashingEmbedder
+    from incidentgpt.rag.retrieval import KnowledgeIndex
+
+    runbooks_root = REPO_ROOT / "knowledge" / "runbooks"
+    return KnowledgeIndex(load_corpus(runbooks_root), HashingEmbedder())
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="evaluation")
     parser.add_argument(
@@ -146,12 +168,19 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--replay-dir", type=pathlib.Path, default=DEFAULT_REPLAY_DIR)
     replay.add_argument(
         "--provider",
-        choices=("none", "claude"),
+        choices=("none", "claude", "ollama"),
         default="none",
         help="'claude' constructs a real Anthropic provider for the LLM-based "
         "configurations -- requires credentials and will make live API calls, "
-        "one per replayed trial. 'none' (default) runs rules_only for real and "
-        "records every LLM-based configuration as excluded rather than guessing.",
+        "one per replayed trial. 'ollama' talks to a locally running Ollama "
+        "server -- free, no credentials, needs `ollama serve` up and the model "
+        "already pulled. 'none' (default) runs rules_only for real and records "
+        "every LLM-based configuration as excluded rather than guessing.",
+    )
+    replay.add_argument(
+        "--ollama-model",
+        default="qwen2.5:7b-instruct",
+        help="model tag to use when --provider ollama (default: qwen2.5:7b-instruct)",
     )
 
     compare = subparsers.add_parser(
@@ -180,7 +209,21 @@ def main(argv: list[str] | None = None) -> int:
             from incidentgpt.reasoning.engine import ReasoningEngine
             from incidentgpt.reasoning.provider import ClaudeProvider
 
-            reasoning_engine = ReasoningEngine(ClaudeProvider())
+            reasoning_engine = ReasoningEngine(
+                ClaudeProvider(), knowledge_index=_knowledge_index_for(args.configuration)
+            )
+        elif args.provider == "ollama":
+            # Free and local, but still a real model call per trial --
+            # this can take minutes across a full replay run depending
+            # on how many LLM-based trials there are and whether the
+            # model is already warm.
+            from incidentgpt.reasoning.engine import ReasoningEngine
+            from incidentgpt.reasoning.provider import OllamaProvider
+
+            reasoning_engine = ReasoningEngine(
+                OllamaProvider(model=args.ollama_model),
+                knowledge_index=_knowledge_index_for(args.configuration),
+            )
 
         output_dir = args.replay_dir / args.configuration
         records = replay_runner.replay_all(
