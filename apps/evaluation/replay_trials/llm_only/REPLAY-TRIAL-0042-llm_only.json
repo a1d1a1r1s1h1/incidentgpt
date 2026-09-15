@@ -1,0 +1,69 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_pressure"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "recent_deployment_impact",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [
+        "oom_killed_count"
+      ],
+      "missing_fields": [
+        "rationale"
+      ],
+      "problems": [
+        "omitted required field(s): rationale",
+        "cited evidence reference ids that do not exist: oom_killed_count"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "reasoning_confidence": 0.85,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_pressure",
+    "supporting_evidence": [
+      "k8s_resource_event:1794",
+      "oom_killed_count",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-28eede99-5039-4074-b73e-106c19a6bafc-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0042"
+  },
+  "replayed_at": "2026-09-15T23:41:23.220266+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "memory_pressure",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0042-llm_only"
+}

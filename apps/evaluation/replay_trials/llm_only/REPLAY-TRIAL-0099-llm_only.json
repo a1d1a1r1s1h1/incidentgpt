@@ -1,0 +1,62 @@
+{
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_category": null
+  },
+  "diagnosis": {
+    "contradictory_evidence": [],
+    "decision": "abstain",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "selected_hypothesis",
+        "alternative_hypothesis"
+      ],
+      "problems": [
+        "omitted required field(s): selected_hypothesis, alternative_hypothesis"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The available metrics indicate high memory usage but low CPU utilization. However, without additional context or more detailed information, it is not possible to conclusively determine the root cause of the issue.",
+    "reasoning_confidence": 0.5,
+    "retrieval": {
+      "enabled": false
+    },
+    "supporting_evidence": [
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-039c6b11-6f04-49c8-9754-c1b9d2ef0e44-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0099"
+  },
+  "replayed_at": "2026-09-15T23:53:06.429504+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": null,
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0099-llm_only"
+}

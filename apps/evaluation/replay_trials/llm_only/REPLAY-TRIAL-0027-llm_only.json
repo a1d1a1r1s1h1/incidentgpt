@@ -1,0 +1,69 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "propose_new",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The evidence strongly indicates that the issue is due to image pull failures and recent changes in deployment images.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "k8s_resource_event:1433",
+      "k8s_resource_event:1435",
+      "k8s_resource_event:1438",
+      "k8s_resource_event:1440",
+      "k8s_resource_event:1443",
+      "k8s_resource_event:1445",
+      "k8s_resource_event:1451",
+      "k8s_resource_event:1421",
+      "k8s_resource_event:1462"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-0df72bc3-df9e-4afe-91f5-3801f748371f-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0027"
+  },
+  "replayed_at": "2026-09-15T23:30:56.989060+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0027-llm_only"
+}

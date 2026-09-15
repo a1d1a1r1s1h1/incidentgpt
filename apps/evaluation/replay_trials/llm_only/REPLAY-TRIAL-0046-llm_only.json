@@ -1,0 +1,71 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "checkout service internal issue"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "misconfiguration or performance bottleneck within the checkout service itself",
+    "contradictory_evidence": [
+      "loki:demo",
+      "tempo:3fef67f79824bad1b9410d5a8fb005eb",
+      "tempo:memory_peak_ratio"
+    ],
+    "decision": "propose_new",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [
+        "tempo:memory_peak_ratio"
+      ],
+      "missing_fields": [],
+      "problems": [
+        "cited evidence reference ids that do not exist: tempo:memory_peak_ratio"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The significant latency increase without a corresponding rise in error rates and memory usage close to normal levels suggests an internal issue within the checkout service.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "checkout service internal issue",
+    "supporting_evidence": [
+      "tempo:15e70608e7a0ee855a9a317e4451a864",
+      "tempo:18649003176c507248f306f153185cbd",
+      "tempo:2ce9fc75093b721129c2530405a5f887"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-552062b9-b386-4d80-a507-3748f3ea71af-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0046"
+  },
+  "replayed_at": "2026-09-15T23:45:52.198017+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "checkout service internal issue",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0046-llm_only"
+}

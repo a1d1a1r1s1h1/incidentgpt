@@ -1,0 +1,70 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "downstream_dependency",
+    "contradictory_evidence": [
+      "prometheus:cpu_throttled_pct",
+      "prometheus:memory_ratio",
+      "prometheus:cpu_usage_ratio"
+    ],
+    "decision": "select_alternate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High latency and error rates are observed in downstream dependencies (inventory/payment), while the pod itself shows moderate CPU usage with no signs of resource contention.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:22684c73b562ca8bb848207bc2a753df",
+      "tempo:2d6c34a2f2278ecc85afcc00bafe4d75",
+      "tempo:c953fdb5798755a77dbc5ef7ce86ceb2",
+      "tempo:ca4e061eba57db23a92578c7a10ab5e6",
+      "tempo:29f53b2ea4b1384a315d9185b14d94bd",
+      "tempo:34a2e2f3cfccfadcb6d33e7de9d02528"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-6edcd6d5-3705-47e4-8af7-eb201eae1b84-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0047"
+  },
+  "replayed_at": "2026-09-15T23:46:34.509036+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0047-llm_only"
+}

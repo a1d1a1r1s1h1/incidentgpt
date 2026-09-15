@@ -1,0 +1,68 @@
+{
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "Downstream dependency performance issues",
+    "contradictory_evidence": [],
+    "decision": "abstain",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High downstream latency share suggests potential issues with dependent services, but no clear direct correlation is observed.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:d322f763b7cc92c1f9d0d832a16ce6c7",
+      "tempo:da38fc6dae3b4ed863bdc61314917263",
+      "tempo:968fb771aea288e132734a42f3332526",
+      "tempo:1aa1994a3930a85151be8cd682bb1c61",
+      "tempo:f4aa1e48a422eaf92e9216a24d27d6ee",
+      "tempo:5cf8c7bd286904d6d68b65bd7b4a9771",
+      "tempo:29e330f374bef9aaf6a42f0e4ea5eae8"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dns_failure",
+      "dns_resolution_failure"
+    ],
+    "category": "dns_failure",
+    "taxonomy_status": "unknown_to_rules"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-e1101dfd-fce7-4445-8edc-bfc4fdcb7a25-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0033"
+  },
+  "replayed_at": "2026-09-15T23:33:31.562690+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0033-llm_only"
+}

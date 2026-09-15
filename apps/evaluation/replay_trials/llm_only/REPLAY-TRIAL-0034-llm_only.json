@@ -1,0 +1,67 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High downstream error origin and latency share indicate issues with the checkout service's interaction with its dependencies, specifically payment.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:aaf91853ed08e173e25bc02d8a6d84d8",
+      "tempo:b22c99925da0b62daa886ef8d2a720ad",
+      "tempo:29a84022340fcf36c00cd1c5e1774c83",
+      "tempo:5816ce1a3ea6adf2c18503e7cfeb1b17",
+      "tempo:bb2292158e6acf13870274e66f220714",
+      "tempo:c0c9723adf41ade025c39ece9dd9d0b1",
+      "tempo:1583da1c634390120d5a35ab59235b8e"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-ca1fc014-2c96-4dc0-bfda-41eb2abeb11e-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0034"
+  },
+  "replayed_at": "2026-09-15T23:34:11.026750+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0034-llm_only"
+}

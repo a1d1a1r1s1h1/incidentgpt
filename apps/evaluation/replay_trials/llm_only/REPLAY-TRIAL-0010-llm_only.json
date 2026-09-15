@@ -1,0 +1,68 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "Resource Allocation/Misconfiguration",
+    "contradictory_evidence": [
+      "k8s_resource_event:506",
+      "k8s_resource_event:510",
+      "k8s_resource_event:540",
+      "k8s_resource_event:566",
+      "k8s_resource_event:570",
+      "k8s_resource_event:588"
+    ],
+    "decision": "propose_new",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The low memory peak ratio (1.57%) does not fully explain the six OOM kills, suggesting potential resource allocation or misconfiguration issues.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-c24386de-2294-4cbe-b950-111c5bd56f5f-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0010"
+  },
+  "replayed_at": "2026-09-15T23:24:04.159133+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0010-llm_only"
+}

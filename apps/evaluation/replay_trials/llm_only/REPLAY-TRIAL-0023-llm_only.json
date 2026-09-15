@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "none of the supplied hypotheses fit; the evidence points elsewhere.",
+    "contradictory_evidence": [],
+    "decision": "propose_new",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The p99 latency delta shows a significant decrease, indicating external factors affecting the downstream services rather than internal pod issues.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:d41c7ca72d9cb186f263be69e3bc9da",
+      "tempo:4378077efea7291015dba5fb4cca3ddc",
+      "tempo:448babf7772695afb2f6a484276d481c",
+      "tempo:32fb88eb2243251e754b160104894313",
+      "tempo:a1512d355ba566a9a76c36ab5eb661fa",
+      "tempo:3777e62920861a5c70f6544a4849eac"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-70a7aba8-2fb4-40ae-9b00-d8f21de9b6f4-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0023"
+  },
+  "replayed_at": "2026-09-15T23:28:54.544832+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0023-llm_only"
+}

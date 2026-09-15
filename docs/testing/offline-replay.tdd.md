@@ -179,6 +179,42 @@ per the standing constraint, unchanged from every earlier phase.
 | `replay/runner.py` | 100% |
 | `reports/compare.py` | 100% |
 
+## Update: llm_only run for real, against the local model
+
+After `OllamaProvider` was built and verified (see
+`reasoning/provider.py`'s own commit), `llm_only` was replayed for
+real against all 54 local trials using `qwen2.5:7b-instruct` --
+completing this section's earlier promise that the LLM-based rows were
+"wired but unexercised":
+
+```
+$ python -m evaluation.cli replay llm_only --provider ollama
+replayed 54 trial(s) against 'llm_only', 47 scored, 7 excluded
+
+$ python -m evaluation.cli compare
+  llm_only (replay)        8/47 (0.170, 95% CI 0.089-0.301)
+  rules_only               15/16 (0.938, 95% CI 0.717-0.989)
+  rules_only (replay)      39/47 (0.830, 95% CI 0.699-0.911)
+```
+
+The headline 17.0% understates what is actually happening: of 47
+scored trials, 27 abstained, 12 got a confident answer wrong, and 8
+got a confident answer right. `llm_only` sees no correlation
+hypotheses and no retrieved runbook knowledge -- reasoning cold over
+raw evidence, without either signal, the model abstains more than half
+the time, over 25x rules_only's abstention rate on the same trials (2
+of 47). Among the 20 trials where it did commit to an answer,
+8/20 = 40% were correct -- markedly worse than rules_only's
+performance where it commits.
+
+This is exactly the comparison the design spec's ablation table exists
+to produce: it isolates what the correlation hypotheses and RAG
+retrieval are actually contributing, rather than assuming an LLM
+reasoning over evidence alone matches a rules-informed one.
+`rules_llm` and `full` (same model, with hypotheses and/or retrieval)
+are the next rows worth running to see how much of this gap each
+input closes.
+
 ## Known gaps
 
 - **Snapshot timing.** As found above, `/internal/incidents/{id}/

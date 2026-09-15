@@ -1,0 +1,60 @@
+{
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "abstain",
+    "evidence_calls": 4,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "problems": [
+        "no diagnosis was submitted"
+      ],
+      "unsupported_diagnosis": true
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The reasoning turn ended without a grounded diagnosis.",
+    "reasoning_confidence": 0.0,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": []
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-5ac97572-888b-464c-ba3a-f4ea2d8d0040-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0001"
+  },
+  "replayed_at": "2026-09-15T23:16:45.310546+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0001-llm_only"
+}

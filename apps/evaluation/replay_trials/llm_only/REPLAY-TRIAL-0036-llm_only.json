@@ -1,0 +1,63 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "payment_image_change"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "network_issue",
+    "contradictory_evidence": [],
+    "decision": "propose_new",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The recent change in the deployed image from 'inventory' to 'payment' coincides with a significant increase in P99 latency.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "payment_image_change",
+    "supporting_evidence": [
+      "tempo:12a96ef3479ac9ea6964a6d6ea8eb3a6",
+      "tempo:16d85574fecb863c4f82bcfd562a55fc",
+      "k8s_resource_event:1398"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-e3774da1-5f24-48f9-a016-88fb4b429038-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0036"
+  },
+  "replayed_at": "2026-09-15T23:36:28.988777+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "payment_image_change",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0036-llm_only"
+}

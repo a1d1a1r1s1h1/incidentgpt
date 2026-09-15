@@ -1,0 +1,61 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "deployment_image_issue"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "network_or_storage_issue",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Recent deployment diff indicates a potential issue with the new image being pulled or its configuration.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "deployment_image_issue",
+    "supporting_evidence": [
+      "k8s_resource_event:1723"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-6c676186-572b-4afc-a009-e929c4d01d4f-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0038"
+  },
+  "replayed_at": "2026-09-15T23:38:18.739954+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "deployment_image_issue",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0038-llm_only"
+}

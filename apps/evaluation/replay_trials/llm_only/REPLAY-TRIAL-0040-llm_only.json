@@ -1,0 +1,64 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "deployment_change"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Recent deployment to the payment pod coincided with increased CPU usage, memory pressure, and an OOMKilled event, suggesting that the new code or configuration introduced higher resource consumption.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "deployment_change",
+    "supporting_evidence": [
+      "k8s_resource_event:1784",
+      "k8s_resource_event:1785",
+      "tempo:e9f6862b6c76a9724d22d9158c57514f",
+      "tempo:da5c9be344ac0df4cbf2875163a07d54"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-b736a834-6788-4356-a80b-0aa7b28bd367-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0040"
+  },
+  "replayed_at": "2026-09-15T23:39:46.384267+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "deployment_change",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0040-llm_only"
+}

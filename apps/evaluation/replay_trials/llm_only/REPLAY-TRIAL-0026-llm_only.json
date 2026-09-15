@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "inventory/payment",
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High latency in downstream services (inventory/payment) dominates the observed increase in p99 latency.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:bd9f8f4ae111663de14353d257b81db5",
+      "tempo:33056d10264f68126caa50460bc8bc36",
+      "tempo:daf78b55779ff685ee589bf565a4ecb6",
+      "tempo:bf766895965c0ce9ea6dbee46568799b",
+      "tempo:992458fd93e44d221fcdf12bd4f33c89",
+      "tempo:32323cec9426af6db4ca8eb1ddc63b89"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-88ec76ca-50e6-4876-b9c8-5ab0cbaf6631-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0026"
+  },
+  "replayed_at": "2026-09-15T23:30:19.642888+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0026-llm_only"
+}

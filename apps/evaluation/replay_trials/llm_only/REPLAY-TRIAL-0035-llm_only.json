@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "payment_service_latency_increase",
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High dependency latency share and all traces from the same service indicate an issue with the payment service.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:c42187684988572e4c6afd0ed63933a5",
+      "tempo:50e3e77251aa227c42dc5d3eaf58622b",
+      "tempo:dcf8976819fa3ae85d2ec8eedcf314e",
+      "tempo:54b67b5b89569bc50cf5b8be60787da3",
+      "tempo:1e522b183aef847c2e022870e07580d1",
+      "tempo:5a10a030023328a19b211004b1b0056c"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-84806b3b-ee4d-4949-b797-3308336c9dab-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0035"
+  },
+  "replayed_at": "2026-09-15T23:35:42.145623+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0035-llm_only"
+}

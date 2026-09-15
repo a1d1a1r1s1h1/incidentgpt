@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "propose_new",
+    "evidence_calls": 2,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High memory usage (81%) and multiple OOM kills suggest a memory-related issue, but without direct evidence for CPU metrics, more telemetry data is needed to confirm this hypothesis.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "k8s_resource_event:448",
+      "k8s_resource_event:452",
+      "k8s_resource_event:455",
+      "k8s_resource_event:506",
+      "k8s_resource_event:510",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-0251d7f2-e871-4be8-866c-53dc67bf5938-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0005"
+  },
+  "replayed_at": "2026-09-15T23:19:47.026676+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0005-llm_only"
+}

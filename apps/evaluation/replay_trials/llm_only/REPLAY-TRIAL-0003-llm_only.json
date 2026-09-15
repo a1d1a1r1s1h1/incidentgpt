@@ -1,0 +1,61 @@
+{
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [
+      "prometheus:cpu_throttled_pct",
+      "prometheus:cpu_usage_ratio",
+      "prometheus:memory_ratio"
+    ],
+    "decision": "abstain",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The current evidence does not indicate any specific issues such as high CPU or memory usage, OOM events, or significant deployment changes. The metrics suggest normal operation.",
+    "reasoning_confidence": 0.6,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": []
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-61aea717-1ef6-4b8f-b0cb-cd03f7108e9d-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0003"
+  },
+  "replayed_at": "2026-09-15T23:17:59.685427+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": null,
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0003-llm_only"
+}

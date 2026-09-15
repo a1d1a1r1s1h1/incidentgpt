@@ -1,0 +1,62 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "resource_allocation_mismatch"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "OOMKilled events suggest memory constraints. Recent deployment change and high memory peak ratio support this hypothesis.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "resource_allocation_mismatch",
+    "supporting_evidence": [
+      "k8s_resource_event:1793",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-794e6d44-ac1e-4445-a6f3-c8f04830f1e9-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0041"
+  },
+  "replayed_at": "2026-09-15T23:40:30.337585+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "resource_allocation_mismatch",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0041-llm_only"
+}

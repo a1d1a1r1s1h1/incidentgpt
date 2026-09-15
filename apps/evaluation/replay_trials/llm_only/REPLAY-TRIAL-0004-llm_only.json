@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_overload"
+  },
+  "diagnosis": {
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 4,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "alternative_hypothesis",
+        "needs_more_data"
+      ],
+      "problems": [
+        "omitted required field(s): alternative_hypothesis, needs_more_data"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Multiple OOM events indicate that the pod experienced a memory overload situation, which aligns with high memory usage without reaching maximum limits.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_overload",
+    "supporting_evidence": [
+      "k8s_resource_event:413",
+      "k8s_resource_event:448",
+      "k8s_resource_event:452",
+      "k8s_resource_event:455",
+      "k8s_resource_event:506"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-b48b753f-a130-48d7-b4cb-0512db223fc5-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0004"
+  },
+  "replayed_at": "2026-09-15T23:18:57.220429+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": true,
+    "outcome": "FAIL",
+    "predicted_category": "memory_overload",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0004-llm_only"
+}

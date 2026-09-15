@@ -1,0 +1,78 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Recent deployment changes likely addressed existing issues, evidenced by the significant drop in error rate and latency.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "tempo:2932050af1f8a16d408d2427a5001432",
+      "tempo:24fc0544a9a44e038111d14fde7586ce",
+      "tempo:153c91b9ce8b1cadfee76bdf9193a6ab",
+      "tempo:13376277e180980eb7baafa6c13a3d8d",
+      "tempo:31741403980c942ba25ec7f92f793636",
+      "tempo:204c6b2b5be81dfbf0ed507ada43e4aa",
+      "tempo:134dde61e1db7d3e28c3fdd8ba6f74c4",
+      "tempo:1a642782ee81bcbfef27c93a94bab19e",
+      "tempo:27940b555d406e01098a678d8374356c",
+      "tempo:1a8a15b6da91470fe82c2320d6defff9",
+      "tempo:1a4154c8c236f56155e708209a4bbc6b",
+      "tempo:91fb020becc7aa2aa9d1267245067c3",
+      "tempo:33eb85ad1c5c21b7ebd6bcac9cf8572f",
+      "tempo:2fe0b0000b4f4a6bae96a02f7c630b80",
+      "tempo:d4a6a1c43187c0c728625bfa3cf32aa",
+      "tempo:2163bea9e9849140c586552e3f16f630",
+      "tempo:36943e83a5fa9f0400196c0ae4678ab3",
+      "tempo:1412dc0cab88bd3700b466fba2f91c91",
+      "tempo:2f6c8b0434c2e28c16f3daa6ee7da551",
+      "tempo:17e1a0efcdf942850d2d3f5328faafa1"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-892625f1-bf75-444d-bd95-6f7352604955-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0031"
+  },
+  "replayed_at": "2026-09-15T23:31:57.777783+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": null,
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0031-llm_only"
+}

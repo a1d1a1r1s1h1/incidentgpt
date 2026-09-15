@@ -1,0 +1,70 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "image_pull_failure"
+  },
+  "diagnosis": {
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "alternative_hypothesis",
+        "needs_more_data"
+      ],
+      "problems": [
+        "omitted required field(s): alternative_hypothesis, needs_more_data"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Multiple container start failures due to image pull issues (ErrImagePull and ImagePullBackOff). No other metrics suggest an issue unrelated to these failures.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "image_pull_failure",
+    "supporting_evidence": [
+      "k8s_resource_event:1912",
+      "k8s_resource_event:1914",
+      "k8s_resource_event:1917",
+      "k8s_resource_event:1919",
+      "k8s_resource_event:1922",
+      "k8s_resource_event:1924",
+      "k8s_resource_event:1930"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-cf4f33b7-f07c-4922-8e27-3fd44ad4b37a-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0051"
+  },
+  "replayed_at": "2026-09-15T23:50:16.359202+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "image_pull_failure",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0051-llm_only"
+}

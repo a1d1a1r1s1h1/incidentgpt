@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "Resource Constraints (Memory)"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "propose_new",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High memory usage and multiple OOM kills indicate a resource constraint issue.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "Resource Constraints (Memory)",
+    "supporting_evidence": [
+      "k8s_resource_event:566",
+      "k8s_resource_event:570",
+      "k8s_resource_event:588",
+      "k8s_resource_event:626",
+      "k8s_resource_event:630",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-f6934ccf-8f89-4a40-8938-a64e3427a170-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0012"
+  },
+  "replayed_at": "2026-09-15T23:25:49.483761+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "Resource Constraints (Memory)",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0012-llm_only"
+}

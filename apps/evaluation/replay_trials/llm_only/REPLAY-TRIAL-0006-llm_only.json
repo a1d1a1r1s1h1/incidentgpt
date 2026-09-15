@@ -1,0 +1,64 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "resource_exhaustion"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "network_issues",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High CPU throttling and multiple OOM kills indicate resource exhaustion (memory and/or CPU). The high memory ratio supports this conclusion.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "resource_exhaustion",
+    "supporting_evidence": [
+      "prometheus:cpu_throttled_pct",
+      "prometheus:memory_ratio",
+      "k8s_resource_event:448",
+      "k8s_resource_event:506"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-e84428f3-2fdb-46a2-aa65-f6033b7c7fdb-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0006"
+  },
+  "replayed_at": "2026-09-15T23:20:31.570087+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "resource_exhaustion",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0006-llm_only"
+}
