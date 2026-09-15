@@ -1,0 +1,193 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "candidate",
+    "hypotheses": [
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.7556,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.45,
+            "name": "oom_killed"
+          },
+          {
+            "activation": 0.5875,
+            "contribution": 0.2056,
+            "name": "memory_pressure"
+          },
+          {
+            "activation": 0.5,
+            "contribution": 0.1,
+            "name": "restart_spike"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1945",
+          "prometheus:memory_ratio",
+          "k8s_resource_event:1942"
+        ]
+      },
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.655,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.4,
+            "name": "latency_degraded_without_errors"
+          },
+          {
+            "activation": 0.0142,
+            "contribution": 0.005,
+            "name": "wait_dominates_compute"
+          },
+          {
+            "activation": 1.0,
+            "contribution": 0.25,
+            "name": "downstream_slow_but_healthy"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "tempo:41eda54f0c47db4a342be25fd4696f7e",
+          "tempo:35f1582cc48dac51ad7f8d5f6da98967",
+          "tempo:58060135dc65138e545f2923a3915986",
+          "tempo:1bf21c463d2a4b4fefb8430c41b8f74",
+          "tempo:3e58753f6675ad19d057bf1b67462c90",
+          "tempo:5fac6baf5c3e981fe0ae054c9b3c0cc2",
+          "tempo:8728c4f60847dd2de878b06c8060b53",
+          "tempo:5bae6b6e7b3dc5b5c6c85584d8f2b3ab",
+          "tempo:4569b7a8f3a78f4972084defeb5797d0",
+          "tempo:d47ed617a6a610ce7662d8dc693b3a27",
+          "tempo:234c8d065ecb863fbc868b8aa8991280",
+          "tempo:296564552d0d0aba38ff4e4e6c1d3288",
+          "tempo:3ad6b9ed0754c715c12d25be71685345",
+          "tempo:99698f59a9ad70cc7c1297d684ff64cd",
+          "tempo:3b0e2624e62476af92c02640905c7e18",
+          "tempo:85d04f3421fe9b814d5205f8e9a81e17",
+          "tempo:9cb298c6cfe88940aa80aa367f780a1b",
+          "tempo:b9c19eab5384f6825649c28c886d34f0",
+          "tempo:18b85b1ae374b79f64ca3afae50db154",
+          "tempo:45080d64f37302f3e1f42ab066c34a3",
+          "tempo:72475f02e754106add834f10e3653309",
+          "tempo:5f7b4d10e9596e344d493735f715ea24",
+          "tempo:25f2b4332484da21e5dbd1043d1641fa",
+          "tempo:3b0c7061ba53a36a3ba0184d8a63547b",
+          "tempo:68567938b90876ef844c587a3f5d32ea",
+          "tempo:1070058112e46ca20df80f23691cbff3",
+          "tempo:36be18518b4e1ba1aabe3d0c0ed05bf6",
+          "tempo:a398871625c58c061be599210d2f1113",
+          "tempo:22f3be326d67945f3fa0d444b9e7b1d1",
+          "tempo:cd0ff830f6e07f41738eced9a8721705",
+          "tempo:7a9b0ad0ce2b5aa3904b5173e630f5ee",
+          "tempo:587e22ae5cec1651815c00cf7e092619",
+          "tempo:3437a44f4b5011ccd4c02020cc40af61",
+          "tempo:2b70fa1df32a920ff39b682262cc899e",
+          "tempo:e03262df0efbe2764dce7621b45ccb5c",
+          "tempo:c9b14ff485403793857b2a6b0cad2a59",
+          "tempo:c0ad3b984590abceb02f166b026d0162",
+          "tempo:cd22bcfe23db09a4b1d37305d260bad2",
+          "tempo:3560c5c7201599983cd0ecedc2e33671",
+          "tempo:343959259332c4f9a5230f1a14d9b6a7"
+        ]
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.2,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.2,
+            "name": "latency_degraded_without_errors"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "tempo:41eda54f0c47db4a342be25fd4696f7e",
+          "tempo:35f1582cc48dac51ad7f8d5f6da98967",
+          "tempo:58060135dc65138e545f2923a3915986",
+          "tempo:1bf21c463d2a4b4fefb8430c41b8f74",
+          "tempo:3e58753f6675ad19d057bf1b67462c90",
+          "tempo:5fac6baf5c3e981fe0ae054c9b3c0cc2",
+          "tempo:8728c4f60847dd2de878b06c8060b53",
+          "tempo:5bae6b6e7b3dc5b5c6c85584d8f2b3ab",
+          "tempo:4569b7a8f3a78f4972084defeb5797d0",
+          "tempo:d47ed617a6a610ce7662d8dc693b3a27",
+          "tempo:234c8d065ecb863fbc868b8aa8991280",
+          "tempo:296564552d0d0aba38ff4e4e6c1d3288",
+          "tempo:3ad6b9ed0754c715c12d25be71685345",
+          "tempo:99698f59a9ad70cc7c1297d684ff64cd",
+          "tempo:3b0e2624e62476af92c02640905c7e18",
+          "tempo:85d04f3421fe9b814d5205f8e9a81e17",
+          "tempo:9cb298c6cfe88940aa80aa367f780a1b",
+          "tempo:b9c19eab5384f6825649c28c886d34f0",
+          "tempo:18b85b1ae374b79f64ca3afae50db154",
+          "tempo:45080d64f37302f3e1f42ab066c34a3",
+          "tempo:72475f02e754106add834f10e3653309",
+          "tempo:5f7b4d10e9596e344d493735f715ea24",
+          "tempo:25f2b4332484da21e5dbd1043d1641fa",
+          "tempo:3b0c7061ba53a36a3ba0184d8a63547b",
+          "tempo:68567938b90876ef844c587a3f5d32ea",
+          "tempo:1070058112e46ca20df80f23691cbff3",
+          "tempo:36be18518b4e1ba1aabe3d0c0ed05bf6",
+          "tempo:a398871625c58c061be599210d2f1113",
+          "tempo:22f3be326d67945f3fa0d444b9e7b1d1",
+          "tempo:cd0ff830f6e07f41738eced9a8721705",
+          "tempo:7a9b0ad0ce2b5aa3904b5173e630f5ee",
+          "tempo:587e22ae5cec1651815c00cf7e092619",
+          "tempo:3437a44f4b5011ccd4c02020cc40af61",
+          "tempo:2b70fa1df32a920ff39b682262cc899e",
+          "tempo:e03262df0efbe2764dce7621b45ccb5c",
+          "tempo:c9b14ff485403793857b2a6b0cad2a59",
+          "tempo:c0ad3b984590abceb02f166b026d0162",
+          "tempo:cd22bcfe23db09a4b1d37305d260bad2",
+          "tempo:3560c5c7201599983cd0ecedc2e33671",
+          "tempo:343959259332c4f9a5230f1a14d9b6a7"
+        ]
+      },
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "memory_exhaustion",
+    "top_score": 0.7556
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-7ac834d1-3f15-408f-a791-8ce9fc17ad81-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0100"
+  },
+  "replayed_at": "2026-09-15T20:38:12.173112+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0100-rules_only"
+}

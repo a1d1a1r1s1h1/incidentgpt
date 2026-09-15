@@ -1,0 +1,75 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "no_diagnosis",
+    "hypotheses": [
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.1093,
+        "signals": [
+          {
+            "activation": 0.3122,
+            "contribution": 0.1093,
+            "name": "memory_pressure"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": null,
+    "top_score": 0.1093
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-3644f83a-0e67-4481-b1aa-396db6541158-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0014"
+  },
+  "replayed_at": "2026-09-15T20:38:12.150690+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": null,
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0014-rules_only"
+}

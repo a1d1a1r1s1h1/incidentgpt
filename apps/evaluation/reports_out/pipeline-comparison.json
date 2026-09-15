@@ -1,0 +1,27 @@
+{
+  "rules_only": {
+    "abstained": 0,
+    "confidence": 0.95,
+    "correlation_version": "1.2",
+    "failed": 1,
+    "not_detected": 0,
+    "pass_rate": 0.9333333333333333,
+    "passed": 14,
+    "source": "live",
+    "trials": 15,
+    "wilson_lower": 0.7018347012621998,
+    "wilson_upper": 0.9881331045067315
+  },
+  "rules_only (replay)": {
+    "abstained": 2,
+    "confidence": 0.95,
+    "failed": 6,
+    "not_detected": 0,
+    "pass_rate": 0.8297872340425532,
+    "passed": 39,
+    "source": "replay",
+    "trials": 47,
+    "wilson_lower": 0.6986022402737562,
+    "wilson_upper": 0.9111363612350973
+  }
+}

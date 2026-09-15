@@ -15,12 +15,21 @@ import os
 import pathlib
 
 from evaluation.experiments.catalog import EXPERIMENTS
+from evaluation.replay import configurations as replay_configurations
+from evaluation.replay import runner as replay_runner
+from evaluation.reports import compare as reports_compare
 from evaluation.reports.generate import write_report
 from evaluation.runner import HarnessConfig, LiveHarness
 
 DEFAULT_DATABASE_URL = "postgresql://incidentgpt:incidentgpt-dev-password@localhost:15432/incidentgpt"
 DEFAULT_CORE_URL = "http://localhost:18000"
 PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
+# apps/evaluation -> apps -> repo root. Snapshots live in the
+# monorepo's shared datasets/ directory (per the design spec's
+# Repository Structure), not inside this package.
+REPO_ROOT = PACKAGE_ROOT.parents[1]
+DEFAULT_SNAPSHOTS_DIR = REPO_ROOT / "datasets" / "snapshots"
+DEFAULT_REPLAY_DIR = PACKAGE_ROOT / "replay_trials"
 
 
 def pending_experiments(
@@ -124,6 +133,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("report", help="summarize recorded trials")
     subparsers.add_parser("list", help="list available experiments")
+
+    replay = subparsers.add_parser(
+        "replay",
+        help="offline: replay every local trial's frozen snapshot against one pipeline "
+        "configuration -- no cluster, no fault injection",
+    )
+    replay.add_argument(
+        "configuration", choices=replay_configurations.CONFIGURATIONS
+    )
+    replay.add_argument("--snapshots-dir", type=pathlib.Path, default=DEFAULT_SNAPSHOTS_DIR)
+    replay.add_argument("--replay-dir", type=pathlib.Path, default=DEFAULT_REPLAY_DIR)
+    replay.add_argument(
+        "--provider",
+        choices=("none", "claude"),
+        default="none",
+        help="'claude' constructs a real Anthropic provider for the LLM-based "
+        "configurations -- requires credentials and will make live API calls, "
+        "one per replayed trial. 'none' (default) runs rules_only for real and "
+        "records every LLM-based configuration as excluded rather than guessing.",
+    )
+
+    compare = subparsers.add_parser(
+        "compare", help="ablation comparison: live and replayed configurations, side by side"
+    )
+    compare.add_argument("--replay-dir", type=pathlib.Path, default=DEFAULT_REPLAY_DIR)
     return parser
 
 
@@ -134,6 +168,52 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "list":
         for experiment_id, experiment in sorted(EXPERIMENTS.items()):
             print(f"{experiment_id}: {experiment.description}")
+        return 0
+
+    if args.command == "replay":
+        reasoning_engine = None
+        if args.provider == "claude":
+            # Constructed, not called, until a scored trial actually
+            # needs a diagnosis -- but every replayed trial for an
+            # LLM-based configuration will need one, so choosing
+            # "claude" here does mean this run makes live API calls.
+            from incidentgpt.reasoning.engine import ReasoningEngine
+            from incidentgpt.reasoning.provider import ClaudeProvider
+
+            reasoning_engine = ReasoningEngine(ClaudeProvider())
+
+        output_dir = args.replay_dir / args.configuration
+        records = replay_runner.replay_all(
+            args.trials_dir, args.snapshots_dir, args.configuration,
+            reasoning_engine=reasoning_engine,
+        )
+        for record in records:
+            replay_runner.write_replay_record(record, output_dir)
+            if record["excluded"]:
+                print(f"{record['trial_id']}: EXCLUDED ({record['excluded_reason']})")
+            else:
+                print(
+                    f"{record['trial_id']}: {record['scoring']['outcome']} "
+                    f"(predicted={record['scoring'].get('predicted_category')})"
+                )
+        included = sum(1 for r in records if not r["excluded"])
+        print(f"replayed {len(records)} trial(s) against '{args.configuration}', "
+              f"{included} scored, {len(records) - included} excluded")
+        return 0
+
+    if args.command == "compare":
+        path, comparison = reports_compare.write_comparison(
+            args.trials_dir, args.replay_dir, args.reports_dir,
+        )
+        print(f"wrote {path}")
+        for name, bucket in sorted(comparison.items()):
+            if "pass_rate" in bucket:
+                print(
+                    f"  {name:24} {bucket['passed']}/{bucket['trials']} "
+                    f"({bucket['pass_rate']:.3f}, 95% CI {bucket['wilson_lower']:.3f}-{bucket['wilson_upper']:.3f})"
+                )
+            else:
+                print(f"  {name:24} not run: {'; '.join(bucket.get('excluded_reasons') or [])}")
         return 0
 
     if args.command == "report":

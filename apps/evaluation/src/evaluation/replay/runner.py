@@ -27,10 +27,18 @@ def replay_trial(
     *,
     reasoning_engine: Any | None = None,
 ) -> dict[str, Any]:
-    """Raises FileNotFoundError (propagated from the loader) if the
-    trial's snapshot is not present locally -- the caller decides
-    whether that is fatal for a whole run or just this one trial."""
+    """Raises FileNotFoundError (propagated from the loader, or raised
+    directly when the trial never had a snapshot at all -- an
+    abstained live trial has no prediction_incident, so the harness
+    never called the snapshot endpoint for it) if the trial cannot be
+    replayed. The caller decides whether that is fatal for a whole run
+    or just this one trial."""
     snapshot_id = trial_record["evidence_snapshot_id"]
+    if not snapshot_id:
+        raise FileNotFoundError(
+            f"{trial_record['trial_id']} has no evidence_snapshot_id -- its live run "
+            "never converged on a prediction_incident to freeze"
+        )
     snapshot = loader.load_snapshot(loader.snapshot_path(snapshots_dir, snapshot_id))
 
     outcome = configurations.run(

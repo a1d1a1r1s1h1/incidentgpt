@@ -1,0 +1,99 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "no_diagnosis",
+    "hypotheses": [
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.2758,
+        "signals": [
+          {
+            "activation": 0.0738,
+            "contribution": 0.0258,
+            "name": "wait_dominates_compute"
+          },
+          {
+            "activation": 1.0,
+            "contribution": 0.25,
+            "name": "downstream_slow_but_healthy"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "tempo:c1f90708d7589a18453d3e41b4644b10",
+          "tempo:aa51df7d525f17f495e3e2fba79d550e",
+          "tempo:bedf3e6c0fe51e96ff1961f43c54b747",
+          "tempo:87bc725a2d5aae1aa55d87670d09ae2d",
+          "tempo:b081bd1b4da38a9b30672e06778e3e5e",
+          "tempo:38bd2a0752a2550849a36de0836bb0af",
+          "tempo:fcb24db8cf40dafa2b125db0596f4d17",
+          "tempo:124b92019ba27f3f7322439cacd6ec29",
+          "tempo:c405484ee627cd302e619f8318671826",
+          "tempo:6a378859881c7f2c6a75ce0fb30adfe7",
+          "tempo:e10a71c4ad203bb30a4e044e08eb7594",
+          "tempo:c0939dc87fa9b85c77e8a1778c5033d1",
+          "tempo:dc4cdf5675ddc9585985964a2a7346b1",
+          "tempo:bc2b86ab6b125f5e0fedb9526c68202b",
+          "tempo:6e24144590500c60f443bf49127b7e14",
+          "tempo:e778ef796198223a9814474f8f0f9481",
+          "tempo:d1874ee08ec0f85879189ad714ee8fd1",
+          "tempo:223c80ac37a398ab23cb529137ba9354",
+          "tempo:c51129ff88f3d696d288c5f4c1c408a3",
+          "tempo:f70bc888d6b33ec69ff2610c007321ec"
+        ]
+      },
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": null,
+    "top_score": 0.2758
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-1cfb116a-bab4-42c9-9b62-6a7af9d31b32-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0044"
+  },
+  "replayed_at": "2026-09-15T20:38:12.165885+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": null,
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0044-rules_only"
+}

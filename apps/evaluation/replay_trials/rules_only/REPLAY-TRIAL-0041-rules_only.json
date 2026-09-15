@@ -1,0 +1,105 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "candidate",
+    "hypotheses": [
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.55,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.45,
+            "name": "oom_killed"
+          },
+          {
+            "activation": 0.5,
+            "contribution": 0.1,
+            "name": "restart_spike"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1788",
+          "k8s_resource_event:1793"
+        ]
+      },
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.45,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.45,
+            "name": "downstream_errors_dominate"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "tempo:ec31d019916216a4bc574ca3be56d76d",
+          "tempo:933b71b0bf4b4882c71ee01a74b2ed1",
+          "tempo:82fb6c429e14b789e0d97a826d9a9a4f",
+          "tempo:e414933547f5cf625faa2bfa98f361e8",
+          "tempo:8ecd1c927018ad4fcd0a458b9398da74",
+          "tempo:d55d27a550815af5928bdf76ddc7a3f9"
+        ]
+      },
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.25,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.25,
+            "name": "deploy_in_incident_window"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1401",
+          "k8s_resource_event:1792"
+        ]
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "memory_exhaustion",
+    "top_score": 0.55
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-794e6d44-ac1e-4445-a6f3-c8f04830f1e9-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0041"
+  },
+  "replayed_at": "2026-09-15T20:38:12.164880+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0041-rules_only"
+}

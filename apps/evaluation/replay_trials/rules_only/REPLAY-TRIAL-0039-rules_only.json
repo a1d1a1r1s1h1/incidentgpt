@@ -1,0 +1,83 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "candidate",
+    "hypotheses": [
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.35,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.35,
+            "name": "container_start_failures"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1752",
+          "k8s_resource_event:1754",
+          "k8s_resource_event:1757",
+          "k8s_resource_event:1759",
+          "k8s_resource_event:1762",
+          "k8s_resource_event:1764",
+          "k8s_resource_event:1776"
+        ]
+      },
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "failed_deployment",
+    "top_score": 0.35
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-b0dc61a4-7d71-401b-b787-8554c832bb0c-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0039"
+  },
+  "replayed_at": "2026-09-15T20:38:12.163785+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "failed_deployment",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0039-rules_only"
+}

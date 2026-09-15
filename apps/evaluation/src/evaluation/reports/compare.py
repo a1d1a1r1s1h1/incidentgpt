@@ -17,7 +17,7 @@ import pathlib
 from typing import Any
 
 from evaluation.replay.configurations import CONFIGURATIONS
-from evaluation.reports.generate import bucket_outcomes
+from evaluation.reports.generate import bucket_outcomes, correlation_version, latest_version
 
 
 def load_records(directory: pathlib.Path, pattern: str) -> list[dict[str, Any]]:
@@ -45,8 +45,19 @@ def compare(live_trials_dir: pathlib.Path, replay_root: pathlib.Path) -> dict[st
 
     for configuration, records in by_live_configuration.items():
         included = [r for r in records if not r.get("excluded")]
-        if included:
-            buckets[configuration] = {"source": "live", **bucket_outcomes(included)}
+        if not included:
+            continue
+        # Only the newest correlation_version present is pooled -- the
+        # same discipline reports.generate.summarize() already applies.
+        # Averaging trials from before and after a rule change into one
+        # figure would describe no pipeline that ever actually ran.
+        current = latest_version(included)
+        current_only = [r for r in included if correlation_version(r) == current]
+        buckets[configuration] = {
+            "source": "live",
+            "correlation_version": current,
+            **bucket_outcomes(current_only),
+        }
 
     for configuration in CONFIGURATIONS:
         records = load_records(pathlib.Path(replay_root) / configuration, "REPLAY-*.json")
@@ -77,19 +88,20 @@ def render_markdown(comparison: dict[str, Any]) -> str:
         "`scoring.trial.score_trial` -- no configuration is scored by a "
         "different rule.",
         "",
-        "| Configuration | Source | Trials | Pass rate | 95% Wilson interval |",
-        "|---|---|---|---|---|",
+        "| Configuration | Source | Version | Trials | Pass rate | 95% Wilson interval |",
+        "|---|---|---|---|---|---|",
     ]
     for name, bucket in sorted(comparison.items()):
+        version = bucket.get("correlation_version") or "-"
         if "pass_rate" in bucket:
             lines.append(
-                f"| {name} | {bucket['source']} | {bucket['trials']} | "
+                f"| {name} | {bucket['source']} | {version} | {bucket['trials']} | "
                 f"{bucket['pass_rate']:.1%} | "
                 f"[{bucket['wilson_lower']:.3f}, {bucket['wilson_upper']:.3f}] |"
             )
         else:
             reasons = "; ".join(bucket.get("excluded_reasons") or []) or "no trials recorded"
-            lines.append(f"| {name} | {bucket['source']} | 0 | -- | not run: {reasons} |")
+            lines.append(f"| {name} | {bucket['source']} | {version} | 0 | -- | not run: {reasons} |")
     lines.append("")
     return "\n".join(lines)
 

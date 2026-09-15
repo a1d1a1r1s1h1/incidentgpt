@@ -17,7 +17,7 @@ def _write(directory, name, record):
 def _scored(trial_id, outcome, configuration="rules_only"):
     return {
         "trial_id": trial_id,
-        "pipeline": {"configuration": configuration},
+        "pipeline": {"configuration": configuration, "correlation_version": "1.2"},
         "scoring": {"outcome": outcome},
         "excluded": False,
     }
@@ -33,6 +33,33 @@ def test_live_trials_are_grouped_and_bucketed_by_their_own_configuration(tmp_pat
     assert comparison["rules_only"]["source"] == "live"
     assert comparison["rules_only"]["trials"] == 2
     assert comparison["rules_only"]["passed"] == 1
+
+
+def _versioned(trial_id, outcome, version, configuration="rules_only"):
+    record = _scored(trial_id, outcome, configuration)
+    record["pipeline"]["correlation_version"] = version
+    return record
+
+
+def test_live_trials_from_an_older_rule_version_are_not_pooled_with_the_current_one(tmp_path):
+    """Trials from before Phase 11's rule changes are not comparable to
+    trials after -- averaging them into one figure describes no system
+    that ever existed. This is the same discipline
+    reports.generate.summarize() already applies; compare() must not
+    reintroduce the mistake it was built to avoid."""
+    live_dir = tmp_path / "trials"
+    _write(live_dir, "TRIAL-0001.json", _versioned("TRIAL-0001", "PASS", "1.0"))
+    _write(live_dir, "TRIAL-0002.json", _versioned("TRIAL-0002", "FAIL", "1.0"))
+    _write(live_dir, "TRIAL-0003.json", _versioned("TRIAL-0003", "PASS", "1.2"))
+
+    comparison = compare.compare(live_dir, tmp_path / "replay")
+
+    # Only the current version's trial counts -- pooling all three
+    # would report 2/3 (66.7%) from two rule sets that were never the
+    # same pipeline.
+    assert comparison["rules_only"]["trials"] == 1
+    assert comparison["rules_only"]["passed"] == 1
+    assert comparison["rules_only"]["correlation_version"] == "1.2"
 
 
 def test_replay_configurations_are_read_from_their_own_subdirectory(tmp_path):

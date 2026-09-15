@@ -62,6 +62,31 @@ def test_an_llm_configuration_without_a_provider_is_excluded_not_scored_wrong(tm
     assert record["scoring"] is None
 
 
+def test_an_abstained_trial_with_no_snapshot_id_raises_a_specific_error(tmp_path):
+    """A live trial that abstained never had a prediction_incident, so
+    the harness never called the snapshot endpoint for it --
+    evidence_snapshot_id is None, not merely a path that failed to
+    resolve. This is real recorded data (six trials today), not a
+    hypothetical edge case."""
+    abstained_trial = {**MEMORY_TRIAL, "evidence_snapshot_id": None}
+    try:
+        runner.replay_trial(abstained_trial, tmp_path, configurations.RULES_ONLY)
+        assert False, "expected FileNotFoundError"
+    except FileNotFoundError as error:
+        assert "no evidence_snapshot_id" in str(error)
+
+
+def test_replay_all_excludes_an_abstained_trial_with_no_snapshot_id(tmp_path):
+    abstained_trial = {**MEMORY_TRIAL, "trial_id": "TRIAL-0003", "evidence_snapshot_id": None}
+    (tmp_path / "trials").mkdir()
+    (tmp_path / "trials" / "TRIAL-0003.json").write_text(
+        json.dumps(abstained_trial), encoding="utf-8"
+    )
+    records = runner.replay_all(tmp_path / "trials", tmp_path, configurations.RULES_ONLY)
+    assert records[0]["excluded"] is True
+    assert "no evidence_snapshot_id" in records[0]["excluded_reason"]
+
+
 def test_a_missing_local_snapshot_excludes_that_trial_without_aborting_the_run(tmp_path):
     # No snapshot written at all -- replay_all must not raise.
     other_trial = {**MEMORY_TRIAL, "trial_id": "TRIAL-0002", "evidence_snapshot_id": "EVT-missing-v1"}

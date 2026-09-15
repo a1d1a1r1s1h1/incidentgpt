@@ -1,0 +1,24 @@
+{
+  "correlation_result": null,
+  "diagnosis": null,
+  "excluded": true,
+  "excluded_reason": "TRIAL-0029 has no evidence_snapshot_id -- its live run never converged on a prediction_incident to freeze",
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": null,
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0029"
+  },
+  "replayed_at": "2026-09-15T20:38:12.158764+00:00",
+  "scoring": null,
+  "trial_id": "REPLAY-TRIAL-0029-rules_only"
+}

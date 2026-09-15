@@ -1,0 +1,90 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "candidate",
+    "hypotheses": [
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.6,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.25,
+            "name": "deploy_in_incident_window"
+          },
+          {
+            "activation": 1.0,
+            "contribution": 0.35,
+            "name": "container_start_failures"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "k8s_resource_event:1421",
+          "k8s_resource_event:1462",
+          "k8s_resource_event:1433",
+          "k8s_resource_event:1435",
+          "k8s_resource_event:1438",
+          "k8s_resource_event:1440",
+          "k8s_resource_event:1443",
+          "k8s_resource_event:1445",
+          "k8s_resource_event:1451"
+        ]
+      },
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "failed_deployment",
+    "top_score": 0.6
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-0df72bc3-df9e-4afe-91f5-3801f748371f-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0027"
+  },
+  "replayed_at": "2026-09-15T20:38:12.158764+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "failed_deployment",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0027-rules_only"
+}

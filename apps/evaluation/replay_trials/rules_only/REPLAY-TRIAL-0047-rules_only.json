@@ -1,0 +1,95 @@
+{
+  "correlation_result": {
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2",
+    "decision": "candidate",
+    "hypotheses": [
+      {
+        "category": "dependency_outage",
+        "hypothesis_score": 0.45,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.45,
+            "name": "downstream_errors_dominate"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "tempo:22684c73b562ca8bb848207bc2a753df",
+          "tempo:2d6c34a2f2278ecc85afcc00bafe4d75",
+          "tempo:c953fdb5798755a77dbc5ef7ce86ceb2",
+          "tempo:ca4e061eba57db23a92578c7a10ab5e6",
+          "tempo:29f53b2ea4b1384a315d9185b14d94bd",
+          "tempo:34a2e2f3cfccfadcb6d33e7de9d02528"
+        ]
+      },
+      {
+        "category": "network_latency",
+        "hypothesis_score": 0.35,
+        "signals": [
+          {
+            "activation": 1.0,
+            "contribution": 0.35,
+            "name": "wait_dominates_compute"
+          }
+        ],
+        "supporting_evidence_refs": [
+          "tempo:22684c73b562ca8bb848207bc2a753df",
+          "tempo:2d6c34a2f2278ecc85afcc00bafe4d75",
+          "tempo:c953fdb5798755a77dbc5ef7ce86ceb2",
+          "tempo:ca4e061eba57db23a92578c7a10ab5e6",
+          "tempo:29f53b2ea4b1384a315d9185b14d94bd",
+          "tempo:34a2e2f3cfccfadcb6d33e7de9d02528"
+        ]
+      },
+      {
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      },
+      {
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "signals": [],
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "dependency_outage",
+    "top_score": 0.45
+  },
+  "diagnosis": null,
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-6edcd6d5-3705-47e4-8af7-eb201eae1b84-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0047"
+  },
+  "replayed_at": "2026-09-15T20:38:12.168588+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "dependency_outage",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0047-rules_only"
+}
