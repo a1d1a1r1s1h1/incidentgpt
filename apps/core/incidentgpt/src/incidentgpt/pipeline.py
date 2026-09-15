@@ -8,17 +8,24 @@ the status vocabulary load-bearing:
     empty        ran, and produced nothing
     pending      has not run yet, but will
     abstained    ran, and declined to conclude
+    denied       ran, and a policy check refused it
+    rejected     ran, and a human declined to approve it
+    failed       ran, attempted something, and it did not succeed
     unavailable  does not exist yet
 
 Collapsing any of those would let the picture assert work that never
 happened. An LLM node showing a confidence it never computed, or a
-remediation node that looks about to fire when Phase 12 is unbuilt,
-would both be lies told in a diagram -- harder to catch than one told in
-a sentence, because a diagram gets skimmed.
+remediation node that looks about to fire when it is only a fixed
+lookup table's recommendation, would both be lies told in a diagram --
+harder to catch than one told in a sentence, because a diagram gets
+skimmed.
 """
 from __future__ import annotations
 
 from typing import Any
+
+from incidentgpt.policy import engine as policy_engine
+from incidentgpt.remediation import planner as remediation_planner
 
 # Column, row. The canvas reads these directly, so the layout is
 # testable rather than an accident of CSS.
@@ -78,7 +85,6 @@ NOT_WIRED = {
     "rag": "retrieval built, not wired into the live pipeline",
     "llm_reasoning": "LLM reasoning not enabled - no confidence computed",
 }
-NOT_BUILT = ("remediation_plan", "policy_check", "approval", "execute", "verify")
 
 
 def _failure_family(fingerprint: str | None) -> str:
@@ -135,8 +141,95 @@ def _telemetry_nodes(pointers: dict[str, Any], reached: bool) -> dict[str, dict[
     }
 
 
-def build_graph(incident: dict[str, Any]) -> dict[str, Any]:
-    """Nodes and edges for one incident, each carrying its real state."""
+def _remediation_nodes(
+    scope: dict[str, Any],
+    summary: dict[str, Any],
+    top_category: str | None,
+    remediation_outcome: dict[str, Any] | None,
+    recent_attempts: int,
+) -> dict[str, dict[str, Any]]:
+    """The five Phase 12 stages, each a real function of the incident's
+    own state rather than a stub. remediation_plan and policy_check are
+    always recomputed here (cheap, pure, and never stale); approval,
+    execute and verify can only reflect what remediation_outcome
+    actually records, since those are facts about what a human and the
+    cluster did, not something this function could compute itself."""
+    plan = remediation_planner.plan_remediation(top_category, scope, summary)
+
+    if plan.get("action") is None:
+        remediation_plan = (
+            {"status": "pending", "lines": ["waiting for a diagnosis"]}
+            if top_category is None
+            else {
+                "status": "abstained",
+                "lines": [plan.get("no_action_reason") or "no automated action for this category"],
+            }
+        )
+        policy_check = {"status": "pending", "lines": ["nothing to check yet"]}
+    else:
+        remediation_plan = {
+            "status": "complete",
+            "lines": [f"{plan['action']} -> {plan.get('target') or '?'}", f"risk {plan['risk_level']}"],
+        }
+        policy_decision = policy_engine.evaluate(
+            {"scope": scope},
+            plan,
+            granted_verbs=policy_engine.GRANTED_VERBS,
+            recent_attempts=recent_attempts,
+        )
+        policy_check = (
+            {
+                "status": "complete",
+                "lines": ["allowed - awaiting human approval", f"risk {policy_decision['risk_level']}"],
+            }
+            if policy_decision["allowed"]
+            else {"status": "denied", "lines": policy_decision["violations"][:3] or ["denied"]}
+        )
+
+    outcome = remediation_outcome or {}
+    approval = outcome.get("approval")
+    if approval is None:
+        approval_node = {"status": "pending", "lines": ["awaiting a human decision"]}
+    elif approval.get("decision") == "approved":
+        approval_node = {"status": "complete", "lines": [f"approved by {approval.get('actor_id') or 'unknown'}"]}
+    else:
+        approval_node = {"status": "rejected", "lines": [f"rejected by {approval.get('actor_id') or 'unknown'}"]}
+
+    execution = outcome.get("execution")
+    if execution is None:
+        execute_node = {"status": "pending", "lines": ["nothing approved yet"]}
+    elif execution.get("applied"):
+        execute_node = {
+            "status": "complete",
+            "lines": [f"{execution.get('action')} applied to {execution.get('target')}"],
+        }
+    else:
+        execute_node = {"status": "failed", "lines": [execution.get("error") or "execution failed"]}
+
+    verification = outcome.get("verification")
+    if verification is None:
+        verify_node = {"status": "pending", "lines": ["nothing executed yet"]}
+    elif verification.get("remediation_verified"):
+        verify_node = {"status": "complete", "lines": ["trigger signal recovered", "no new critical alerts"]}
+    else:
+        verify_node = {"status": "failed", "lines": [verification.get("reason") or "not verified"]}
+
+    return {
+        "remediation_plan": remediation_plan,
+        "policy_check": policy_check,
+        "approval": approval_node,
+        "execute": execute_node,
+        "verify": verify_node,
+    }
+
+
+def build_graph(incident: dict[str, Any], *, recent_attempts: int = 0) -> dict[str, Any]:
+    """Nodes and edges for one incident, each carrying its real state.
+
+    `recent_attempts` is the one piece of state this function cannot
+    derive from `incident` alone -- how many times remediation has
+    already been executed for it -- so the caller (which holds the
+    database connection) supplies it."""
     scope = incident.get("scope") or {}
     summary = incident.get("evidence_summary") or {}
     pointers = incident.get("evidence_pointers") or {}
@@ -230,8 +323,8 @@ def build_graph(incident: dict[str, Any]) -> dict[str, Any]:
 
     for node_id, reason in NOT_WIRED.items():
         detail[node_id] = {"status": "unavailable", "lines": [reason]}
-    for node_id in NOT_BUILT:
-        detail[node_id] = {"status": "unavailable", "lines": ["not built - Phase 12"]}
+
+    detail.update(_remediation_nodes(scope, summary, top, incident.get("remediation_outcome"), recent_attempts))
 
     nodes = []
     for node_id, title, group, (x, y) in STAGES:

@@ -18,6 +18,7 @@ def _incident(**overrides):
         "detected_at": datetime.datetime(2026, 9, 10, 22, 45, tzinfo=datetime.timezone.utc),
         "enrichment_ticks": 4,
         "scope": {
+            "namespace": "demo",
             "pod": "payment-abc",
             "deployment": "payment",
             "node": "worker",
@@ -175,13 +176,136 @@ def test_the_llm_stage_is_unavailable_rather_than_showing_a_confidence():
     assert "not enabled" in " ".join(node["lines"]).lower()
 
 
-def test_remediation_stages_are_unavailable_not_pending():
-    """Pending would say "this is about to happen". Nothing is coming --
-    the stage does not exist yet."""
-    nodes = _by_id(pipeline.build_graph(_incident()))
-    for stage in ("remediation_plan", "policy_check", "approval", "execute", "verify"):
-        assert nodes[stage]["status"] == "unavailable", stage
-        assert "Phase 12" in " ".join(nodes[stage]["lines"])
+# --- remediation stages (Phase 12) -------------------------------------------------
+
+def test_remediation_plan_is_pending_before_a_category_exists():
+    incident = _incident(correlation_result={"top_category": None, "top_score": 0.1, "hypotheses": []})
+    node = _by_id(pipeline.build_graph(incident))["remediation_plan"]
+    assert node["status"] == "pending"
+
+
+def test_remediation_plan_names_the_recommended_action():
+    """_incident()'s fixture diagnoses memory_exhaustion with no
+    correlated deploy in evidence -- restart_pod is the runbook's
+    default candidate for that shape."""
+    node = _by_id(pipeline.build_graph(_incident()))["remediation_plan"]
+    assert node["status"] == "complete"
+    assert any("restart_pod" in line for line in node["lines"])
+
+
+def test_remediation_plan_is_abstained_when_the_catalog_defines_no_safe_action():
+    """network_latency's runbook is explicit that restarting the victim
+    moves the problem rather than fixing it -- the workspace must not
+    show a plan that was never proposed."""
+    incident = _incident(
+        correlation_result={"top_category": "network_latency", "top_score": 0.6, "hypotheses": []}
+    )
+    node = _by_id(pipeline.build_graph(incident))["remediation_plan"]
+    assert node["status"] == "abstained"
+    assert "restarting" in " ".join(node["lines"]).lower() or "moves the problem" in " ".join(node["lines"]).lower()
+
+
+def test_policy_check_is_pending_without_an_actionable_plan():
+    incident = _incident(correlation_result={"top_category": None, "top_score": 0.1, "hypotheses": []})
+    node = _by_id(pipeline.build_graph(incident))["policy_check"]
+    assert node["status"] == "pending"
+
+
+def test_policy_check_allows_a_plan_within_policy():
+    node = _by_id(pipeline.build_graph(_incident()))["policy_check"]
+    assert node["status"] == "complete"
+    assert "allow" in " ".join(node["lines"]).lower()
+
+
+def test_policy_check_denies_a_plan_outside_its_scope():
+    """A target outside the incident's own scope is always denied,
+    regardless of category -- this exercises the deny path without
+    depending on namespace configuration the fixture might not set up."""
+    incident = _incident(
+        scope={"namespace": "demo", "deployment": "payment", "pod": "payment-abc"},
+        correlation_result={"top_category": "memory_exhaustion", "top_score": 0.8, "hypotheses": []},
+    )
+    # Force a target mismatch by asking about a workload this incident
+    # never concerned -- simulated by clearing the deployment scope
+    # field the Planner reads, so its target comes back None while
+    # scope_policy still expects the real deployment.
+    incident["scope"]["deployment"] = None
+    node = _by_id(pipeline.build_graph(incident))["policy_check"]
+    assert node["status"] == "denied"
+
+
+def test_approval_is_pending_until_a_human_acts():
+    node = _by_id(pipeline.build_graph(_incident()))["approval"]
+    assert node["status"] == "pending"
+
+
+def test_approval_reflects_a_recorded_approval():
+    incident = _incident(
+        remediation_outcome={"approval": {"decision": "approved", "actor_id": "adarsh"}}
+    )
+    node = _by_id(pipeline.build_graph(incident))["approval"]
+    assert node["status"] == "complete"
+    assert "adarsh" in " ".join(node["lines"])
+
+
+def test_approval_reflects_a_recorded_rejection():
+    incident = _incident(
+        remediation_outcome={"approval": {"decision": "rejected", "actor_id": "adarsh"}}
+    )
+    node = _by_id(pipeline.build_graph(incident))["approval"]
+    assert node["status"] == "rejected"
+
+
+def test_execute_is_pending_until_something_was_approved():
+    node = _by_id(pipeline.build_graph(_incident()))["execute"]
+    assert node["status"] == "pending"
+
+
+def test_execute_reports_a_successful_application():
+    incident = _incident(
+        remediation_outcome={"execution": {"applied": True, "action": "restart_pod", "target": "payment"}}
+    )
+    node = _by_id(pipeline.build_graph(incident))["execute"]
+    assert node["status"] == "complete"
+
+
+def test_execute_reports_a_failure_distinctly_from_pending():
+    incident = _incident(
+        remediation_outcome={"execution": {"applied": False, "error": "422 dry run rejected"}}
+    )
+    node = _by_id(pipeline.build_graph(incident))["execute"]
+    assert node["status"] == "failed"
+    assert "dry run rejected" in " ".join(node["lines"])
+
+
+def test_verify_is_pending_until_execution_completes():
+    node = _by_id(pipeline.build_graph(_incident()))["verify"]
+    assert node["status"] == "pending"
+
+
+def test_verify_reports_a_confirmed_recovery():
+    incident = _incident(
+        remediation_outcome={
+            "verification": {"remediation_verified": True, "trigger_signal_recovered": True}
+        }
+    )
+    node = _by_id(pipeline.build_graph(incident))["verify"]
+    assert node["status"] == "complete"
+
+
+def test_verify_reports_a_failed_recovery_distinctly():
+    incident = _incident(
+        remediation_outcome={
+            "verification": {
+                "remediation_verified": False,
+                "trigger_signal_recovered": False,
+                "reason": "the triggering signal had not recovered",
+            }
+        }
+    )
+    node = _by_id(pipeline.build_graph(incident))["verify"]
+    assert node["status"] == "failed"
+    assert "had not recovered" in " ".join(node["lines"])
 
 
 def test_an_abstention_is_shown_as_an_abstention_not_a_diagnosis():
