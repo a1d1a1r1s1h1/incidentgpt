@@ -62,7 +62,8 @@ def list_incidents(conn: psycopg.Connection, limit: int = 100) -> list[dict[str,
                    correlation_result->>'top_category' AS diagnosis,
                    correlation_result->>'top_score' AS top_score,
                    correlation_result->>'decision' AS decision,
-                   correlation_result->>'correlation_version' AS pipeline_version
+                   correlation_result->>'correlation_version' AS pipeline_version,
+                   remediation_plan
             FROM incidents
             ORDER BY detected_at DESC
             LIMIT %s
@@ -78,7 +79,7 @@ def get_incident(conn: psycopg.Connection, incident_id: str) -> dict[str, Any] |
             """
             SELECT incident_id, fingerprint, status, detected_at, enrichment_ticks,
                    scope, evidence_summary, correlation_result, evidence_pointers,
-                   evidence_snapshot_id
+                   evidence_snapshot_id, diagnosis, remediation_plan, remediation_outcome
             FROM incidents
             WHERE incident_id = %s
             """,

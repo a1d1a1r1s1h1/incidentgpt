@@ -448,10 +448,23 @@ def pipeline_stage(incident: dict[str, Any]) -> str:
     remediation is not built; they simply do not occur yet.
     """
     status = (incident.get("status") or "").lower()
+    # Checked before remediation_plan below, which otherwise stays
+    # truthy forever once a plan is ever computed -- without these, a
+    # rejected or already-resolved incident would keep reporting
+    # AWAITING APPROVAL, which is a different claim than what actually
+    # happened.
+    if status == "verified":
+        return "VERIFIED"
+    if status == "verification_failed":
+        return "VERIFICATION FAILED"
     if status in {"remediated", "verifying"}:
         return "VERIFYING"
     if status == "remediating":
         return "REMEDIATING"
+    if status == "remediation_failed":
+        return "REMEDIATION FAILED"
+    if status == "rejected":
+        return "REMEDIATION REJECTED"
 
     if incident.get("remediation_plan"):
         return "AWAITING APPROVAL"

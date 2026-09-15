@@ -215,6 +215,59 @@ def test_a_remediated_incident_reports_verifying():
     )
 
 
+def test_a_rejected_plan_does_not_perpetually_await_approval():
+    """Without an explicit status for this, a rejected incident would
+    fall back to remediation_plan being present and report AWAITING
+    APPROVAL forever -- that is a different claim than what actually
+    happened. "rejected" (not a separate spelling) so it lands in the
+    same TERMINAL_STATUSES partition_incidents already checks."""
+    assert (
+        triage.pipeline_stage(
+            {
+                "enrichment_ticks": 4,
+                "status": "rejected",
+                "remediation_plan": {"action": "restart_pod"},
+            }
+        )
+        == "REMEDIATION REJECTED"
+    )
+    assert "rejected" in triage.TERMINAL_STATUSES
+
+
+def test_a_failed_execution_is_reported_distinctly_from_still_remediating():
+    assert (
+        triage.pipeline_stage(
+            {
+                "enrichment_ticks": 4,
+                "status": "remediation_failed",
+                "remediation_plan": {"action": "restart_pod"},
+            }
+        )
+        == "REMEDIATION FAILED"
+    )
+
+
+def test_a_verified_incident_reports_verified():
+    assert (
+        triage.pipeline_stage(
+            {"enrichment_ticks": 4, "status": "verified", "remediation_plan": {"action": "x"}}
+        )
+        == "VERIFIED"
+    )
+
+
+def test_a_failed_verification_is_reported_distinctly_from_verified():
+    """The trigger signal not recovering (or a new critical symptom
+    appearing) must not read as the same outcome as a clean recovery --
+    this is what tells a responder the incident still needs them."""
+    assert (
+        triage.pipeline_stage(
+            {"enrichment_ticks": 4, "status": "verification_failed", "remediation_plan": {"action": "x"}}
+        )
+        == "VERIFICATION FAILED"
+    )
+
+
 # --- deduplication ---------------------------------------------------
 
 

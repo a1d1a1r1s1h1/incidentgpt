@@ -23,6 +23,8 @@ from incidentgpt.context.builder import ContextClients
 from incidentgpt.correlation import engine as correlation_engine
 from incidentgpt.correlation import repository as correlation_repository
 from incidentgpt.detector import repository as detector_repository
+from incidentgpt.remediation import planner as remediation_planner
+from incidentgpt.remediation import repository as remediation_repository
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,27 @@ def run_enrichment_tick(
             "top_score": correlation_result["top_score"],
         },
     )
+
+    # A recommendation only -- nothing here executes or auto-approves
+    # anything. Recomputed every tick against the freshest evidence for
+    # the same reason correlation is: a plan proposed at tick 1 can
+    # become wrong by tick 3, and this is a live read for a human to
+    # act on, not a decision being made on their behalf.
+    #
+    # Only written when there is an actual action: pipeline_stage()
+    # reads this column's mere presence as "a plan exists, awaiting
+    # approval", so persisting a no-action plan (abstained, or a
+    # category the catalog has nothing for) would misreport an
+    # incident as awaiting approval when there is nothing to approve.
+    # The Policy Engine's verdict is deliberately not computed or
+    # stored here -- it is cheap and pure, and is recomputed fresh
+    # wherever it is shown or acted on, against live cluster state
+    # rather than a snapshot that could go stale between ticks.
+    plan = remediation_planner.plan_remediation(
+        correlation_result.get("top_category"), scope or {}, summary
+    )
+    if plan.get("action"):
+        remediation_repository.update_remediation_plan(conn, incident_id, plan)
 
     conn.commit()
     return summary

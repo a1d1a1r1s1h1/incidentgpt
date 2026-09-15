@@ -64,6 +64,21 @@ REQUIRED_VERBS: dict[str, frozenset[str]] = {
 # a hard number rather than leaving it to whoever reviews individually.
 RATE_LIMIT = 3
 
+# What incidentgpt-core's own service account actually holds, per
+# action. Declared here rather than introspected live (no
+# SelfSubjectAccessReview call) -- must match
+# apps/core/incidentgpt/k8s/remediation-rbac.yaml exactly, or this
+# check reports a permission the RBAC manifest does not actually
+# grant. If the two drift apart, the real Kubernetes API server is
+# still the final word: the Execution Service's own dry-run would
+# reject the call and report it explicitly, rather than this constant
+# being the only thing standing in the way.
+GRANTED_VERBS: dict[str, set[str]] = {
+    "restart_pod": {"delete"},
+    "rollback_deployment": {"get", "list", "patch"},
+    "scale_replicas": {"get", "patch"},
+}
+
 ExtraCheck = Callable[[dict[str, Any], dict[str, Any]], list[str]]
 
 
