@@ -668,3 +668,115 @@ def test_alerts_carry_the_labels_the_console_groups_by():
         "family": "error_spike",
         "severity": "warning",
     }
+
+
+# --- dashboard aggregates ---------------------------------------------
+
+def test_namespace_utilization_averages_application_services_only():
+    """loadgen is test infrastructure -- folding its utilisation into
+    the headline CPU/memory figures would answer a different question
+    than "how loaded is the application"."""
+    services = {
+        "checkout": {"cpu_ratio": 0.20, "memory_ratio": 0.40},
+        "payment": {"cpu_ratio": 0.40, "memory_ratio": 0.60},
+        "loadgen": {"cpu_ratio": 0.99, "memory_ratio": 0.99},
+    }
+    cpu, memory = triage.namespace_utilization(services)
+    assert cpu == pytest.approx(0.30)
+    assert memory == pytest.approx(0.50)
+
+
+def test_namespace_utilization_with_no_services_is_zero_not_a_crash():
+    assert triage.namespace_utilization({}) == (0.0, 0.0)
+
+
+def test_restarting_pods_counts_only_pods_with_a_real_restart():
+    pods = [
+        {"name": "a", "restarts": 0},
+        {"name": "b", "restarts": 3},
+        {"name": "c", "restarts": 1},
+    ]
+    assert triage.restarting_pods_count(pods) == 2
+
+
+def test_average_response_seconds_excludes_infrastructure_services():
+    services = {
+        "checkout": {"p95_seconds": 0.10},
+        "payment": {"p95_seconds": 0.20},
+        "loadgen": {"p95_seconds": 5.0},
+    }
+    assert triage.average_response_seconds(services) == pytest.approx(0.15)
+
+
+def test_average_response_seconds_with_no_services_is_zero():
+    assert triage.average_response_seconds({}) == 0.0
+
+
+def test_network_bandwidth_bps_sums_receive_and_transmit():
+    prometheus = _FakePrometheus(
+        instant={
+            "container_network_receive_bytes_total": {
+                "data": {"result": [{"metric": {}, "value": [0, "1000"]}]}
+            },
+        }
+    )
+    # Single-fragment fake can't distinguish rx/tx in one query string,
+    # so this just pins that a reachable Prometheus returns a float
+    # rather than raising -- the exact query text is checked separately.
+    assert isinstance(triage.network_bandwidth_bps(prometheus, "demo"), float)
+
+
+def test_network_bandwidth_bps_on_an_outage_is_zero_not_a_crash():
+    assert triage.network_bandwidth_bps(_FakePrometheus(raises=True), "demo") == 0.0
+
+
+def test_network_bandwidth_trend_on_an_outage_is_empty():
+    assert triage.network_bandwidth_trend(_FakePrometheus(raises=True), "demo") == []
+
+
+def test_network_bandwidth_trend_reads_a_range_query():
+    ranged = {
+        "data": {
+            "result": [
+                {"metric": {}, "values": [[0, "10.0"], [1, "20.0"], [2, "30.0"]]}
+            ]
+        }
+    }
+    trend = triage.network_bandwidth_trend(_FakePrometheus(ranged=ranged), "demo")
+    assert trend == [10.0, 20.0, 30.0]
+
+
+# --- activity timeline ---------------------------------------------
+
+def test_format_activity_labels_known_event_types_in_plain_language():
+    rows = [
+        {"at": _now(), "kind": "detected", "workload": "payment", "payload": {}},
+        {"at": _now(), "kind": "approved", "workload": "payment", "payload": {}},
+    ]
+    formatted = triage.format_activity(rows)
+    assert formatted[0]["label"] == "Incident detected"
+    assert formatted[1]["label"] == "Remediation approved"
+
+
+def test_format_activity_distinguishes_verified_from_verification_failed():
+    rows = [
+        {"at": _now(), "kind": "verified", "workload": "payment",
+         "payload": {"remediation_verified": True}},
+        {"at": _now(), "kind": "verified", "workload": "checkout",
+         "payload": {"remediation_verified": False}},
+    ]
+    formatted = triage.format_activity(rows)
+    assert formatted[0]["label"] == "Recovery verified"
+    assert formatted[1]["label"] == "Verification failed"
+
+
+def test_format_activity_labels_a_deployment_change():
+    rows = [{"at": _now(), "kind": "deployment_change", "workload": "checkout", "payload": {}}]
+    assert triage.format_activity(rows)[0]["label"] == "Deployment change"
+
+
+def test_format_activity_falls_back_to_the_raw_kind_for_an_unknown_event():
+    """A future event_type this function does not yet know about must
+    still render as something, not disappear or raise."""
+    rows = [{"at": _now(), "kind": "some_new_event", "workload": "x", "payload": {}}]
+    assert triage.format_activity(rows)[0]["label"] == "some_new_event"

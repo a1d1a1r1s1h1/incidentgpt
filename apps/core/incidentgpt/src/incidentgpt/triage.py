@@ -226,6 +226,59 @@ def active_alerts(prometheus: Any, namespace: str) -> list[dict[str, str]]:
     return alerts
 
 
+# Network is reported per-pod, not per-container -- the sandbox owns
+# the network namespace, so cAdvisor's container_network_* metrics
+# carry no meaningful container label the way cpu/memory do. Summed
+# across the whole namespace rather than split by service: bandwidth
+# is the one figure here that is naturally a whole-namespace quantity
+# (an aggregate KPI), not a per-service health signal.
+_NETWORK_BANDWIDTH_QUERY = (
+    'sum(rate(container_network_receive_bytes_total{{namespace="{ns}"}}[2m])) '
+    '+ sum(rate(container_network_transmit_bytes_total{{namespace="{ns}"}}[2m]))'
+)
+
+
+def network_bandwidth_bps(prometheus: Any, namespace: str) -> float:
+    """Combined receive+transmit bytes/sec across the namespace. 0.0 on
+    an outage, the same "no data is legible, a fabricated number is
+    not" rule service_health already follows -- never distinguishable
+    from a genuinely idle network, which is why the caller pairs this
+    with the same alerting/health signals rather than trusting 0 alone."""
+    try:
+        payload = prometheus.query(_NETWORK_BANDWIDTH_QUERY.format(ns=namespace))
+    except Exception:
+        return 0.0
+    for series in (payload or {}).get("data", {}).get("result", []):
+        value = series.get("value")
+        if value and len(value) >= 2:
+            try:
+                return float(value[1])
+            except (TypeError, ValueError):
+                return 0.0
+    return 0.0
+
+
+def network_bandwidth_trend(prometheus: Any, namespace: str, minutes: int = 10) -> list[float]:
+    end = datetime.datetime.now(datetime.timezone.utc)
+    start = end - datetime.timedelta(minutes=minutes)
+    try:
+        payload = prometheus.query_range(
+            _NETWORK_BANDWIDTH_QUERY.format(ns=namespace), start, end, step="30s"
+        )
+    except Exception:
+        return []
+    for series in (payload or {}).get("data", {}).get("result", []):
+        points = []
+        for _timestamp, raw in series.get("values", []):
+            try:
+                points.append(float(raw))
+            except (TypeError, ValueError):
+                continue
+        if points:
+            return points
+    return []
+
+
 def format_age(created_at: datetime.datetime | None) -> str:
     """Age at the precision a responder cares about.
 
@@ -385,6 +438,37 @@ def service_totals(
         1 for name, metrics in application.items() if service_state(name, metrics, alerts) == "ok"
     )
     return healthy, len(application)
+
+
+def namespace_utilization(services: dict[str, dict[str, float]]) -> tuple[float, float]:
+    """(avg cpu_ratio, avg memory_ratio) across application services.
+
+    An average, not a sum: each service's ratio is already relative to
+    its own limit, so summing them would answer "how many limits'
+    worth of CPU in total" -- a number with no natural ceiling and no
+    obvious meaning -- rather than "how loaded is the application".
+    """
+    application = {
+        name: metrics for name, metrics in services.items() if not is_infrastructure_service(name)
+    }
+    if not application:
+        return (0.0, 0.0)
+    cpu = sum(metrics.get("cpu_ratio", 0.0) for metrics in application.values()) / len(application)
+    memory = sum(metrics.get("memory_ratio", 0.0) for metrics in application.values()) / len(application)
+    return (cpu, memory)
+
+
+def average_response_seconds(services: dict[str, dict[str, float]]) -> float:
+    application = {
+        name: metrics for name, metrics in services.items() if not is_infrastructure_service(name)
+    }
+    if not application:
+        return 0.0
+    return sum(metrics.get("p95_seconds", 0.0) for metrics in application.values()) / len(application)
+
+
+def restarting_pods_count(pods: list[dict[str, Any]]) -> int:
+    return sum(1 for pod in pods if (pod.get("restarts") or 0) > 0)
 
 
 def overall_state(
@@ -579,3 +663,44 @@ def partition_incidents(
         else:
             past.append({**incident, "aged_out": True})
     return active, past
+
+
+# --- recent activity ---------------------------------------------------
+
+# Only the event types worth a responder's glance on a global feed --
+# "context_built" and every intermediate "correlated" tick fire far too
+# often per incident to belong in a summary of recent activity, so they
+# are deliberately absent rather than shown at that volume.
+ACTIVITY_LABELS: dict[str, str] = {
+    "detected": "Incident detected",
+    "approved": "Remediation approved",
+    "rejected": "Remediation rejected",
+    "remediation_executed": "Remediation executed",
+    "deployment_change": "Deployment change",
+}
+
+
+def format_activity(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Plain-language labels for the activity feed.
+
+    "verified" is the one event type whose label depends on its own
+    payload rather than a fixed string -- a recovered incident and a
+    failed one are different news, not the same event worded the same
+    way. An event type this function does not recognise falls back to
+    its raw kind rather than disappearing from the feed or raising --
+    a future event type showing up unlabelled is a prompt to add a
+    label, not a reason to hide that anything happened at all.
+    """
+    formatted = []
+    for row in rows:
+        kind = row.get("kind")
+        if kind == "verified":
+            label = (
+                "Recovery verified"
+                if (row.get("payload") or {}).get("remediation_verified")
+                else "Verification failed"
+            )
+        else:
+            label = ACTIVITY_LABELS.get(kind, kind)
+        formatted.append({"at": row.get("at"), "label": label, "workload": row.get("workload")})
+    return formatted

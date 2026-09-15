@@ -73,6 +73,69 @@ def list_incidents(conn: psycopg.Connection, limit: int = 100) -> list[dict[str,
         return cursor.fetchall()
 
 
+def list_recent_activity(
+    conn: psycopg.Connection, namespace: str, limit: int = 20
+) -> list[dict[str, Any]]:
+    """A global feed, newest first, blending two genuinely different
+    tables: incident_events (this pipeline's own audit trail) and
+    k8s_resource_events (the Watcher's raw record of Deployment
+    changes -- "deployment change" is not something the detection
+    pipeline itself ever logs an event for, since a rollout is not by
+    itself an incident).
+
+    The deployment-change side is deduplicated by comparing each row's
+    image list against the previous row for the *same* Deployment
+    (LAG), not shown for every row that merely exists. A Watcher watch
+    reconnecting re-observes every Deployment's current state as if it
+    were new, and without this check that reconnect alone flooded this
+    feed with dozens of same-second "changes" that changed nothing --
+    found live, testing this function, immediately after this session's
+    own Docker restart triggered exactly that reconnect.
+
+    event_type on the incident side is filtered to the ones
+    triage.ACTIVITY_LABELS actually knows how to phrase -- context_built
+    and every intermediate correlated tick fire far more often per
+    incident than belongs in a summary view, not a full audit log.
+    """
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            (
+                SELECT ie.occurred_at AS at, ie.event_type AS kind,
+                       COALESCE(i.scope->>'deployment', i.fingerprint) AS workload,
+                       ie.payload AS payload
+                FROM incident_events ie
+                JOIN incidents i ON i.incident_id = ie.incident_id
+                WHERE ie.event_type IN ('detected', 'approved', 'rejected', 'remediation_executed', 'verified')
+                ORDER BY ie.occurred_at DESC
+                LIMIT %(limit)s
+            )
+            UNION ALL
+            (
+                SELECT "timestamp" AS at, 'deployment_change' AS kind,
+                       resource_name AS workload,
+                       jsonb_build_object('images', observed_state->'images') AS payload
+                FROM (
+                    SELECT "timestamp", resource_name, observed_state,
+                           LAG(observed_state) OVER (
+                               PARTITION BY resource_name ORDER BY "timestamp"
+                           ) AS prev_state
+                    FROM k8s_resource_events
+                    WHERE namespace = %(namespace)s AND resource_kind = 'Deployment'
+                ) diffed
+                WHERE prev_state IS NULL
+                   OR observed_state->>'images' IS DISTINCT FROM prev_state->>'images'
+                ORDER BY "timestamp" DESC
+                LIMIT %(limit)s
+            )
+            ORDER BY at DESC
+            LIMIT %(limit)s
+            """,
+            {"limit": limit, "namespace": namespace},
+        )
+        return cursor.fetchall()
+
+
 def get_incident(conn: psycopg.Connection, incident_id: str) -> dict[str, Any] | None:
     with conn.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
