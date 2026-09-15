@@ -14,6 +14,9 @@ dependencies = [
     "kubernetes==31.0.0",
     "httpx==0.27.2",
     "anthropic>=0.69.0",
+    # Approve/Reject/Verify are plain HTML forms (no client-side JS in
+    # this UI), which FastAPI needs this to parse.
+    "python-multipart==0.0.12",
 ]
 
 [tool.hatch.build.targets.wheel]

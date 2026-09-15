@@ -1,0 +1,54 @@
+# Execution Service permissions -- separate from and narrower than
+# incidentgpt-core-demo-reader in rbac.yaml, which is read-only. This
+# is the only Role in the whole RBAC surface that can change cluster
+# state, and it grants exactly the verbs policy.engine.GRANTED_VERBS
+# declares (that constant documents what this file grants; this file
+# is what the API server actually enforces, so if they ever drift,
+# this file wins and a call the constant claimed was safe would fail
+# with an explicit 403 rather than silently succeeding beyond it).
+#
+# Bound to the same ServiceAccount as the reader Role
+# (incidentgpt-core), not a second one: it is the same pod making
+# both kinds of call, and Kubernetes RBAC additively unions every Role
+# bound to one identity, so a second Role scoped to only these verbs
+# narrows the grant the same way a second ServiceAccount would,
+# without the extra moving part of switching which identity the
+# Deployment runs as.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: incidentgpt-core-demo-remediator
+  namespace: demo
+rules:
+  # restart_pod
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["delete"]
+  # rollback_deployment: find the previous revision (replicasets),
+  # then patch the Deployment's pod template to match it.
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "patch"]
+  # scale_replicas, and the live replica-count read the approval route
+  # takes right before planning one. The scale subresource is a
+  # distinct resource for RBAC purposes from the deployments rule above.
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: incidentgpt-core-demo-remediator-binding
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: incidentgpt-core
+    namespace: incidentgpt
+roleRef:
+  kind: Role
+  name: incidentgpt-core-demo-remediator
+  apiGroup: rbac.authorization.k8s.io

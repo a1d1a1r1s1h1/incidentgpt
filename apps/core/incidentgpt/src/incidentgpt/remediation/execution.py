@@ -26,6 +26,7 @@ catch, and never a result that could be mistaken for success.
 """
 from __future__ import annotations
 
+import datetime
 from typing import Any
 
 from kubernetes.client.rest import ApiException
@@ -44,6 +45,10 @@ def _outcome(action: str | None, target: str | None, namespace: str, **fields: A
         "dry_run_ok": None,
         "error": None,
         "detail": {},
+        # Recorded even on failure -- a failed attempt still happened at
+        # a specific time, and Verification needs to know where its
+        # "after" window starts.
+        "executed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
     base.update(fields)
     return base

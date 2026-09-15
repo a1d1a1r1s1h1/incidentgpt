@@ -3,7 +3,9 @@
 Server-rendered HTML with no build step, no bundler and no separate
 deployable -- it is reachable through the same port-forward as the API.
 The design calls the frontend "thin"; this is the incident/diagnosis
-half of it. The approval gate arrives with remediation in Phase 12.
+half of it, plus the Phase 12 human approval gate: plain HTML forms
+posting to /remediation/approve, /reject and /verify, with no
+client-side JS to intercept or auto-submit them.
 
 What it is actually for: a hypothesis_score is meant to be explainable,
 and "0.35" on its own is not an explanation. Every view here shows the
@@ -20,18 +22,26 @@ import json
 import os
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Form, HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from kubernetes import client as k8s_client
 
 from incidentgpt import db, narrative, pipeline, triage
-from incidentgpt.context.clients import PrometheusClient
+from incidentgpt.context import builder as context_builder
+from incidentgpt.context.builder import ContextClients
+from incidentgpt.context.clients import LokiClient, PrometheusClient, TempoClient
 from incidentgpt.detector import repository
+from incidentgpt.policy import engine as policy_engine
+from incidentgpt.remediation import execution as remediation_execution
+from incidentgpt.remediation import planner as remediation_planner
+from incidentgpt.remediation import repository as remediation_repository
+from incidentgpt.verification import engine as verification_engine
 
 router = APIRouter()
 
 _core_v1_client: Any = None
+_apps_v1_client: Any = None
 
 
 def core_v1() -> Any:
@@ -50,6 +60,15 @@ def core_v1() -> Any:
     if _core_v1_client is None:
         _core_v1_client = k8s_client.CoreV1Api()
     return _core_v1_client
+
+
+def apps_v1() -> Any:
+    """Same lazy-build reasoning as core_v1() -- needed for
+    scale_replicas and rollback_deployment, which act on Deployments."""
+    global _apps_v1_client
+    if _apps_v1_client is None:
+        _apps_v1_client = k8s_client.AppsV1Api()
+    return _apps_v1_client
 
 _STYLE = """
 :root {
@@ -170,9 +189,18 @@ tr:hover td { background: var(--card); }
 .icard .links a { font-size: 12px; text-decoration: none; padding: 4px 10px;
   border: 1px solid var(--line); border-radius: 6px; }
 .icard .links a:hover { border-color: var(--accent); }
-.approve { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
+.approve { margin-top: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.approve input { font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--bg); color: inherit; width: 140px; }
 .approve button { font: inherit; font-size: 12px; padding: 5px 14px; border-radius: 6px;
-  border: 1px solid var(--line); background: transparent; color: inherit; }
+  border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+.approve button:hover { border-color: var(--accent); }
+.approve button.reject { border-color: var(--bad); color: var(--bad); }
+.approve a.review { font-size: 12px; text-decoration: none; padding: 5px 14px;
+  border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); }
+.denied { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--bad);
+  border-radius: 8px; font-size: 12px; }
+.denied ul { margin: 6px 0 0; padding-left: 18px; }
 .resolved { font-size: 12px; }
 .resolved td { padding: 6px 12px; }
 .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
@@ -253,10 +281,9 @@ tr:hover td { background: var(--card); }
   border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.025);
   transition: border-color .18s ease, background .18s ease; }
 .ws-links a:hover { border-color: rgba(139,160,255,0.5); background: rgba(139,160,255,0.08); }
-.ws-approve { display: flex; gap: 8px; }
-.ws-approve button { flex: 1; font: inherit; font-size: 12px; padding: 9px;
-  border-radius: 9px; border: 1px solid rgba(255,255,255,0.09);
-  background: rgba(255,255,255,0.025); color: #6d739a; }
+.ws-remediation { margin-top: 4px; }
+.ws-remediation p { font-size: 12.5px; color: #c3c7de; margin: 6px 0; }
+.ws-remediation code { font-family: var(--mono); }
 .ws-note { color: #6d739a; font-size: 11.5px; line-height: 1.6; margin-top: 9px; }
 .err { border-left: 3px solid var(--bad); padding: 10px 14px; background: var(--card);
   border-radius: 0 8px 8px 0; font-size: 13px; }
@@ -409,12 +436,182 @@ def _evidence_table(summary: dict[str, Any]) -> str:
     )
 
 
+# --- remediation (Phase 12) -----------------------------------------------------
+
+
+def _plan_and_policy(conn: Any, incident: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Always recomputed against live state, never trusted from a
+    stale render -- the same posture Execution already takes toward
+    its own caller. The one live read this adds beyond what the
+    incident row already carries: current replica count, for a
+    cpu_throttling plan, so an eventual scale_replicas target reflects
+    the Deployment as it is right now rather than a stale enrichment
+    tick's snapshot (or the Planner's conservative default of 1)."""
+    scope = dict(incident.get("scope") or {})
+    correlation = incident.get("correlation_result") or {}
+    category = correlation.get("top_category")
+
+    if category == "cpu_throttling" and scope.get("deployment"):
+        try:
+            deployment = apps_v1().read_namespaced_deployment(scope["deployment"], NAMESPACE)
+            scope["current_replicas"] = deployment.spec.replicas
+        except Exception:
+            pass  # falls back to the Planner's own conservative default
+
+    plan = remediation_planner.plan_remediation(category, scope, incident.get("evidence_summary"))
+    attempts = remediation_repository.count_remediation_attempts(conn, incident["incident_id"])
+    policy_decision = policy_engine.evaluate(
+        {"scope": scope}, plan, granted_verbs=policy_engine.GRANTED_VERBS, recent_attempts=attempts
+    )
+    return plan, policy_decision, attempts
+
+
+def _remediation_section(incident: dict[str, Any], plan: dict[str, Any], policy_decision: dict[str, Any]) -> str:
+    incident_id = _esc(incident["incident_id"])
+    outcome = incident.get("remediation_outcome") or {}
+    approval = outcome.get("approval")
+    execution = outcome.get("execution")
+    verification = outcome.get("verification")
+
+    if not plan.get("action"):
+        reason = plan.get("no_action_reason") or "No diagnosis has converged yet."
+        return f"<h2>Remediation</h2><p class='note'>{_esc(reason)}</p>"
+
+    plan_html = (
+        f"<p><strong>{_esc(plan['action'])}</strong> &rarr; "
+        f"<code>{_esc(plan.get('target') or '?')}</code> "
+        f"&middot; risk {_esc(plan['risk_level'])}</p>"
+        f"<p class='note'>{_esc(plan['rationale'])}</p>"
+    )
+
+    if approval is None:
+        if policy_decision["allowed"]:
+            action_html = (
+                f"<form method='post' action='/ui/incidents/{incident_id}/remediation/approve' class='approve'>"
+                "<input name='actor' placeholder='Your name' required maxlength='80'>"
+                "<button type='submit'>Approve</button></form>"
+                f"<form method='post' action='/ui/incidents/{incident_id}/remediation/reject' class='approve'>"
+                "<input name='actor' placeholder='Your name' required maxlength='80'>"
+                "<button type='submit' class='reject'>Reject</button></form>"
+            )
+        else:
+            violations = "".join(f"<li>{_esc(v)}</li>" for v in policy_decision["violations"])
+            action_html = f"<div class='denied'><strong>Policy denied:</strong><ul>{violations}</ul></div>"
+        return f"<h2>Remediation</h2>{plan_html}{action_html}"
+
+    if approval.get("decision") == "rejected":
+        return (
+            f"<h2>Remediation</h2>{plan_html}"
+            f"<p class='note'>Rejected by {_esc(approval.get('actor_id'))}.</p>"
+        )
+
+    execution_html = (
+        f"<p><strong>Applied</strong> by {_esc(approval.get('actor_id'))}"
+        f"{'' if execution and execution.get('applied') else ' &mdash; execution failed: ' + _esc((execution or {}).get('error'))}"
+        "</p>"
+    )
+
+    verify_html = ""
+    if execution and execution.get("applied") and verification is None:
+        verify_html = (
+            f"<form method='post' action='/ui/incidents/{incident_id}/remediation/verify'>"
+            "<button type='submit'>Verify now</button></form>"
+            "<p class='note'>Compares the triggering evidence to a fresh read, right now, "
+            "against the same feature the diagnosis was scored on.</p>"
+        )
+    elif verification is not None:
+        verdict = "Verified" if verification.get("remediation_verified") else "Not verified"
+        verify_html = f"<p class='note'><strong>{_esc(verdict)}:</strong> {_esc(verification.get('reason') or 'trigger signal recovered, no new critical alerts')}</p>"
+
+    return f"<h2>Remediation</h2>{plan_html}{execution_html}{verify_html}"
+
+
+@router.post("/ui/incidents/{incident_id}/remediation/approve")
+def approve_remediation(incident_id: str, actor: str = Form(...)) -> RedirectResponse:
+    actor = actor.strip() or "unknown"
+    with db.get_connection() as conn:
+        incident = repository.get_incident(conn, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+
+        plan, policy_decision, _attempts = _plan_and_policy(conn, incident)
+        if not plan.get("action"):
+            raise HTTPException(status_code=409, detail="no actionable remediation plan for this incident")
+        if not policy_decision["allowed"]:
+            raise HTTPException(
+                status_code=403, detail="policy denied: " + "; ".join(policy_decision["violations"])
+            )
+
+        outcome = remediation_execution.apply_action(apps_v1(), core_v1(), NAMESPACE, plan)
+        # Snapshotted now, not read back later: Alertmanager does not
+        # keep a history of what was firing at an arbitrary past
+        # moment, so "what was firing right before remediation" only
+        # exists if it is captured at the moment remediation happens.
+        outcome["pre_alerts"] = triage.active_alerts(PrometheusClient(PROMETHEUS_URL), NAMESPACE)
+        remediation_repository.record_execution(conn, incident_id, actor, plan, policy_decision, outcome)
+        conn.commit()
+    return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
+
+
+@router.post("/ui/incidents/{incident_id}/remediation/reject")
+def reject_remediation(incident_id: str, actor: str = Form(...)) -> RedirectResponse:
+    actor = actor.strip() or "unknown"
+    with db.get_connection() as conn:
+        incident = repository.get_incident(conn, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+
+        plan, policy_decision, _attempts = _plan_and_policy(conn, incident)
+        remediation_repository.record_rejection(conn, incident_id, actor, plan, policy_decision)
+        conn.commit()
+    return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
+
+
+@router.post("/ui/incidents/{incident_id}/remediation/verify")
+def verify_remediation_route(incident_id: str) -> RedirectResponse:
+    with db.get_connection() as conn:
+        incident = repository.get_incident(conn, incident_id)
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+
+        outcome = incident.get("remediation_outcome") or {}
+        execution_outcome = outcome.get("execution")
+        if not execution_outcome or not execution_outcome.get("applied"):
+            raise HTTPException(status_code=409, detail="nothing has been successfully executed yet")
+
+        scope = incident.get("scope") or {}
+        category = (incident.get("correlation_result") or {}).get("top_category")
+        executed_at = datetime.datetime.fromisoformat(execution_outcome["executed_at"])
+        now = datetime.datetime.now(datetime.timezone.utc)
+
+        # Rebuilt the same way every other evidence window in this
+        # system is built -- not a second, parallel query path that
+        # could drift from the one the diagnosis itself was scored on.
+        _raw, post_summary, _pointers = context_builder.build_context(
+            context_clients(), conn, scope, executed_at, now=now
+        )
+        post_alerts = triage.active_alerts(PrometheusClient(PROMETHEUS_URL), NAMESPACE)
+
+        verification = verification_engine.verify_remediation(
+            category,
+            incident.get("evidence_summary"),
+            post_summary,
+            pre_alerts=outcome.get("pre_alerts") or [],
+            post_alerts=post_alerts,
+            verification_window_seconds=max(0, int((now - executed_at).total_seconds())),
+        )
+        remediation_repository.record_verification(conn, incident_id, verification)
+        conn.commit()
+    return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
+
+
 @router.get("/ui/incidents/{incident_id}", response_class=HTMLResponse)
 def incident_detail(incident_id: str) -> HTMLResponse:
     with db.get_connection() as conn:
         incident = repository.get_incident(conn, incident_id)
-    if incident is None:
-        raise HTTPException(status_code=404, detail="incident not found")
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+        plan, policy_decision, _attempts = _plan_and_policy(conn, incident)
 
     scope = incident.get("scope") or {}
     correlation = incident.get("correlation_result") or {}
@@ -448,6 +645,7 @@ def incident_detail(incident_id: str) -> HTMLResponse:
         f"{_hypotheses_table(correlation)}"
         "<h2>Evidence summary</h2>"
         f"{_evidence_table(incident.get('evidence_summary') or {})}"
+        f"{_remediation_section(incident, plan, policy_decision)}"
     )
     return _page(f"Incident - {title}", body)
 
@@ -458,6 +656,27 @@ NAMESPACE = os.environ.get("DEMO_NAMESPACE", "demo")
 PROMETHEUS_URL = os.environ.get(
     "PROMETHEUS_URL", "http://kps-kube-prometheus-stack-prometheus.monitoring:9090"
 )
+LOKI_URL = os.environ.get("LOKI_URL", "http://loki.monitoring:3100")
+TEMPO_BASE_URL = os.environ.get("TEMPO_BASE_URL", "http://tempo.monitoring:3200")
+
+_context_clients: ContextClients | None = None
+
+
+def context_clients() -> ContextClients:
+    """Same lazy-build reasoning as core_v1()/apps_v1() -- a separate
+    bundle from api/app.py's own, since app.py imports this module and
+    reaching back for its instance would be circular. Only used by
+    Verification's post-remediation evidence rebuild; the triage views
+    above talk to Prometheus directly, without needing logs or traces."""
+    global _context_clients
+    if _context_clients is None:
+        _context_clients = ContextClients(
+            prometheus=PrometheusClient(PROMETHEUS_URL),
+            loki=LokiClient(LOKI_URL),
+            tempo=TempoClient(TEMPO_BASE_URL),
+            k8s_core=core_v1(),
+        )
+    return _context_clients
 
 
 def _sparkline(points: list[float], width: int = 200, height: int = 26) -> str:
@@ -766,9 +985,8 @@ def _active_incidents(incidents: list[dict[str, Any]]) -> str:
             f"<a href='/ui/incidents/{_esc(incident['incident_id'])}'>Evidence table</a>"
         )
         approve = (
-            "<div class='approve'><button disabled>Approve</button>"
-            "<button disabled>Reject</button>"
-            "<span class='note'>Remediation is not built yet (Phase 12)</span></div>"
+            f"<div class='approve'><a class='review' "
+            f"href='/ui/incidents/{_esc(incident['incident_id'])}'>Review &amp; approve &rarr;</a></div>"
             if stage == "AWAITING APPROVAL"
             else ""
         )
@@ -921,7 +1139,7 @@ def _nodes_html(nodes: list) -> str:
     return lanes + "".join(cards)
 
 
-def _panel(incident: dict[str, Any], story: dict[str, Any]) -> str:
+def _panel(incident: dict[str, Any], story: dict[str, Any], plan: dict[str, Any], policy_decision: dict[str, Any]) -> str:
     scope = incident.get("scope") or {}
     correlation = incident.get("correlation_result") or {}
     verdict = story["verdict"]
@@ -966,11 +1184,7 @@ def _panel(incident: dict[str, Any], story: dict[str, Any]) -> str:
         f"<h2>Evidence</h2><ul>{findings or '<li>No evidence extracted.</li>'}</ul>"
         f"{against_html}"
         f"<h2>Recommended</h2><p class='ws-sub'>{_esc(verdict['next_step'])}</p>"
-        "<div class='ws-approve'><button disabled>Approve</button>"
-        "<button disabled>Reject</button></div>"
-        "<p class='ws-note'>Remediation planning, the policy gate and execution "
-        "arrive in Phase 12. These controls are inert because there is nothing "
-        "yet to approve.</p>"
+        f"<div class='ws-remediation'>{_remediation_section(incident, plan, policy_decision)}</div>"
         "<h2>Investigate</h2><div class='ws-links'>"
         f"<a href='{_esc(triage.grafana_metrics_url(NAMESPACE, pods, detected))}' "
         "target='_blank' rel='noopener'>Metrics</a>"
@@ -990,10 +1204,11 @@ def _panel(incident: dict[str, Any], story: dict[str, Any]) -> str:
 def investigation_workspace(incident_id: str) -> HTMLResponse:
     with db.get_connection() as conn:
         incident = repository.get_incident(conn, incident_id)
-    if incident is None:
-        raise HTTPException(status_code=404, detail="incident not found")
+        if incident is None:
+            raise HTTPException(status_code=404, detail="incident not found")
+        plan, policy_decision, recent_attempts = _plan_and_policy(conn, incident)
 
-    graph = pipeline.build_graph(incident)
+    graph = pipeline.build_graph(incident, recent_attempts=recent_attempts)
     nodes = {node["id"]: node for node in graph["nodes"]}
     story = narrative.summarise(
         incident.get("scope"),
@@ -1013,6 +1228,6 @@ def investigation_workspace(incident_id: str) -> HTMLResponse:
         "<div class='ws-canvas'><div class='ws-inner'>"
         f"{_wire(nodes, graph['edges'])}{_nodes_html(graph['nodes'])}"
         "</div></div>"
-        f"{_panel(incident, story)}"
+        f"{_panel(incident, story, plan, policy_decision)}"
         "</div></body></html>"
     )
