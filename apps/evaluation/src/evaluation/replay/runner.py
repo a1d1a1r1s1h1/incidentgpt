@@ -16,6 +16,8 @@ import json
 import pathlib
 from typing import Any
 
+import httpx
+
 from evaluation.replay import configurations, loader
 from evaluation.scoring import trial as trial_scoring
 
@@ -90,6 +92,27 @@ def load_local_trials(trials_dir: pathlib.Path) -> list[dict[str, Any]]:
     ]
 
 
+def _excluded_record(
+    trial_record: dict[str, Any], configuration: str, reason: str
+) -> dict[str, Any]:
+    return {
+        "trial_id": f"REPLAY-{trial_record['trial_id']}-{configuration}",
+        "replayed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "replay_of": {
+            "trial_id": trial_record["trial_id"],
+            "evidence_snapshot_id": trial_record.get("evidence_snapshot_id"),
+            "original_configuration": trial_record.get("pipeline", {}).get("configuration"),
+        },
+        "ground_truth": trial_record["ground_truth"],
+        "pipeline": {"configuration": configuration},
+        "correlation_result": None,
+        "diagnosis": None,
+        "excluded": True,
+        "excluded_reason": reason,
+        "scoring": None,
+    }
+
+
 def replay_all(
     trials_dir: pathlib.Path,
     snapshots_dir: pathlib.Path,
@@ -98,9 +121,10 @@ def replay_all(
     reasoning_engine: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Replays every locally recorded trial. A trial whose snapshot is
-    missing locally is recorded as excluded rather than aborting the
-    whole run -- one un-copied snapshot must not cost every other
-    trial's result."""
+    missing locally, or whose LLM provider request fails outright (a
+    real risk across a multi-hour run against a local model), is
+    recorded as excluded rather than aborting the whole run -- one bad
+    trial must not cost every other trial's already-computed result."""
     records = []
     for trial_record in load_local_trials(trials_dir):
         try:
@@ -110,25 +134,12 @@ def replay_all(
                 )
             )
         except FileNotFoundError as error:
+            records.append(_excluded_record(trial_record, configuration, str(error)))
+        except httpx.HTTPError as error:
             records.append(
-                {
-                    "trial_id": f"REPLAY-{trial_record['trial_id']}-{configuration}",
-                    "replayed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "replay_of": {
-                        "trial_id": trial_record["trial_id"],
-                        "evidence_snapshot_id": trial_record.get("evidence_snapshot_id"),
-                        "original_configuration": trial_record.get("pipeline", {}).get(
-                            "configuration"
-                        ),
-                    },
-                    "ground_truth": trial_record["ground_truth"],
-                    "pipeline": {"configuration": configuration},
-                    "correlation_result": None,
-                    "diagnosis": None,
-                    "excluded": True,
-                    "excluded_reason": str(error),
-                    "scoring": None,
-                }
+                _excluded_record(
+                    trial_record, configuration, f"LLM provider request failed: {error}"
+                )
             )
     return records
 

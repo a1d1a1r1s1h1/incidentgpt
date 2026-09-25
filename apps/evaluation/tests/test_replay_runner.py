@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 
+import httpx
+
 from evaluation.replay import configurations, runner
 
 
@@ -103,6 +105,41 @@ def test_a_missing_local_snapshot_excludes_that_trial_without_aborting_the_run(t
     assert by_id["TRIAL-0001"]["excluded"] is False
     assert by_id["TRIAL-0002"]["excluded"] is True
     assert "EVT-missing-v1" in by_id["TRIAL-0002"]["excluded_reason"]
+
+
+class _TimingOutEngine:
+    """A double for a real provider that has gone unreachable mid-run --
+    a live model timeout, not a bug in this code."""
+
+    def reason(self, scope, evidence_summary, correlation_result):
+        raise httpx.ReadTimeout("timed out")
+
+
+def test_a_provider_timeout_excludes_that_trial_without_aborting_the_run(tmp_path):
+    """A multi-hour replay run against a local model will hit a slow or
+    unreachable request eventually. One such trial must not cost every
+    other trial's already-computed result, the same posture already
+    taken for a missing snapshot."""
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    other_trial = {**MEMORY_TRIAL, "trial_id": "TRIAL-0002"}
+    (tmp_path / "trials").mkdir()
+    for trial in (MEMORY_TRIAL, other_trial):
+        (tmp_path / "trials" / f"{trial['trial_id']}.json").write_text(
+            json.dumps(trial), encoding="utf-8"
+        )
+
+    records = runner.replay_all(
+        tmp_path / "trials",
+        tmp_path,
+        configurations.LLM_ONLY,
+        reasoning_engine=_TimingOutEngine(),
+    )
+
+    assert len(records) == 2
+    for record in records:
+        assert record["excluded"] is True
+        assert "timed out" in record["excluded_reason"]
+        assert record["scoring"] is None
 
 
 def test_write_replay_record_round_trips_through_json(tmp_path):

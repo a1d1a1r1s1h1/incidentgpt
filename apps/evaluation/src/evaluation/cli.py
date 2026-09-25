@@ -221,7 +221,12 @@ def main(argv: list[str] | None = None) -> int:
             from incidentgpt.reasoning.provider import OllamaProvider
 
             reasoning_engine = ReasoningEngine(
-                OllamaProvider(model=args.ollama_model),
+                # Replay has no live-triage latency budget, and a
+                # reasoning turn's context grows with each evidence
+                # drill-down -- 300s (the provider's live-use default)
+                # has been observed to time out mid-run on this hardware
+                # once a turn's context gets long enough.
+                OllamaProvider(model=args.ollama_model, timeout_seconds=900.0),
                 knowledge_index=_knowledge_index_for(args.configuration),
             )
 
