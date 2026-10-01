@@ -107,6 +107,64 @@ def test_a_missing_local_snapshot_excludes_that_trial_without_aborting_the_run(t
     assert "EVT-missing-v1" in by_id["TRIAL-0002"]["excluded_reason"]
 
 
+def test_replay_all_persists_each_record_to_disk_when_given_an_output_dir(tmp_path):
+    """A multi-hour run against a local model can be killed by anything
+    from a driver hiccup to the host app restarting. Persisting only
+    matters if it happens before the whole batch is done -- this pins
+    that replay_all itself writes, not just the CLI after the fact."""
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    other_trial = {**MEMORY_TRIAL, "trial_id": "TRIAL-0002"}
+    (tmp_path / "trials").mkdir()
+    for trial in (MEMORY_TRIAL, other_trial):
+        (tmp_path / "trials" / f"{trial['trial_id']}.json").write_text(
+            json.dumps(trial), encoding="utf-8"
+        )
+    output_dir = tmp_path / "out"
+
+    records = runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.RULES_ONLY, output_dir=output_dir
+    )
+
+    for record in records:
+        path = output_dir / f"{record['trial_id']}.json"
+        assert path.exists()
+        assert json.loads(path.read_text(encoding="utf-8"))["trial_id"] == record["trial_id"]
+
+
+def test_replay_all_resumes_by_skipping_a_trial_already_on_disk(tmp_path):
+    """The point of persisting per trial is resuming without redoing
+    work that already cost real GPU time. A trial whose record already
+    exists must be loaded, not recomputed -- proven here by seeding a
+    record a fresh run would never produce (FAIL where rules_only always
+    scores this fixture PASS) and confirming it survives untouched."""
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    other_trial = {**MEMORY_TRIAL, "trial_id": "TRIAL-0002"}
+    (tmp_path / "trials").mkdir()
+    for trial in (MEMORY_TRIAL, other_trial):
+        (tmp_path / "trials" / f"{trial['trial_id']}.json").write_text(
+            json.dumps(trial), encoding="utf-8"
+        )
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    stale_record = {
+        "trial_id": "REPLAY-TRIAL-0001-rules_only",
+        "replay_of": {"trial_id": "TRIAL-0001"},
+        "excluded": False,
+        "scoring": {"outcome": "FAIL"},
+    }
+    (output_dir / "REPLAY-TRIAL-0001-rules_only.json").write_text(
+        json.dumps(stale_record), encoding="utf-8"
+    )
+
+    records = runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.RULES_ONLY, output_dir=output_dir
+    )
+
+    by_id = {r["replay_of"]["trial_id"]: r for r in records}
+    assert by_id["TRIAL-0001"]["scoring"]["outcome"] == "FAIL"  # loaded, not recomputed
+    assert by_id["TRIAL-0002"]["scoring"]["outcome"] == "PASS"  # freshly replayed
+
+
 class _TimingOutEngine:
     """A double for a real provider that has gone unreachable mid-run --
     a live model timeout, not a bug in this code."""

@@ -119,29 +119,55 @@ def replay_all(
     configuration: str,
     *,
     reasoning_engine: Any | None = None,
+    output_dir: pathlib.Path | None = None,
 ) -> list[dict[str, Any]]:
     """Replays every locally recorded trial. A trial whose snapshot is
     missing locally, or whose LLM provider request fails outright (a
     real risk across a multi-hour run against a local model), is
     recorded as excluded rather than aborting the whole run -- one bad
-    trial must not cost every other trial's already-computed result."""
+    trial must not cost every other trial's already-computed result.
+
+    When `output_dir` is given, each record is written the moment it is
+    computed rather than held in memory until the whole batch returns,
+    and a trial whose record already exists there is loaded instead of
+    re-run. Against a local model, a single configuration's full batch
+    can run for hours; without this, anything that kills the process
+    partway through -- a driver hiccup, the host app restarting --
+    discards every trial already paid for in GPU time, not just the one
+    in flight."""
     records = []
     for trial_record in load_local_trials(trials_dir):
+        existing = _load_existing_record(output_dir, trial_record["trial_id"], configuration)
+        if existing is not None:
+            records.append(existing)
+            continue
+
         try:
-            records.append(
-                replay_trial(
-                    trial_record, snapshots_dir, configuration, reasoning_engine=reasoning_engine
-                )
+            record = replay_trial(
+                trial_record, snapshots_dir, configuration, reasoning_engine=reasoning_engine
             )
         except FileNotFoundError as error:
-            records.append(_excluded_record(trial_record, configuration, str(error)))
+            record = _excluded_record(trial_record, configuration, str(error))
         except httpx.HTTPError as error:
-            records.append(
-                _excluded_record(
-                    trial_record, configuration, f"LLM provider request failed: {error}"
-                )
+            record = _excluded_record(
+                trial_record, configuration, f"LLM provider request failed: {error}"
             )
+
+        if output_dir is not None:
+            write_replay_record(record, output_dir)
+        records.append(record)
     return records
+
+
+def _load_existing_record(
+    output_dir: pathlib.Path | None, trial_id: str, configuration: str
+) -> dict[str, Any] | None:
+    if output_dir is None:
+        return None
+    path = pathlib.Path(output_dir) / f"REPLAY-{trial_id}-{configuration}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def write_replay_record(record: dict[str, Any], output_dir: pathlib.Path) -> pathlib.Path:
