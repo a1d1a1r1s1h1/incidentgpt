@@ -1,0 +1,70 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "failed_deployment"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [
+      "tempo:104c0c2cca9b25450f46e4902beb34bd",
+      "loki:demo"
+    ],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The multiple container start failures with image pull issues strongly support the failed_deployment hypothesis, but some contradictory evidence such as a reduction in p99 latency and error rate to zero suggests that the issue resolved itself or was not previously present.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "failed_deployment",
+    "supporting_evidence": [
+      "k8s_resource_event:1912",
+      "k8s_resource_event:1914",
+      "k8s_resource_event:1917",
+      "k8s_resource_event:1919",
+      "k8s_resource_event:1922",
+      "k8s_resource_event:1924",
+      "k8s_resource_event:1930"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-cf4f33b7-f07c-4922-8e27-3fd44ad4b37a-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0051"
+  },
+  "replayed_at": "2026-10-01T23:13:53.832151+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "failed_deployment",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0051-rules_llm"
+}

@@ -1,0 +1,68 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 2,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [
+        "prometheus:oom_killed_count"
+      ],
+      "missing_fields": [],
+      "problems": [
+        "cited evidence reference ids that do not exist: prometheus:oom_killed_count"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The high CPU throttling and OOM killed events indicate memory exhaustion as the primary issue.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "k8s_resource_event:1948",
+      "k8s_resource_event:1953",
+      "prometheus:cpu_throttled_pct",
+      "prometheus:oom_killed_count"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-f87bf0a0-124d-4faa-ba2a-1991b0640b50-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0053"
+  },
+  "replayed_at": "2026-10-01T23:16:19.324514+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0053-rules_llm"
+}

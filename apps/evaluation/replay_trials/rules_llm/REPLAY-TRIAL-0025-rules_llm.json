@@ -1,0 +1,65 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "network_latency"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "cpu_throttling",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "needs_more_data"
+      ],
+      "problems": [
+        "omitted required field(s): needs_more_data"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The significant p99 latency delta and the absence of CPU or memory issues align with the network latency hypothesis.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "network_latency",
+    "supporting_evidence": [
+      "k8s_resource_event:1413",
+      "k8s_resource_event:1338"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-4dc1f8d3-b86c-4ac2-b18c-a8b363136480-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0025"
+  },
+  "replayed_at": "2026-10-01T22:36:49.716312+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "network_latency",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0025-rules_llm"
+}

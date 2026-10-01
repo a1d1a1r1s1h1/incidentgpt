@@ -1,0 +1,61 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "cpu_throttling"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Low CPU usage and slight throttling indicate that the system is likely under some form of resource constraint.",
+    "reasoning_confidence": 0.65,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "cpu_throttling",
+    "supporting_evidence": [
+      "prometheus:cpu_usage_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-e3774da1-5f24-48f9-a016-88fb4b429038-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0036"
+  },
+  "replayed_at": "2026-10-01T22:49:58.439757+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "cpu_throttling",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0036-rules_llm"
+}

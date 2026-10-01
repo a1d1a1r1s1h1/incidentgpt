@@ -1,0 +1,64 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "network_latency",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "reasoning_confidence"
+      ],
+      "problems": [
+        "omitted required field(s): reasoning_confidence"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The high memory peak ratio (0.755) suggests potential memory exhaustion, while the low CPU throttling rate (0.02%) indicates that CPU is not the primary issue.",
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-552062b9-b386-4d80-a507-3748f3ea71af-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0046"
+  },
+  "replayed_at": "2026-10-01T23:04:28.687853+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0046-rules_llm"
+}

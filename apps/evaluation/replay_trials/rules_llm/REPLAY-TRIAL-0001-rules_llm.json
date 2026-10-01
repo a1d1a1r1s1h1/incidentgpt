@@ -1,0 +1,67 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [
+        "oom_killed_count",
+        "memory_peak_ratio"
+      ],
+      "missing_fields": [],
+      "problems": [
+        "cited evidence reference ids that do not exist: oom_killed_count, memory_peak_ratio"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High memory usage (prometheus:memory_ratio) and out-of-memory kills (k8s_resource_event:263, k8s_resource_event:267) indicate memory exhaustion, which also explains the CPU throttling observed (prometheus:cpu_throttled_pct).",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "oom_killed_count",
+      "memory_peak_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-5ac97572-888b-464c-ba3a-f4ea2d8d0040-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0001"
+  },
+  "replayed_at": "2026-10-01T22:13:25.082648+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0001-rules_llm"
+}

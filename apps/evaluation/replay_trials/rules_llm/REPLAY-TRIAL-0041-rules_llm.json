@@ -1,0 +1,68 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "dependency_outage",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [
+        "oom_killed_count"
+      ],
+      "missing_fields": [],
+      "problems": [
+        "cited evidence reference ids that do not exist: oom_killed_count"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The evidence shows OOMKilled events and a high memory ratio close to the allocated limit, indicating memory exhaustion as the most likely cause.",
+    "reasoning_confidence": 0.65,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "oom_killed_count",
+      "k8s_resource_event:1788",
+      "k8s_resource_event:1793",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-794e6d44-ac1e-4445-a6f3-c8f04830f1e9-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0041"
+  },
+  "replayed_at": "2026-10-01T22:57:48.833983+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0041-rules_llm"
+}

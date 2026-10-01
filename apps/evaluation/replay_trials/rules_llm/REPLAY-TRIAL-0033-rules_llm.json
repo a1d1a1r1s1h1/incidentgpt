@@ -1,0 +1,91 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "network_latency"
+  },
+  "diagnosis": {
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "alternative_hypothesis",
+        "needs_more_data"
+      ],
+      "problems": [
+        "omitted required field(s): alternative_hypothesis, needs_more_data"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High downstream latency share and increased p99 latency indicate network-related issues affecting the service.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "network_latency",
+    "supporting_evidence": [
+      "tempo:102c2a0c0c06e9eac1e490657cfd40b7",
+      "tempo:12a5006feb3c86d486bbb520e3bc304c",
+      "tempo:12ecc1e1eb340a416326c7ea71c84c76",
+      "tempo:14f2dbcc49c4b649f9abfab98204c7d1",
+      "tempo:15f282b7eaced30958ddf1379ca533a9",
+      "tempo:15f98b1844feba5fe88cb5201f6c03ae",
+      "tempo:1791556b6701f4e9c1b350b6511834a7",
+      "tempo:18b3c10c64d5cc4f0ab1a209121b2573",
+      "tempo:19a854da0e61f44b3c7da9671c2734",
+      "tempo:1aa1994a3930a85151be8cd682bb1c61",
+      "tempo:1ad25c7aab83983b14f9689d54ae84dd",
+      "tempo:1afe3cb13e23508328ea8e05eebb79d1",
+      "tempo:1b6f7a1d81e9b737d9edf2ef61e7e8b4",
+      "tempo:29e330f374bef9aaf6a42f0e4ea5eae8",
+      "tempo:42948f8478d42e0bfce87caa2f0b3b69",
+      "tempo:49b9674fa21df5dac9615413ca97d50",
+      "tempo:5cf8c7bd286904d6d68b65bd7b4a9771",
+      "tempo:61427cbfcf86f6a0a5267988947f44e",
+      "tempo:6e20e986902868df1c25c5bd288704c",
+      "tempo:75b7ac75a523e0d1c86d2336f2f4919",
+      "tempo:968fb771aea288e132734a42f3332526",
+      "tempo:b1c6d9bd8e6ccadcf8f14f1b96b894f",
+      "tempo:c467b1d9bf2d5243c06356a539923a0",
+      "tempo:cce2883d3a72dc99d002cf683f9e4fd",
+      "tempo:d322f763b7cc92c1f9d0d832a16ce6c7",
+      "tempo:da38fc6dae3b4ed863bdc61314917263",
+      "tempo:f4aa1e48a422eaf92e9216a24d27d6ee"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dns_failure",
+      "dns_resolution_failure"
+    ],
+    "category": "dns_failure",
+    "taxonomy_status": "unknown_to_rules"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-e1101dfd-fce7-4445-8edc-bfc4fdcb7a25-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0033"
+  },
+  "replayed_at": "2026-10-01T22:45:50.314765+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "network_latency",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0033-rules_llm"
+}

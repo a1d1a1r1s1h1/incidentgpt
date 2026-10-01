@@ -1,0 +1,72 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "contradictory_evidence": [
+      "prometheus:cpu_throttled_pct"
+    ],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "alternative_hypothesis"
+      ],
+      "problems": [
+        "omitted required field(s): alternative_hypothesis"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "High memory usage and OOM killed events indicate memory exhaustion, while CPU throttling is minimal.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "prometheus:memory_ratio",
+      "k8s_resource_event:452",
+      "k8s_resource_event:455",
+      "k8s_resource_event:506",
+      "k8s_resource_event:510",
+      "k8s_resource_event:540",
+      "k8s_resource_event:566"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-7ace5e60-f44c-40f5-9752-ba0fcab9ee81-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0007"
+  },
+  "replayed_at": "2026-10-01T22:18:48.511917+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0007-rules_llm"
+}

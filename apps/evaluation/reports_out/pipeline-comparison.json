@@ -11,6 +11,18 @@
     "wilson_lower": 0.08886363876490261,
     "wilson_upper": 0.3013977597262439
   },
+  "rules_llm (replay)": {
+    "abstained": 6,
+    "confidence": 0.95,
+    "failed": 7,
+    "not_detected": 0,
+    "pass_rate": 0.723404255319149,
+    "passed": 34,
+    "source": "replay",
+    "trials": 47,
+    "wilson_lower": 0.582414363751211,
+    "wilson_upper": 0.8306343663031736
+  },
   "rules_only": {
     "abstained": 0,
     "confidence": 0.95,

@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "dependency_outage"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The high downstream error origin and latency share strongly indicate a dependency outage as the primary cause of the issue.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "dependency_outage",
+    "supporting_evidence": [
+      "tempo:22684c73b562ca8bb848207bc2a753df",
+      "tempo:2d6c34a2f2278ecc85afcc00bafe4d75",
+      "tempo:c953fdb5798755a77dbc5ef7ce86ceb2",
+      "tempo:ca4e061eba57db23a92578c7a10ab5e6",
+      "tempo:29f53b2ea4b1384a315d9185b14d94bd",
+      "tempo:34a2e2f3cfccfadcb6d33e7de9d02528"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-6edcd6d5-3705-47e4-8af7-eb201eae1b84-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0047"
+  },
+  "replayed_at": "2026-10-01T23:05:59.737505+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "dependency_outage",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0047-rules_llm"
+}

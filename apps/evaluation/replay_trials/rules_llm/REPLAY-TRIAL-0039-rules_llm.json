@@ -1,0 +1,67 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "failed_deployment"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "memory_exhaustion",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Container start failures due to image pull issues strongly support the failed_deployment hypothesis.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "failed_deployment",
+    "supporting_evidence": [
+      "k8s_resource_event:1752",
+      "k8s_resource_event:1754",
+      "k8s_resource_event:1757",
+      "k8s_resource_event:1759",
+      "k8s_resource_event:1762",
+      "k8s_resource_event:1764",
+      "k8s_resource_event:1776"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-b0dc61a4-7d71-401b-b787-8554c832bb0c-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0039"
+  },
+  "replayed_at": "2026-10-01T22:54:13.625102+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "failed_deployment",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0039-rules_llm"
+}

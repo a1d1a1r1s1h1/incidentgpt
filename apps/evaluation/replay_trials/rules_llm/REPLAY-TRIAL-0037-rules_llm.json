@@ -1,0 +1,61 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "network_latency"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "memory_exhaustion",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The significant increase in P99 latency suggests network issues, as supported by the latency data from tempo. The low CPU and memory usage indicate that these resources are not the primary issue.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "network_latency",
+    "supporting_evidence": [
+      "tempo:672f8b7f18d6be8fd81c9939619ad133"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-dd41f708-32f7-455c-bfed-89e3505737eb-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0037"
+  },
+  "replayed_at": "2026-10-01T22:51:24.025452+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "network_latency",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0037-rules_llm"
+}

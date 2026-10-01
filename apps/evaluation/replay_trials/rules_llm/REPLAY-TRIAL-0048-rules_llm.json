@@ -1,0 +1,62 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "network_latency"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "cpu_throttling",
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The significant increase in p99 latency and downstream dependency latencies support the network latency hypothesis. However, due to missing data for 'tempo:7080b2ca04a3bf71aba45035f5eadda2', we cannot confirm this hypothesis. The small CPU throttling percentage also supports a potential bottleneck in the pod's processing.",
+    "reasoning_confidence": 0.6,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "network_latency",
+    "supporting_evidence": [
+      "tempo:7080b2ca04a3bf71aba45035f5eadda2",
+      "prometheus:cpu_usage_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-2a96f07e-57d6-4382-86db-e4133fc43a8f-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0048"
+  },
+  "replayed_at": "2026-10-01T23:08:21.106903+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "network_latency",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0048-rules_llm"
+}

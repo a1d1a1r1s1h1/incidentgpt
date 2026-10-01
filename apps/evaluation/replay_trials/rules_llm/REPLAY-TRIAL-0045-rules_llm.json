@@ -1,0 +1,60 @@
+{
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "abstain",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Current evidence does not strongly support any of the provided hypotheses or indicate a clear issue. More data is needed to make an informed decision.",
+    "reasoning_confidence": 0.6,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": []
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dns_failure",
+      "dns_resolution_failure"
+    ],
+    "category": "dns_failure",
+    "taxonomy_status": "unknown_to_rules"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-73f90f09-ad46-4960-95d0-09d602c89e9d-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0045"
+  },
+  "replayed_at": "2026-10-01T23:03:01.101531+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0045-rules_llm"
+}

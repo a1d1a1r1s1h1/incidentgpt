@@ -1,0 +1,24 @@
+{
+  "correlation_result": null,
+  "diagnosis": null,
+  "excluded": true,
+  "excluded_reason": "TRIAL-0030 has no evidence_snapshot_id -- its live run never converged on a prediction_incident to freeze",
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": null,
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0030"
+  },
+  "replayed_at": "2026-10-01T22:39:35.261053+00:00",
+  "scoring": null,
+  "trial_id": "REPLAY-TRIAL-0030-rules_llm"
+}

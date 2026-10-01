@@ -1,0 +1,61 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "dependency_outage"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "network_latency",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The evidence strongly indicates that downstream dependencies are the origin of errors and contribute significantly to latency, with low CPU/Memory usage supporting this diagnosis.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "dependency_outage",
+    "supporting_evidence": [
+      "tempo:1511b5c5a3cc63e12059f6200e90d0d0"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-88ec76ca-50e6-4876-b9c8-5ab0cbaf6631-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0026"
+  },
+  "replayed_at": "2026-10-01T22:38:27.395252+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "dependency_outage",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0026-rules_llm"
+}

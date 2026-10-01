@@ -1,0 +1,24 @@
+{
+  "correlation_result": null,
+  "diagnosis": null,
+  "excluded": true,
+  "excluded_reason": "TRIAL-0024 has no evidence_snapshot_id -- its live run never converged on a prediction_incident to freeze",
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": null,
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0024"
+  },
+  "replayed_at": "2026-10-01T22:35:33.566819+00:00",
+  "scoring": null,
+  "trial_id": "REPLAY-TRIAL-0024-rules_llm"
+}

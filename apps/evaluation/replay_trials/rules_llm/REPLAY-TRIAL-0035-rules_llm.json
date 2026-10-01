@@ -1,0 +1,63 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "dependency_outage"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The high downstream error rate and latency share strongly suggest a dependency outage, aligning with the 'dependency_outage' hypothesis.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "dependency_outage",
+    "supporting_evidence": [
+      "tempo:c42187684988572e4c6afd0ed63933a5",
+      "tempo:50e3e77251aa227c42dc5d3eaf58622b",
+      "tempo:dcf8976819fa3ae85d2ec8eedcf314e"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "dependency_outage"
+    ],
+    "category": "dependency_outage",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-84806b3b-ee4d-4949-b797-3308336c9dab-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0035"
+  },
+  "replayed_at": "2026-10-01T22:48:59.255441+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "dependency_outage",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0035-rules_llm"
+}

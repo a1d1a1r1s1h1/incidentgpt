@@ -215,6 +215,43 @@ reasoning over evidence alone matches a rules-informed one.
 are the next rows worth running to see how much of this gap each
 input closes.
 
+## Update: rules_llm run for real, against the local model
+
+Replayed for real against all 54 local trials, same model and
+snapshots as `llm_only` above -- the only input that changed is that
+`rules_llm` also hands the model the Correlation Engine's ranked
+hypotheses:
+
+```
+$ python -m evaluation.cli replay rules_llm --provider ollama
+replayed 54 trial(s) against 'rules_llm', 47 scored, 7 excluded
+
+$ python -m evaluation.cli compare
+  llm_only (replay)        8/47 (0.170, 95% CI 0.089-0.301)
+  rules_llm (replay)       34/47 (0.723, 95% CI 0.582-0.831)
+  rules_only               15/16 (0.938, 95% CI 0.717-0.989)
+  rules_only (replay)      39/47 (0.830, 95% CI 0.699-0.911)
+```
+
+Of the 47 scored trials: 34 PASS, 7 FAIL, 6 ABSTAINED -- against
+`llm_only`'s 8 PASS, 12 FAIL, 27 ABSTAINED on the identical 47 trials.
+Handing the model the deterministic rules' ranked hypotheses, with no
+other change, moved accuracy from 17.0% to 72.3% and cut abstention
+from 27 trials to 6. That closes most (not all) of the gap to
+`rules_only (replay)`'s 83.0% -- this local 7B model's reasoning adds
+little on raw evidence alone, but is far more capable once it has a
+rules-informed starting hypothesis to confirm, revise, or reject,
+which is the four-outcome decision contract's actual job. `llm_rag`
+and `full` (RAG retrieval, with and without hypotheses) remain to
+isolate what the runbook corpus contributes on top of this.
+
+This run is also the first real exercise of the checkpoint/resume fix
+added to `replay_all` (see `replay/runner.py`'s own commit): the host
+process was killed mid-run twice against this exact configuration
+before that fix existed, losing the full batch both times, and once
+after -- the third time, the resumed run picked up at trial 12 of 54
+using the 11 records already on disk, rather than repeating them.
+
 ## Known gaps
 
 - **Snapshot timing.** As found above, `/internal/incidents/{id}/

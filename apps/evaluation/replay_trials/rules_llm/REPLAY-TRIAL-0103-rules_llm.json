@@ -1,0 +1,24 @@
+{
+  "correlation_result": null,
+  "diagnosis": null,
+  "excluded": true,
+  "excluded_reason": "no evidence_summary.json in Z:\\IncidentGPT\\datasets\\snapshots\\EVT-86ecd767-6837-43b8-b2c1-a21598ab4cdf-v1",
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-86ecd767-6837-43b8-b2c1-a21598ab4cdf-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0103"
+  },
+  "replayed_at": "2026-10-01T23:23:01.328454+00:00",
+  "scoring": null,
+  "trial_id": "REPLAY-TRIAL-0103-rules_llm"
+}

@@ -1,0 +1,69 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [
+        "oom_killed_count",
+        "memory_peak_ratio"
+      ],
+      "missing_fields": [
+        "alternative_hypothesis"
+      ],
+      "problems": [
+        "omitted required field(s): alternative_hypothesis",
+        "cited evidence reference ids that do not exist: oom_killed_count, memory_peak_ratio"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The presence of OOM kills and high memory usage indicate that the system was running out of memory.",
+    "reasoning_confidence": 0.9,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "oom_killed_count",
+      "memory_peak_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-e84428f3-2fdb-46a2-aa65-f6033b7c7fdb-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0006"
+  },
+  "replayed_at": "2026-10-01T22:17:58.087193+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0006-rules_llm"
+}

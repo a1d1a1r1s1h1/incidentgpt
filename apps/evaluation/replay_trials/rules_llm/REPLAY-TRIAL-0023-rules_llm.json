@@ -1,0 +1,62 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "network_latency"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "memory_exhaustion",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The low CPU usage and minimal throttling suggest that compute resources are not the bottleneck. The high memory utilization is managed without out-of-memory kills. The p99 latency decrease during the incident supports the network latency hypothesis.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "network_latency",
+    "supporting_evidence": [
+      "prometheus:cpu_usage_ratio",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-70a7aba8-2fb4-40ae-9b00-d8f21de9b6f4-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0023"
+  },
+  "replayed_at": "2026-10-01T22:35:33.566320+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "network_latency",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0023-rules_llm"
+}

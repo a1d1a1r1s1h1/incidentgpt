@@ -1,0 +1,65 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "failed_deployment",
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "selected_hypothesis",
+        "rationale"
+      ],
+      "problems": [
+        "omitted required field(s): selected_hypothesis, rationale"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "supporting_evidence": [
+      "k8s_resource_event:1295",
+      "tempo:8811b9076d32918d3ca928160e1ee274"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "network_latency"
+    ],
+    "category": "network_latency",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-51456050-be0f-45d6-8544-d8b21c9eb841-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0022"
+  },
+  "replayed_at": "2026-10-01T22:33:49.100044+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0022-rules_llm"
+}

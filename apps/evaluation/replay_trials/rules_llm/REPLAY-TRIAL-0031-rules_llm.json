@@ -1,0 +1,66 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "failed_deployment"
+  },
+  "diagnosis": {
+    "contradictory_evidence": [],
+    "decision": "select_alternate",
+    "evidence_calls": 2,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "alternative_hypothesis"
+      ],
+      "problems": [
+        "omitted required field(s): alternative_hypothesis"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The recent deployment change, coupled with the observed improvements in error rate and latency, suggests a potential misconfiguration or resource allocation issue during the deployment.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "failed_deployment",
+    "supporting_evidence": [
+      "k8s_resource_event:1398",
+      "k8s_resource_event:1596",
+      "loki:demo",
+      "prometheus:cpu_usage_ratio",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [],
+    "category": null,
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.1"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-892625f1-bf75-444d-bd95-6f7352604955-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0031"
+  },
+  "replayed_at": "2026-10-01T22:42:01.908530+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": true,
+    "outcome": "FAIL",
+    "predicted_category": "failed_deployment",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0031-rules_llm"
+}

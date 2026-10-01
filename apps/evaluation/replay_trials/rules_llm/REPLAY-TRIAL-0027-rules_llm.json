@@ -1,0 +1,68 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "failed_deployment"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "memory_exhaustion",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "Multiple container start failures due to image pull issues and a recent deployment change suggest failed deployment as the primary cause. However, high memory usage cannot be ruled out.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "failed_deployment",
+    "supporting_evidence": [
+      "k8s_resource_event:1433",
+      "k8s_resource_event:1435",
+      "k8s_resource_event:1438",
+      "k8s_resource_event:1440",
+      "k8s_resource_event:1443",
+      "k8s_resource_event:1445",
+      "k8s_resource_event:1451",
+      "prometheus:memory_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "failed_deployment"
+    ],
+    "category": "failed_deployment",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.0"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-0df72bc3-df9e-4afe-91f5-3801f748371f-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0027"
+  },
+  "replayed_at": "2026-10-01T22:39:35.256508+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "failed_deployment",
+    "rca_correct": true
+  },
+  "trial_id": "REPLAY-TRIAL-0027-rules_llm"
+}
