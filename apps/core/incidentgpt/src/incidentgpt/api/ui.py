@@ -731,7 +731,7 @@ def approve_remediation(incident_id: str, actor: str = Form(...)) -> RedirectRes
         # keep a history of what was firing at an arbitrary past
         # moment, so "what was firing right before remediation" only
         # exists if it is captured at the moment remediation happens.
-        outcome["pre_alerts"] = triage.active_alerts(PrometheusClient(PROMETHEUS_URL), NAMESPACE)
+        outcome["pre_alerts"] = triage.active_alerts(_prometheus_client(), NAMESPACE)
         remediation_repository.record_execution(conn, incident_id, actor, plan, policy_decision, outcome)
         conn.commit()
     return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
@@ -774,7 +774,7 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
         _raw, post_summary, _pointers = context_builder.build_context(
             context_clients(), conn, scope, executed_at, now=now
         )
-        post_alerts = triage.active_alerts(PrometheusClient(PROMETHEUS_URL), NAMESPACE)
+        post_alerts = triage.active_alerts(_prometheus_client(), NAMESPACE)
 
         verification = verification_engine.verify_remediation(
             category,
@@ -843,6 +843,33 @@ PROMETHEUS_URL = os.environ.get(
 LOKI_URL = os.environ.get("LOKI_URL", "http://loki.monitoring:3100")
 TEMPO_BASE_URL = os.environ.get("TEMPO_BASE_URL", "http://tempo.monitoring:3200")
 
+
+def _basic_auth_from_env(prefix: str) -> tuple[str, str] | None:
+    """None (no credentials sent) for the in-cluster stores this
+    project runs against locally. A hosted store -- Grafana Cloud, for
+    the optional cloud-hosted path in infra/azure -- requires HTTP
+    Basic Auth on every request; set `{prefix}_BASIC_AUTH_USER` and
+    `{prefix}_BASIC_AUTH_PASSWORD` to turn it on without touching any
+    call site."""
+    user = os.environ.get(f"{prefix}_BASIC_AUTH_USER")
+    password = os.environ.get(f"{prefix}_BASIC_AUTH_PASSWORD")
+    if user and password:
+        return (user, password)
+    return None
+
+
+def _prometheus_client() -> PrometheusClient:
+    return PrometheusClient(PROMETHEUS_URL, auth=_basic_auth_from_env("PROMETHEUS"))
+
+
+def _loki_client() -> LokiClient:
+    return LokiClient(LOKI_URL, auth=_basic_auth_from_env("LOKI"))
+
+
+def _tempo_client() -> TempoClient:
+    return TempoClient(TEMPO_BASE_URL, auth=_basic_auth_from_env("TEMPO"))
+
+
 _context_clients: ContextClients | None = None
 
 
@@ -855,9 +882,9 @@ def context_clients() -> ContextClients:
     global _context_clients
     if _context_clients is None:
         _context_clients = ContextClients(
-            prometheus=PrometheusClient(PROMETHEUS_URL),
-            loki=LokiClient(LOKI_URL),
-            tempo=TempoClient(TEMPO_BASE_URL),
+            prometheus=_prometheus_client(),
+            loki=_loki_client(),
+            tempo=_tempo_client(),
             k8s_core=core_v1(),
         )
     return _context_clients
@@ -1263,7 +1290,7 @@ def _dashboard_pods_html(pods: list[dict[str, Any]], error: str | None) -> str:
 
 @router.get("/", response_class=HTMLResponse)
 def home() -> HTMLResponse:
-    prometheus = PrometheusClient(PROMETHEUS_URL)
+    prometheus = _prometheus_client()
     health = triage.service_health(prometheus, NAMESPACE)
     trends = triage.latency_trend(prometheus, NAMESPACE, minutes=10)
     raw_alerts = triage.active_alerts(prometheus, NAMESPACE)

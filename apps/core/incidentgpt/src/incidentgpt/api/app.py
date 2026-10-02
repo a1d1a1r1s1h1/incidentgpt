@@ -43,10 +43,27 @@ _PROMETHEUS_URL = os.environ.get(
 _LOKI_URL = os.environ.get("LOKI_URL", "http://loki.monitoring.svc.cluster.local:3100")
 _SNAPSHOT_DIR = os.environ.get("SNAPSHOT_DIR", "/data/snapshots")
 
+
+def _basic_auth_from_env(prefix: str) -> tuple[str, str] | None:
+    """None (no credentials sent) for the in-cluster stores this
+    project runs against locally. A hosted store -- Grafana Cloud, for
+    the optional cloud-hosted path in infra/azure -- requires HTTP
+    Basic Auth on every request; set `{prefix}_BASIC_AUTH_USER` and
+    `{prefix}_BASIC_AUTH_PASSWORD` to turn it on without touching any
+    call site. (Same helper as api/ui.py's -- duplicated rather than
+    shared to avoid a circular import, since ui.py already imports
+    from this module's sibling package, not the reverse.)"""
+    user = os.environ.get(f"{prefix}_BASIC_AUTH_USER")
+    password = os.environ.get(f"{prefix}_BASIC_AUTH_PASSWORD")
+    if user and password:
+        return (user, password)
+    return None
+
+
 _context_clients = context_builder.ContextClients(
-    prometheus=PrometheusClient(_PROMETHEUS_URL),
-    loki=LokiClient(_LOKI_URL),
-    tempo=TempoClient(_TEMPO_BASE_URL),
+    prometheus=PrometheusClient(_PROMETHEUS_URL, auth=_basic_auth_from_env("PROMETHEUS")),
+    loki=LokiClient(_LOKI_URL, auth=_basic_auth_from_env("LOKI")),
+    tempo=TempoClient(_TEMPO_BASE_URL, auth=_basic_auth_from_env("TEMPO")),
     k8s_core=_v1,
 )
 
