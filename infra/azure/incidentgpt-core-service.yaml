@@ -1,0 +1,25 @@
+# AKS override for apps/core/incidentgpt/k8s/deployment.yaml's Service.
+#
+# The local kind Service is a plain ClusterIP, reached only via
+# scripts/host.sh's port-forward -- kind has no cloud load balancer to
+# hand out a public IP. AKS does: `type: LoadBalancer` provisions one
+# real Azure Standard Load Balancer + one public IP (~$3-4/month,
+# already counted in this directory's README cost breakdown) and
+# routes directly to incidentgpt-core, which is simpler and cheaper
+# than standing up a whole ingress controller for the one service that
+# actually needs to be public.
+#
+# Apply with the base manifest's Deployment/PVC, then this in place of
+# its ClusterIP Service:
+#   kubectl apply -f apps/core/incidentgpt/k8s/deployment.yaml
+#   kubectl apply -f infra/azure/incidentgpt-core-service.yaml
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: incidentgpt-core
+  namespace: incidentgpt
+spec:
+  type: LoadBalancer
+  selector: {app: incidentgpt-core}
+  ports: [{port: 80, targetPort: 8000}]

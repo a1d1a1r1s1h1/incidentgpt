@@ -114,8 +114,22 @@ whole cluster.
    supports natively. Low-risk migration, **blocked on you creating a
    free Supabase account** (supabase.com) and a project to get the
    connection string.
-7. ⬜ Deploy the demo app, Watcher, and IncidentGPT Core manifests
-   (same manifests as local, different cluster). (Blocked on step 2.)
+7. ⬜ Deploy the demo app, Watcher, and IncidentGPT Core manifests.
+   **Found a real gap preparing this:** the local manifests use image
+   `incidentgpt/core:local`, built and sideloaded straight into kind's
+   nodes via `kind load docker-image` -- kind-only tooling with no AKS
+   equivalent. AKS nodes must pull from an actual registry. Recommended:
+   GitHub Container Registry (ghcr.io) over Azure Container Registry,
+   since ACR's cheapest tier is a real recurring ~$5/month and ghcr.io
+   is free -- the tradeoff is that the images themselves would need to
+   be public (this repo's *source* stays private either way; built
+   container images are a different, lower-stakes artifact, but
+   flagging the distinction rather than deciding it silently). The
+   Service also needs to change from the local ClusterIP to
+   `type: LoadBalancer` for a public IP -- prepared as
+   `incidentgpt-core-service.yaml` in this directory, applied over the
+   base manifest's Service. (Blocked on step 2 and on deciding the
+   registry/visibility tradeoff above.)
 8. ✅ `cloudflared` installed locally (`cloudflared --version` to
    confirm). Config template prepared
    (`cloudflared-config.yml.template`, gitignored once filled in with
