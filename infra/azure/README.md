@@ -77,25 +77,59 @@ whole cluster.
 
 ## Build order
 
-1. `terraform init && terraform plan` in this directory -- review what
-   it would create before anything is billed.
-2. `terraform apply` -- this is the step that starts costing money;
-   confirmed with the user before running it for real.
-3. `az aks get-credentials ...` (printed as a Terraform output) to get
-   a kubeconfig context for the new cluster, alongside the existing
-   local one -- `kubectl config get-contexts` to switch between them.
-4. Install Chaos Mesh via the same Helm chart `infra/kubernetes`
-   already uses.
-5. Point the backend's Prometheus client at Grafana Cloud's
-   `remote_write` endpoint instead of an in-cluster Prometheus.
-6. Point the backend's `DATABASE_URL` at the Supabase connection
-   string and run `infra/postgres/migrations` against it.
-7. Deploy the demo app, Watcher, and IncidentGPT Core manifests
-   (same manifests as local, different cluster).
-8. Set up the Cloudflare Tunnel from the laptop running Ollama to a
-   stable hostname the cloud backend's `OllamaProvider` can reach.
-9. Connect the Lovable project to this repo's frontend path and point
-   it at the AKS ingress's public URL.
+1. ✅ `terraform init && terraform plan` in this directory -- reviewed
+   before anything is billed. Caught two real problems this way before
+   they became a failed `apply`: `eastus` is blocked by this
+   subscription's region policy (`westus3` is used instead), and
+   `Standard_B1ms` isn't offered in `westus3` at all
+   (`Standard_B2als_v2` is used instead, verified against the Azure
+   Retail Prices API).
+2. ⬜ `terraform apply` -- this is the step that starts costing money.
+   **Not run yet** -- waiting until the rest of this list is ready, so
+   the billable cluster doesn't sit idle while everything else gets
+   wired up.
+3. ⬜ `az aks get-credentials ...` (printed as a Terraform output) to
+   get a kubeconfig context for the new cluster, alongside the
+   existing local one -- `kubectl config get-contexts` to switch
+   between them. (Blocked on step 2.)
+4. ✅ Chaos Mesh Helm values prepared (`chaos-mesh-values.yaml` in this
+   directory) -- same chart as `infra/kubernetes`'s local install, with
+   AKS-specific reasoning about the containerd socket path and why the
+   kind-only control-plane tolerations are harmless no-ops here. Not
+   yet installed for real (blocked on step 2 -- no cluster to install
+   into).
+5. ✅ Backend code is ready: `PrometheusClient`/`LokiClient`/
+   `TempoClient` now support HTTP Basic Auth (Grafana Cloud requires
+   it; the in-cluster stores this project talks to locally do not),
+   via `{PROMETHEUS,LOKI,TEMPO}_BASIC_AUTH_USER`/`_PASSWORD` env vars,
+   unset by default. **Still needed from you:** a free Grafana Cloud
+   account (grafana.com) to get the actual hosted URLs + an API key
+   for those env vars -- account creation isn't something I can do.
+6. ⬜ Point the backend's `DATABASE_URL` at a Supabase connection
+   string and run `infra/postgres/migrations` against it. Checked the
+   actual schema first: no `pgvector` dependency exists in this
+   project's real implementation (the RAG corpus is an in-memory
+   Python index, not Postgres-backed, despite ADR-003's original
+   plan) -- the only extension used is `pgcrypto`, which Supabase
+   supports natively. Low-risk migration, **blocked on you creating a
+   free Supabase account** (supabase.com) and a project to get the
+   connection string.
+7. ⬜ Deploy the demo app, Watcher, and IncidentGPT Core manifests
+   (same manifests as local, different cluster). (Blocked on step 2.)
+8. ✅ `cloudflared` installed locally (`cloudflared --version` to
+   confirm). Config template prepared
+   (`cloudflared-config.yml.template`, gitignored once filled in with
+   a real tunnel ID). **Still needed from you:** a free Cloudflare
+   account and `cloudflared tunnel login` -- both require you
+   personally, not something I can do on your behalf.
+9. ⬜ Connect the Lovable project to this repo's frontend path and
+   point it at the AKS ingress's public URL. **Still an open
+   question:** whether "Lovable hosts its own frontend calling the
+   backend's JSON APIs" (real new engineering -- those APIs don't
+   exist yet, the backend returns full HTML pages) or "Lovable's URL
+   just points at the existing server-rendered console" (much
+   smaller) is what's wanted here -- not yet decided.
 
-Steps 4-9 are tracked as they're built; this file is the plan, not a
-claim that all of it already exists.
+So: everything free and account-independent is done. What's left needs
+either your explicit go-ahead to spend (step 2), or three free account
+sign-ups only you can do (steps 5, 6, 8), or a scope decision (step 9).

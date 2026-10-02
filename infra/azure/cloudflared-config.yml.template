@@ -1,0 +1,37 @@
+# Template for the Cloudflare Tunnel that lets the AKS-hosted backend
+# reach Ollama running on this laptop, without exposing the laptop
+# directly to the internet (no port forwarding, no public IP on the
+# laptop itself -- the tunnel is an outbound-only connection cloudflared
+# makes to Cloudflare's edge).
+#
+# Copy to cloudflared-config.yml (gitignored -- it will contain a real
+# tunnel ID) and fill in the two placeholders below, after:
+#
+#   1. cloudflared is already installed (done) -- `cloudflared --version`
+#      to confirm, from a fresh terminal if it's not on PATH yet.
+#   2. Create a free Cloudflare account (cloudflare.com) if you don't
+#      have one -- this is free at any usage level relevant here, no
+#      card required for a tunnel alone.
+#   3. cloudflared tunnel login
+#      (opens a browser, authorizes this machine against your account)
+#   4. cloudflared tunnel create incidentgpt-ollama
+#      (prints a tunnel ID and writes a credentials-file JSON under
+#      ~/.cloudflared/ -- that file's path is TUNNEL_CREDENTIALS_FILE
+#      below, the ID it printed is TUNNEL_ID below)
+#   5. cloudflared tunnel route dns incidentgpt-ollama ollama.<your-domain>
+#      -- needs a domain added to your Cloudflare account. If you don't
+#      have one, Cloudflare also issues a free *.cfargotunnel.com
+#      hostname per tunnel; ask for that path instead if preferred.
+#   6. cloudflared tunnel run incidentgpt-ollama
+#      (run this whenever Ollama needs to be reachable from the cloud
+#      backend -- it does not need to run 24/7, only while demoing the
+#      LLM-dependent reasoning paths; the rest of the dashboard doesn't
+#      depend on it)
+
+tunnel: TUNNEL_ID
+credentials-file: TUNNEL_CREDENTIALS_FILE
+
+ingress:
+  - hostname: ollama.YOUR_DOMAIN_OR_TUNNEL_SUBDOMAIN
+    service: http://localhost:11434
+  - service: http_status:404

@@ -1,0 +1,34 @@
+# AKS variant of faults/chaos-mesh/values.yaml.
+#
+# AKS nodes run containerd too (standard since dockershim's removal),
+# so the runtime/socketPath should carry over unchanged from the local
+# kind setup -- not yet verified live, since that needs a running
+# cluster (see infra/azure/README.md on why this isn't applied yet).
+#
+# The control-plane tolerations from the kind version are harmless
+# no-ops here, not wrong: AKS's control plane is fully managed and
+# never appears as a schedulable node at all, so there is no tainted
+# node for chaos-daemon to need tolerating in the first place. Kept
+# for parity with the local values file rather than removed, in case
+# a future self-managed node pool ever reintroduces one.
+
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+    - key: node-role.kubernetes.io/master
+      operator: Exists
+      effect: NoSchedule
+
+dashboard:
+  create: true
+  securityMode: false
+
+controllerManager:
+  replicaCount: 1
+
+dnsServer:
+  create: false

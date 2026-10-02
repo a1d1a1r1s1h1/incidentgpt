@@ -3,3 +3,5 @@ tfplan
 *.tfstate
 *.tfstate.*
 .terraform.tfstate.lock.info
+cloudflared-config.yml
+*.json
