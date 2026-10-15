@@ -50,6 +50,11 @@ spec:
               value: "C3gRraa08U1ZcPkJfSt5fvXz"
             - name: INCIDENTGPT_SESSION_SECRET
               value: "9577d044ab5ec726b5135d93b61611ba88140cbba34dda8c16bcc70ae74b2fae"
+            # JSON API (/api/v1) service token for the frontend's server (never a
+            # browser). Dev-only, committed on purpose like the other dev credentials;
+            # rotate and move to a Kubernetes Secret before this runs anywhere shared.
+            - name: INCIDENTGPT_API_TOKENS
+              value: "read:402056ae77213038005b48c1bc2fc587dce51e6d93dc9f63"
           volumeMounts:
             - {name: snapshots, mountPath: /data/snapshots}
           resources:

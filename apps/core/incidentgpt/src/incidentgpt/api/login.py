@@ -26,8 +26,18 @@ router = APIRouter()
 
 
 def is_open(path: str) -> bool:
-    """Routes reachable without a browser session."""
-    return path in ("/health", "/login", "/logout") or path.startswith("/internal/")
+    """Routes reachable without a browser session.
+
+    /api/v1 is on this list because it is not a browser surface: its
+    caller is the frontend's server, which authenticates with a scoped
+    service token (api/service_auth.py, enforced by the router itself),
+    not a cookie. Being open to the *session gate* does not make it open.
+    """
+    return (
+        path in ("/health", "/login", "/logout")
+        or path.startswith("/internal/")
+        or path.startswith("/api/v1/")
+    )
 
 
 def _login_url(request: Request) -> str:

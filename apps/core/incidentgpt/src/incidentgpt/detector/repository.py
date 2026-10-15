@@ -142,10 +142,40 @@ def get_incident(conn: psycopg.Connection, incident_id: str) -> dict[str, Any] |
             """
             SELECT incident_id, fingerprint, status, detected_at, enrichment_ticks,
                    scope, evidence_summary, correlation_result, evidence_pointers,
-                   evidence_snapshot_id, diagnosis, remediation_plan, remediation_outcome
+                   evidence_snapshot_id, snapshot_hash, diagnosis, remediation_plan,
+                   remediation_outcome
             FROM incidents
             WHERE incident_id = %s
             """,
             (incident_id,),
         )
         return cursor.fetchone()
+
+
+def incident_exists(conn: psycopg.Connection, incident_id: str) -> bool:
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT 1 FROM incidents WHERE incident_id = %s", (incident_id,))
+        return cursor.fetchone() is not None
+
+
+def list_incident_events(
+    conn: psycopg.Connection, incident_id: str, after: int = 0, limit: int = 200
+) -> list[dict[str, Any]]:
+    """One incident's audit timeline, oldest first.
+
+    `after` is an event_id cursor (exclusive): event_id is a BIGSERIAL, so
+    it only ever grows, which makes it a stable resume point for a client
+    polling for new events.
+    """
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT event_id, event_type, occurred_at, actor_type, actor_id, payload
+            FROM incident_events
+            WHERE incident_id = %s AND event_id > %s
+            ORDER BY event_id ASC
+            LIMIT %s
+            """,
+            (incident_id, after, limit),
+        )
+        return cursor.fetchall()

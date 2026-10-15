@@ -53,6 +53,18 @@ def client():
     def trigger():
         return {"results": []}
 
+    @app.get("/api/v1/ping")
+    def api_ping():
+        return {"ok": True}
+
+    @app.get("/api/v10/ping")
+    def lookalike():
+        return {"ok": True}
+
+    @app.get("/api")
+    def api_root():
+        return {"ok": True}
+
     login.install(app)
     return TestClient(app, follow_redirects=False)
 
@@ -93,6 +105,18 @@ def test_internal_endpoints_need_no_session(client):
     # The Watcher, the Alertmanager webhook receiver and the evaluation
     # harness post here and cannot do a browser login.
     assert client.post("/internal/incidents/trigger", json={}).status_code == 200
+
+
+def test_the_json_api_is_not_behind_the_browser_login(client):
+    # /api/v1 authenticates with its own service token (the frontend's
+    # server cannot do a cookie login); the session gate must not turn
+    # its callers away. Its own auth is covered in test_service_auth.
+    assert client.get("/api/v1/ping").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/api", "/api/v10/ping"])
+def test_lookalikes_of_the_api_prefix_stay_gated(client, path):
+    assert client.get(path).status_code == 303
 
 
 def test_every_other_route_is_gated_by_default(client):

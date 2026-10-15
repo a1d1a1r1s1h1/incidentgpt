@@ -22,6 +22,7 @@ from incidentgpt.context.clients import LokiClient, PrometheusClient, TempoClien
 from incidentgpt.detector import repository, scope, service
 from incidentgpt.detector.schemas import NormalizedTrigger
 from incidentgpt.api import login, ui
+from incidentgpt.api.v1 import router as v1_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -80,6 +81,9 @@ def _start_enrichment_worker() -> None:
 
 
 app.include_router(ui.router)
+# The read-only JSON API for the React frontend's server. Authenticated by
+# its own scoped service token (api/service_auth.py), not the cookie login.
+app.include_router(v1_router.router)
 # The login gate: browser pages and the approve/reject forms need a session;
 # /health and /internal/* (Watcher, alert webhook, evaluation harness) do not.
 login.install(app)
