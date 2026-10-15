@@ -14,15 +14,30 @@ for the full design, v1/Phase-2 scope split, and the phased build order.
 
 ## Status
 
-Phase 11 of 14. The deterministic pipeline runs end to end against a
-local `kind` cluster: watch -> detect -> build context -> correlate,
-evaluated by live Chaos Mesh fault injection across all five failure
-classes plus negative controls and one held-out unknown fault.
+Phases 0-13 of 14 are built. Phase 14 (a learned correlation baseline)
+is the stretch item and has not been started.
 
-The LLM Reasoning Engine and RAG retrieval are built and unit-tested
-but not yet wired into the live pipeline, so current results are the
-rules-only configuration. Remediation (Phase 12) and its human-approval
-UI are not started -- `frontend/` is deliberately empty.
+The live pipeline runs end to end against a local `kind` cluster and is
+deterministic throughout: watch -> detect -> build context -> correlate
+-> plan remediation -> policy check -> human approval -> execute ->
+verify. It has been evaluated by live Chaos Mesh fault injection across
+all five failure classes plus negative controls and one held-out
+unknown fault. Remediation is real -- approving executes against the
+cluster -- and a fail-closed policy limits it to the `demo` namespace.
+
+The LLM Reasoning Engine (Claude and local Ollama providers) and RAG
+retrieval are built and unit-tested, and are exercised by the offline
+replay and ablation harness (Phase 13), but they are not wired into the
+live pipeline, so live diagnoses are rules-only. Of the six ablation
+configurations, `rules_only`, `llm_only` and `rules_llm` have complete
+runs; `llm_rag` and `full` have not been run yet, and `ml_llm` needs
+Phase 14.
+
+The operator console is server-rendered by the core service
+(`apps/core/incidentgpt/src/incidentgpt/api/`) behind a login.
+`frontend/` stays empty on purpose: the React frontend lives in a
+separate repository (`incident-helper-ai`, built with Lovable) and is
+being integrated through a JSON API under `/api/v1`.
 
 See the Build Order in the design spec for what remains.
 
