@@ -33,11 +33,7 @@ def is_open(path: str) -> bool:
     service token (api/service_auth.py, enforced by the router itself),
     not a cookie. Being open to the *session gate* does not make it open.
     """
-    return (
-        path in ("/health", "/login", "/logout")
-        or path.startswith("/internal/")
-        or path.startswith("/api/v1/")
-    )
+    return path in ("/health", "/login", "/logout") or path.startswith(("/internal/", "/api/v1/"))
 
 
 def _login_url(request: Request) -> str:
