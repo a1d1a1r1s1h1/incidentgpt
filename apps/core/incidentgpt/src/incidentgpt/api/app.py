@@ -21,7 +21,7 @@ from incidentgpt.context import repository as context_repository
 from incidentgpt.context.clients import LokiClient, PrometheusClient, TempoClient
 from incidentgpt.detector import repository, scope, service
 from incidentgpt.detector.schemas import NormalizedTrigger
-from incidentgpt.api import ui
+from incidentgpt.api import login, ui
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -80,6 +80,9 @@ def _start_enrichment_worker() -> None:
 
 
 app.include_router(ui.router)
+# The login gate: browser pages and the approve/reject forms need a session;
+# /health and /internal/* (Watcher, alert webhook, evaluation harness) do not.
+login.install(app)
 
 
 @app.get("/health")

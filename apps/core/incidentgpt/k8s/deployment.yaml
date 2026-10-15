@@ -40,6 +40,16 @@ spec:
               value: "http://tempo.monitoring.svc.cluster.local:3200"
             - name: SNAPSHOT_DIR
               value: "/data/snapshots"
+            # Console login -- dev-only credentials for this local, disposable
+            # cluster, committed on purpose like the Postgres dev password.
+            # Rotate them and move to a Kubernetes Secret before this runs
+            # anywhere shared (the Sprint 5 security review).
+            - name: INCIDENTGPT_OPERATOR_USER
+              value: "operator"
+            - name: INCIDENTGPT_OPERATOR_PASSWORD
+              value: "C3gRraa08U1ZcPkJfSt5fvXz"
+            - name: INCIDENTGPT_SESSION_SECRET
+              value: "9577d044ab5ec726b5135d93b61611ba88140cbba34dda8c16bcc70ae74b2fae"
           volumeMounts:
             - {name: snapshots, mountPath: /data/snapshots}
           resources:

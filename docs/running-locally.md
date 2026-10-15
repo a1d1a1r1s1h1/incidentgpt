@@ -7,6 +7,31 @@ so what runs live today is the deterministic path: watch → detect →
 build context → correlate → plan remediation → policy check → (on
 approval) execute → verify.
 
+## Signing in
+
+The console (`/`, `/ui`, incident and workspace pages, `/docs`) sits behind
+a login, because its Approve button really executes actions against the
+cluster. The operator account is a dev-only credential set as
+`INCIDENTGPT_OPERATOR_USER` / `INCIDENTGPT_OPERATOR_PASSWORD` in
+[`apps/core/incidentgpt/k8s/deployment.yaml`](../apps/core/incidentgpt/k8s/deployment.yaml),
+next to `INCIDENTGPT_SESSION_SECRET` (which signs the session cookie). Read
+them from there; they are committed on purpose, like the Postgres dev
+password, and must be rotated and moved to a Kubernetes Secret before this
+runs anywhere shared.
+
+- Sessions last 8 hours; **Sign out** is in the top bar.
+- With any of the three settings missing the login refuses everyone (it
+  fails closed) and says so on the sign-in screen.
+- `/health` and `/internal/*` stay open without a login, because the
+  Watcher, the Alertmanager webhook receiver and the evaluation harness
+  call them and cannot sign in. After changing a credential, apply the
+  manifest and let the pod restart:
+  `kubectl apply -f apps/core/incidentgpt/k8s/deployment.yaml`.
+- This is one shared account over a port-forward, not multi-user
+  authentication: no per-person audit trail, no rate limiting beyond a
+  short delay on a failed attempt, and the session cookie travels over
+  plain HTTP. The Sprint 5 security review is where that gets hardened.
+
 ## What you can look at right now
 
 If the cluster is already up, the fastest way to reach everything is
