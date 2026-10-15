@@ -26,6 +26,7 @@ Rehearsed on the real cluster on 15 Oct 2026: payment was OOM-killed within ~6 s
 2. `kubectl get nodes` shows 3 nodes `Ready`.
 3. `kubectl get pods -A` shows everything `Running`, including `loadgen` and `chaos-daemon` on every node.
 4. `./scripts/host.sh` opens the three port-forwards: console `localhost:8000`, Grafana `localhost:3000` (`admin`/`admin`), Chaos Mesh `localhost:2333`.
+   **Sign in to the console before you present** (the login screen is now the first thing anyone sees): the operator credential is in `apps/core/incidentgpt/k8s/deployment.yaml` (see "Signing in" in `docs/running-locally.md`). Sessions last 8 hours, so signing in once beforehand is enough. `curl` calls to `/internal/*` and `/health` need no login.
 5. Keep the laptop awake and plugged in. A suspend during a run invalidates it.
 6. **Do one rehearsal run now, then wait at least 12 minutes before the live one.** The evidence window looks back 10 minutes, and a fault from the rehearsal still inside it contaminates the baseline (see `docs/experiments/evaluation-validity.md`). Incident dedup is by 60-second fingerprint bucket, so back-to-back runs can also merge into one incident.
 7. **Record the rehearsal** (screen capture). It is your fallback if the live run misbehaves.
@@ -41,10 +42,20 @@ Rehearsed on the real cluster on 15 Oct 2026: payment was OOM-killed within ~6 s
 | 3. Watch | `kubectl -n demo get pods -w`: `payment` goes `OOMKilled`, restarts. | "The kernel killed it. That's the ground truth we score against later." |
 | 4. Detect | Console home: a new active incident appears (refresh if needed). | "The Watcher saw the event and opened an incident within seconds. Duplicate signals collapse into one." |
 | 5. Scope | Open the incident. Show the affected workload and its upstream. | "Scope comes from the infrastructure graph and the trace-derived dependency graph, so checkout is flagged as downstream of the failure." |
-| 6. Evidence | The incident's evidence table and timeline events. | "Metrics, logs, traces and Kubernetes events, all keyed to this incident." |
-| 7. Freeze | `curl -X POST localhost:8000/internal/incidents/<id>/snapshot` | "This freezes the evidence and returns a content hash. Any later diagnosis, human or machine, is scored against exactly this evidence." |
+| 6. Evidence | On the incident page, scroll past "Ranked hypotheses" to **Evidence summary**: each feature has a "Derived from" column (`prometheus:…`, `tempo:<trace id>`, `k8s_resource_event:<id>`). | "Metrics, traces and Kubernetes events, every value traceable to its source." (The page has no event timeline. To show one, use the `incident_events` query in the section below.) |
+| 7. Freeze | Wait until ~2 min after the incident opened (the evidence window), then `curl -X POST localhost:8000/internal/incidents/<id>/snapshot`. Talk through Grafana while you wait. | "This freezes the evidence and returns a content hash. Any later diagnosis, human or machine, is scored against exactly this evidence." |
 
 Finish on the returned `snapshot_hash` and the `evidence_snapshot_frozen` event on the incident.
+
+## Commands you will need
+
+```bash
+# latest incident id (for the snapshot call)
+kubectl -n incidentgpt exec deploy/postgres -- psql -U incidentgpt -At -c "select incident_id from incidents order by detected_at desc limit 1;"
+
+# the incident's event timeline (detected -> context_built -> ... -> evidence_snapshot_frozen)
+kubectl -n incidentgpt exec deploy/postgres -- psql -U incidentgpt -c "select event_type, occurred_at from incident_events where incident_id='<id>' order by occurred_at;"
+```
 
 ## If something goes wrong
 
