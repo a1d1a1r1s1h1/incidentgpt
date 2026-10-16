@@ -223,6 +223,18 @@ class TestApprovedRoutes:
         assert response.status_code == 200
         assert str(upstream.requests[0].url).endswith(f"/api/v1/incidents/{INCIDENT}/events?after=5&limit=100")
 
+    def test_infrastructure(self, client, upstream):
+        assert client.get("/api/v1/infrastructure", headers=AUTH).status_code == 200
+        assert upstream.requests[0].url.path == "/api/v1/infrastructure"
+        assert upstream.requests[0].url.query == b""
+
+    def test_resource_metrics_with_and_without_a_window(self, client, upstream):
+        assert client.get("/api/v1/metrics/resources", headers=AUTH).status_code == 200
+        assert client.get("/api/v1/metrics/resources?minutes=60", headers=AUTH).status_code == 200
+        assert upstream.requests[0].url.path == "/api/v1/metrics/resources"
+        assert upstream.requests[0].url.query == b""
+        assert upstream.requests[1].url.query == b"minutes=60"
+
     def test_the_response_body_is_passed_through_unchanged(self):
         payload = {"items": [{"incident_id": INCIDENT}], "counts": {"active": 1, "past": 80}}
         upstream = Upstream(lambda request: httpx.Response(200, json=payload))
@@ -258,6 +270,13 @@ BLOCKED_PATHS = [
     f"/api/v1/incidents/{INCIDENT}/remediate",
     f"/api/v1/incidents/{INCIDENT}/events/1",
     "/api/v1/admin",
+    "/api/v1/infrastructure/",
+    "/api/v1/infrastructure/nodes",
+    "/api/v1/metrics",
+    "/api/v1/metrics/",
+    "/api/v1/metrics/resources/",
+    "/api/v1/metrics/other",
+    "/api/v1/query",
     "/api/v1/../internal/snapshot/x",
     "//api/v1/status",
     "/api/v1//status",
@@ -282,7 +301,10 @@ class TestEverythingElseIsBlocked:
         assert upstream.called is False
 
     @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
-    @pytest.mark.parametrize("path", ["/api/v1/status", "/api/v1/incidents", f"/api/v1/incidents/{INCIDENT}"])
+    @pytest.mark.parametrize(
+        "path",
+        ["/api/v1/status", "/api/v1/incidents", f"/api/v1/incidents/{INCIDENT}", "/api/v1/infrastructure", "/api/v1/metrics/resources"],
+    )
     def test_writes_to_an_approved_route_are_405(self, client, upstream, method, path):
         response = client.request(method, path, headers=AUTH, json={"x": 1})
         assert response.status_code == 405
@@ -345,7 +367,12 @@ class TestQueryValidation:
     def test_good_list_queries_pass(self, client, query):
         assert client.get(f"/api/v1/incidents?{query}", headers=AUTH).status_code == 200
 
-    @pytest.mark.parametrize("path", ["/api/v1/status", f"/api/v1/incidents/{INCIDENT}"])
+    @pytest.mark.parametrize("query", ["minutes=0", "minutes=181", "minutes=-1", "minutes=x", "minutes=", "limit=5", "minutes=5&minutes=6", "minutes=%35"])
+    def test_a_bad_metrics_query_is_400(self, client, upstream, query):
+        assert client.get(f"/api/v1/metrics/resources?{query}", headers=AUTH).status_code == 400
+        assert upstream.called is False
+
+    @pytest.mark.parametrize("path", ["/api/v1/status", "/api/v1/infrastructure", f"/api/v1/incidents/{INCIDENT}"])
     def test_routes_that_take_no_query_refuse_one(self, client, upstream, path):
         assert client.get(f"{path}?limit=5", headers=AUTH).status_code == 400
         assert upstream.called is False

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import os
 from collections.abc import Iterator
 from typing import Annotated, Literal
 from uuid import UUID
@@ -25,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from incidentgpt import db, triage
 from incidentgpt.api import service_auth
-from incidentgpt.api.v1 import schemas, views
+from incidentgpt.api.v1 import infrastructure, schemas, views
 from incidentgpt.detector import repository
 
 logger = logging.getLogger(__name__)
@@ -66,6 +67,13 @@ def db_conn() -> Iterator[psycopg.Connection]:
         raise HTTPException(status_code=503, detail="database unavailable") from error
     with conn:
         yield conn
+
+
+def prometheus_client() -> infrastructure.PrometheusLike:
+    """Prometheus, as the console reads it. Late import: the console builds its clients lazily."""
+    from incidentgpt.api import ui
+
+    return ui._prometheus_client()
 
 
 @router.get("/status", response_model=schemas.ServiceStatus, operation_id="get_status")
@@ -164,3 +172,40 @@ def list_incident_events(
         items=items,
         next_after=items[-1].event_id if items else after,
     )
+
+
+@router.get(
+    "/infrastructure",
+    response_model=schemas.InfrastructureHealth,
+    operation_id="get_infrastructure",
+)
+def get_infrastructure(
+    prometheus: Annotated[infrastructure.PrometheusLike, Depends(prometheus_client)],
+) -> schemas.InfrastructureHealth:
+    """Nodes, cluster-wide Kubernetes health, and where the application's workloads run.
+
+    Read from Prometheus. A part that cannot be read is null and named in `unavailable`;
+    Prometheus being down is a normal 200 with everything null, never invented values.
+    """
+    return infrastructure.build_infrastructure(
+        prometheus,
+        namespace=os.environ.get("DEMO_NAMESPACE", "demo"),
+        cluster_name=os.environ.get("CLUSTER_NAME"),
+        now=_now(),
+    )
+
+
+@router.get(
+    "/metrics/resources",
+    response_model=schemas.ResourceMetrics,
+    operation_id="get_resource_metrics",
+)
+def get_resource_metrics(
+    prometheus: Annotated[infrastructure.PrometheusLike, Depends(prometheus_client)],
+    minutes: int = Query(30, ge=1, le=180, description="How far back, in minutes."),
+) -> schemas.ResourceMetrics:
+    """Per-node CPU and memory (percent) and network throughput over a window.
+
+    Same rule as /infrastructure: an unreadable part is null and named, never a made-up number.
+    """
+    return infrastructure.build_resource_metrics(prometheus, minutes=minutes, now=_now())

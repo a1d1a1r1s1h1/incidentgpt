@@ -78,6 +78,25 @@
         "title": "Correlation",
         "type": "object"
       },
+      "DeploymentCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "degraded": {
+            "title": "Degraded",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "degraded"
+        ],
+        "title": "DeploymentCounts",
+        "type": "object"
+      },
       "EvidenceFeature": {
         "additionalProperties": false,
         "properties": {
@@ -514,6 +533,105 @@
         "title": "IncidentSummary",
         "type": "object"
       },
+      "InfrastructureHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cluster_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster Name"
+          },
+          "kube": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KubeHealth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "namespace": {
+            "title": "Namespace",
+            "type": "string"
+          },
+          "nodes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NodeHealth"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nodes"
+          },
+          "topology": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Topology"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "namespace",
+          "cluster_name",
+          "nodes",
+          "kube",
+          "topology",
+          "unavailable"
+        ],
+        "title": "InfrastructureHealth",
+        "type": "object"
+      },
+      "KubeHealth": {
+        "additionalProperties": false,
+        "description": "Cluster-wide counts, from kube-state-metrics.",
+        "properties": {
+          "deployments": {
+            "$ref": "#/components/schemas/DeploymentCounts"
+          },
+          "nodes": {
+            "$ref": "#/components/schemas/NodeCounts"
+          },
+          "pods": {
+            "$ref": "#/components/schemas/PodCounts"
+          }
+        },
+        "required": [
+          "pods",
+          "nodes",
+          "deployments"
+        ],
+        "title": "KubeHealth",
+        "type": "object"
+      },
       "Narrative": {
         "additionalProperties": false,
         "properties": {
@@ -546,6 +664,206 @@
           "contradictions"
         ],
         "title": "Narrative",
+        "type": "object"
+      },
+      "NetworkPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "errors_per_s": {
+            "title": "Errors Per S",
+            "type": "number"
+          },
+          "rx_mb_s": {
+            "title": "Rx Mb S",
+            "type": "number"
+          },
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          },
+          "tx_mb_s": {
+            "title": "Tx Mb S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "rx_mb_s",
+          "tx_mb_s",
+          "errors_per_s"
+        ],
+        "title": "NetworkPoint",
+        "type": "object"
+      },
+      "NodeCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "not_ready": {
+            "title": "Not Ready",
+            "type": "integer"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ready",
+          "not_ready"
+        ],
+        "title": "NodeCounts",
+        "type": "object"
+      },
+      "NodeHealth": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pressure": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pressure",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ready",
+          "pressure"
+        ],
+        "title": "NodeHealth",
+        "type": "object"
+      },
+      "NodeSeries": {
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ValuePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "points"
+        ],
+        "title": "NodeSeries",
+        "type": "object"
+      },
+      "PodCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "restarting": {
+            "title": "Restarting",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running",
+          "pending",
+          "failed",
+          "restarting"
+        ],
+        "title": "PodCounts",
+        "type": "object"
+      },
+      "ResourceMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "cpu": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeSeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NodeSeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/NetworkPoint"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network"
+          },
+          "step_seconds": {
+            "title": "Step Seconds",
+            "type": "integer"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "minutes",
+          "step_seconds",
+          "cpu",
+          "memory",
+          "network",
+          "unavailable"
+        ],
+        "title": "ResourceMetrics",
         "type": "object"
       },
       "Scope": {
@@ -718,6 +1036,90 @@
         "title": "Snapshot",
         "type": "object"
       },
+      "Topology": {
+        "additionalProperties": false,
+        "description": "Nodes, and the application namespace's workloads, joined where pods really run.",
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/TopologyEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/TopologyNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges"
+        ],
+        "title": "Topology",
+        "type": "object"
+      },
+      "TopologyEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "TopologyEdge",
+        "type": "object"
+      },
+      "TopologyNode": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "node",
+              "workload"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "healthy",
+              "degraded",
+              "critical",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "status"
+        ],
+        "title": "TopologyNode",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -749,6 +1151,29 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValuePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "t",
+          "values"
+        ],
+        "title": "ValuePoint",
         "type": "object"
       },
       "Verdict": {
@@ -1090,6 +1515,148 @@
           }
         ],
         "summary": "List Incident Events",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/api/v1/infrastructure": {
+      "get": {
+        "description": "Nodes, cluster-wide Kubernetes health, and where the application's workloads run.\n\nRead from Prometheus. A part that cannot be read is null and named in `unavailable`;\nPrometheus being down is a normal 200 with everything null, never invented values.",
+        "operationId": "get_infrastructure",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-IncidentGPT-Actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Incidentgpt-Actor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureHealth"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid service token"
+          },
+          "403": {
+            "description": "The token's scope does not allow this"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "API access, or the database, is not available"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Infrastructure",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/api/v1/metrics/resources": {
+      "get": {
+        "description": "Per-node CPU and memory (percent) and network throughput over a window.\n\nSame rule as /infrastructure: an unreadable part is null and named, never a made-up number.",
+        "operationId": "get_resource_metrics",
+        "parameters": [
+          {
+            "description": "How far back, in minutes.",
+            "in": "query",
+            "name": "minutes",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "description": "How far back, in minutes.",
+              "maximum": 180,
+              "minimum": 1,
+              "title": "Minutes",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-IncidentGPT-Actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Incidentgpt-Actor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceMetrics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid service token"
+          },
+          "403": {
+            "description": "The token's scope does not allow this"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "API access, or the database, is not available"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Resource Metrics",
         "tags": [
           "incidents"
         ]

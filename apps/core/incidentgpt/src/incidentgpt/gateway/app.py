@@ -9,7 +9,7 @@ Order of checks for every request, each one fail-closed:
 1. rate limit and lockout (per client), so guessing a token is slow;
 2. bearer token, compared in constant time. Without a valid one EVERY path is a plain
    401, so an unauthenticated caller cannot tell which routes exist;
-3. the path must be one of four approved routes, exactly (no `/internal/*`, no console,
+3. the path must be one of six approved routes, exactly (no `/internal/*`, no console,
    no docs, no `/api/v1/<anything else>`, no encoded or odd paths);
 4. the method must be GET (writes are 405 on approved routes, 404 elsewhere);
 5. the query string must be exactly the parameters that route takes, with bounded
@@ -86,6 +86,9 @@ ROUTES: tuple[Route, ...] = (
         },
     ),
     Route("incident", re.compile(rf"/api/v1/incidents/{_UUID}"), {}),
+    # Read-only telemetry views (Prometheus): nodes, cluster health, topology, resource usage.
+    Route("infrastructure", re.compile(r"/api/v1/infrastructure"), {}),
+    Route("resources", re.compile(r"/api/v1/metrics/resources"), {"minutes": _integer(1, 180)}),
     Route(
         "events",
         re.compile(rf"/api/v1/incidents/{_UUID}/events"),

@@ -17,6 +17,9 @@ EXPECTED_OPERATIONS = {
     "/api/v1/incidents": "list_incidents",
     "/api/v1/incidents/{incident_id}": "get_incident",
     "/api/v1/incidents/{incident_id}/events": "list_incident_events",
+    # Read-only telemetry views over Prometheus (nodes, cluster health, topology, resource usage).
+    "/api/v1/infrastructure": "get_infrastructure",
+    "/api/v1/metrics/resources": "get_resource_metrics",
 }
 
 

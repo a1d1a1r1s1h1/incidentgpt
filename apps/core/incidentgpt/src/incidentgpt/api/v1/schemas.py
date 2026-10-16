@@ -157,3 +157,107 @@ class IncidentEventList(ApiModel):
     items: list[IncidentEvent]
     # Pass as `after` to get only newer events; unchanged when none are new.
     next_after: int
+
+
+# --- infrastructure and resource metrics ----------------------------------
+# Read from Prometheus (node-exporter and kube-state-metrics). Every optional part is
+# nullable on purpose: null means "could not be read" (and the part is named in
+# `unavailable`), never zero or a default. A missing answer must not read as a value.
+
+
+class NodeHealth(ApiModel):
+    name: str
+    ready: bool
+    #: Node conditions that are currently true: MemoryPressure, DiskPressure, PIDPressure.
+    pressure: list[str]
+
+
+class PodCounts(ApiModel):
+    #: Running and not restarting (so the four counts partition the pods).
+    running: int
+    pending: int
+    #: Failed or Unknown.
+    failed: int
+    #: Pods whose containers restarted in the last 10 minutes.
+    restarting: int
+
+
+class NodeCounts(ApiModel):
+    ready: int
+    not_ready: int
+
+
+class DeploymentCounts(ApiModel):
+    #: At or above their desired replicas.
+    available: int
+    degraded: int
+
+
+class KubeHealth(ApiModel):
+    """Cluster-wide counts, from kube-state-metrics."""
+
+    pods: PodCounts
+    nodes: NodeCounts
+    deployments: DeploymentCounts
+
+
+class TopologyNode(ApiModel):
+    #: "node:<name>" or "workload:<deployment>".
+    id: str
+    kind: Literal["node", "workload"]
+    name: str
+    status: Literal["healthy", "degraded", "critical", "unknown"]
+
+
+class TopologyEdge(ApiModel):
+    source: str
+    target: str
+
+
+class Topology(ApiModel):
+    """Nodes, and the application namespace's workloads, joined where pods really run."""
+
+    nodes: list[TopologyNode]
+    edges: list[TopologyEdge]
+
+
+class InfrastructureHealth(ApiModel):
+    as_of: datetime.datetime
+    #: The namespace the workloads in `topology` belong to.
+    namespace: str
+    #: From configuration (CLUSTER_NAME); Kubernetes does not report its own name.
+    cluster_name: str | None
+    nodes: list[NodeHealth] | None
+    kube: KubeHealth | None
+    topology: Topology | None
+    #: Which of nodes / kube / topology could not be read.
+    unavailable: list[str]
+
+
+class ValuePoint(ApiModel):
+    t: datetime.datetime
+    #: Percent 0-100 by node name. A node with no sample at `t` is absent, not zero.
+    values: dict[str, float]
+
+
+class NodeSeries(ApiModel):
+    nodes: list[str]
+    points: list[ValuePoint]
+
+
+class NetworkPoint(ApiModel):
+    t: datetime.datetime
+    rx_mb_s: float
+    tx_mb_s: float
+    errors_per_s: float
+
+
+class ResourceMetrics(ApiModel):
+    as_of: datetime.datetime
+    minutes: int
+    step_seconds: int
+    cpu: NodeSeries | None
+    memory: NodeSeries | None
+    network: list[NetworkPoint] | None
+    #: Which of cpu / memory / network could not be read.
+    unavailable: list[str]

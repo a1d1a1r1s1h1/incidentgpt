@@ -32,6 +32,9 @@ spec:
           env:
             - name: DATABASE_URL
               value: "postgresql://incidentgpt:incidentgpt-dev-password@postgres.incidentgpt.svc.cluster.local:5432/incidentgpt"
+            # Labels the dashboard's "Clusters up" strip: Kubernetes does not report its own name.
+            - name: CLUSTER_NAME
+              value: incidentgpt
             - name: PROMETHEUS_URL
               value: "http://kps-kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
             - name: LOKI_URL
