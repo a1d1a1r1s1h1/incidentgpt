@@ -323,7 +323,10 @@ class LiveHarness:
                     """,
                     (namespace, f"{service}-%", LOOKBACK_MINUTES),
                 )
-                return cursor.fetchone()["recent"]
+                row = cursor.fetchone()
+                if row is None:
+                    raise RuntimeError("the count query returned no row")
+                return row["recent"]
 
     def count_recent_incidents(self, namespace: str, service: str) -> int:
         """Incidents already opened on this service inside the lookback.
@@ -351,7 +354,10 @@ class LiveHarness:
                         LOOKBACK_MINUTES,
                     ),
                 )
-                return cursor.fetchone()["recent"]
+                row = cursor.fetchone()
+                if row is None:
+                    raise RuntimeError("the count query returned no row")
+                return row["recent"]
 
     def last_trial_ended_at(self) -> datetime.datetime | None:
         """When the most recent trial finished, from the trial records.

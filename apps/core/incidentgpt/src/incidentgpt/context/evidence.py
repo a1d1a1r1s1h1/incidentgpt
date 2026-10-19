@@ -204,7 +204,7 @@ def _deployment_rows_by_workload(
     for row in k8s_rows:
         if row.get("resource_kind") != "Deployment":
             continue
-        name = row.get("resource_name")
+        name = row.get("resource_name") or ""
         if workload is not None and name != workload:
             continue
         grouped.setdefault(name, []).append(row)

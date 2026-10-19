@@ -68,7 +68,7 @@ def compare(live_trials_dir: pathlib.Path, replay_root: pathlib.Path) -> dict[st
             buckets[key] = {"source": "replay", **bucket_outcomes(included)}
         elif records:
             reasons = sorted(
-                {r.get("excluded_reason") for r in excluded if r.get("excluded_reason")}
+                {str(r["excluded_reason"]) for r in excluded if r.get("excluded_reason")}
             )
             buckets[key] = {
                 "source": "replay",

@@ -37,7 +37,7 @@ REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 
 
 def _outcome(action: str | None, target: str | None, namespace: str, **fields: Any) -> dict[str, Any]:
-    base = {
+    base: dict[str, Any] = {
         "action": action,
         "target": target,
         "namespace": namespace,

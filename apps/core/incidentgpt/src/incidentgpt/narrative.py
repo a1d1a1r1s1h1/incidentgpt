@@ -195,8 +195,8 @@ def findings(scope: dict[str, Any] | None, summary: dict[str, Any] | None) -> li
     start_failures = _value(summary, "container_start_failures") or 0
     if start_failures:
         reasons = _detail(summary, "container_start_failures").get("reasons") or []
-        detail = f" ({', '.join(reasons)})" if reasons else ""
-        lines.append(f"The container failed to start {_times(int(start_failures))}{detail}.")
+        because = f" ({', '.join(reasons)})" if reasons else ""
+        lines.append(f"The container failed to start {_times(int(start_failures))}{because}.")
 
     if _value(summary, "recent_deploy_diff"):
         changed = _detail(summary, "recent_deploy_diff").get("changed") or {}

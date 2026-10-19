@@ -19,7 +19,7 @@ import json
 
 import httpx
 
-from incidentgpt.reasoning.provider import OllamaProvider, ProviderResponse, ToolCall
+from incidentgpt.reasoning.provider import OllamaProvider, ToolCall
 from incidentgpt.reasoning import schemas
 
 ANTHROPIC_TOOLS = [

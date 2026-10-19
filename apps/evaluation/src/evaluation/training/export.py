@@ -23,7 +23,7 @@ from typing import Any
 
 from incidentgpt.correlation.rules import RULES
 from incidentgpt.narrative import headline
-from incidentgpt.reasoning import prompt
+import incidentgpt.reasoning.prompt as prompt
 
 from evaluation.replay import loader
 
