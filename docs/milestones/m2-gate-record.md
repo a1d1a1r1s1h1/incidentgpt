@@ -1,0 +1,105 @@
+# Milestone M2 gate record: first end-to-end pipeline, no AI
+
+Prepared 2026-10-19 for the gate on 28 Oct 2026. This is the evidence for the gate, not the sponsor's
+decision: acceptance is the Project Sponsor's (charter, section 2.2).
+
+## The gate
+
+Charter, Table 15 (M2):
+
+> An injected memory-exhaustion fault is detected, scoped, built into evidence, correlated and scored end
+> to end with no AI component involved.
+
+If it is not met: go/no-go, drop Objective 6 to recommendation-only and preserve the diagnosis evaluation.
+
+**On the recorded evidence the gate condition is met for memory exhaustion.** Trials for three other
+classes (network latency, dependency outage, failed deployment) also exist, with much weaker support (see
+below). The live demonstration in front of the sponsor (Trello Task 15, "Demonstrate the M2 pipeline") has not been done.
+
+## Each clause of the gate, with where to see it
+
+One recorded run is followed through: `apps/evaluation/trials/TRIAL-0052.json` (experiment
+`memory-exhaustion-100MB`, rule version 1.2, run 2026-09-10 22:55 UTC, 85 seconds).
+
+| Clause | What implements it | In TRIAL-0052 |
+|---|---|---|
+| An injected memory-exhaustion fault | Chaos Mesh StressChaos, `faults/chaos-mesh/memory-exhaustion.yaml`; parameterised experiments `memory-exhaustion-80MB`, `-100MB`, `-150MB` in `apps/evaluation/src/evaluation/experiments/catalog.py` | `fault.injected: true`, a 100 MB stressor against `demo/payment` for 60 s |
+| detected | Watcher (`apps/watcher`) and Incident Detector (`detector/`): fingerprint and de-duplication | `incidents_opened: 1`, incident `7ac834d1-3f15-408f-a791-8ce9fc17ad81` |
+| scoped | `detector/scope.py`: pod, node, namespace, deployment and upstream/downstream services | on the incident record (checked in the database): pod `payment-569747db9f-4ljvz`, node `incidentgpt-worker`, namespace `demo`, deployment `payment` |
+| built into evidence | Context builder (`context/`), re-enriched on a tick schedule (4 ticks here), frozen as a snapshot with a content hash | snapshot `EVT-7ac834d1-3f15-408f-a791-8ce9fc17ad81-v1`, sha256 `8b4a456408e80b1be23924666d2fafbb3a8ba74d0ca3e28e390d0f40457dccd1` (the same values are stored on the incident in the database) |
+| correlated | Deterministic rules, `correlation/rules.py` and `engine.py` (30 tests): ranked, unnormalised scores with evidence references | top hypothesis `memory_exhaustion`, score 0.7556, abstention threshold 0.35 |
+| scored | `scoring/trial.py` against the recorded ground truth | `outcome: PASS`, `rca_correct: true`, no false positive |
+| no AI component | `pipeline.configuration: rules_only`. The reasoning engine and retrieval are built but not wired into the live pipeline | `pipeline: {configuration: rules_only, correlation_version: 1.2}` |
+
+## Measured accuracy
+
+All 54 recorded live trials, from `python scripts/trials_by_version.py`. Cells are passed/total (rate; 95%
+Wilson interval).
+
+| Rule version | injected fault | negative control | unknown fault (held out) |
+|---|---|---|---|
+| 1.0 | 13/17 (0.765; 0.527-0.904) | 3/5 (0.600; 0.231-0.882) | - |
+| 1.1 | 8/9 (0.889; 0.565-0.980) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
+| 1.2 | 13/13 (1.000; 0.772-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
+| unversioned | 0/3 (0.000; 0.000-0.561) | - | 0/1 (0.000; 0.000-0.793) |
+
+Memory exhaustion only, the gate's failure class:
+
+| Rule version | memory exhaustion |
+|---|---|
+| 1.0 | 10/10 (1.000; 0.722-1.000) |
+| 1.1 | 2/3 (0.667; 0.208-0.939) |
+| 1.2 | 7/7 (1.000; 0.646-1.000) |
+
+Across all versions, memory exhaustion passed 19 of 20 trials. `evaluation report` (which pools only trials
+that share a rule version, and reports the latest) gives the 1.2 row: 13/13 injected faults, 2/2 negative
+controls, 0 false positives.
+
+## What these numbers do and do not show
+
+1. **They are development-set results, not held-out ones.** The rules changed between versions (1.0 to
+   1.1 to 1.2) after failures were examined, and the later versions were then run on the same fault
+   recipes. A pass rate that rose from 0.765 to 1.000 across those versions measures the rules fitting the
+   faults they were developed against. The held-out evaluation comes after the threshold is frozen (Trello
+   Task 19; charter: frozen "before any held-out evaluation runs"). Nothing here should be quoted as the
+   system's accuracy.
+2. **The samples are small.** 13/13 still allows a true rate as low as 0.77 at 95%. The charter plans 72 live
+   trials (Task 27).
+3. **Version 1.1 had a memory-exhaustion failure** (2/3), so the rule changes were not monotonic
+   improvements on the gate's own class. Version 1.2 recovered it (7/7).
+4. **Version 1.0 produced two false positives in five negative controls.** Versions 1.1 and 1.2 produced
+   none, in only two controls each.
+5. **The unknown-fault trial (DNS partition, outside the taxonomy) failed under both versioned rule sets:**
+   the rules named a known category rather than abstaining. The one unversioned trial abstained, which the
+   harness does not score as a pass. The charter's intended answer for an unknown fault is "propose new" or
+   abstain, which needs the reasoning layer (Task 21). Changing the rules to fit this one trial would repeat
+   the problem in point 1.
+6. **Four early trials carry no rule version** (they predate recording it) and are excluded from pooled
+   statistics; they are shown above for completeness. Three are injected faults that abstained.
+7. **Network latency and dependency outage are weakly supported.** Their version-by-version counts are one
+   or two trials each; see `apps/evaluation/reports_out/pipeline-comparison.md` for the live and replayed
+   configurations.
+
+The threats to validity that this harness has already hit, and the guards built, are in
+`docs/experiments/evaluation-validity.md`.
+
+## Open before the gate
+
+- [ ] The live demonstration: inject, detect, scope, build evidence, correlate and score, in front of the
+      sponsor, recorded (Trello Task 15, last item). The commands are in `docs/running-locally.md`
+      ("Running trials"); the cluster, Watcher and Core must be up.
+- [ ] Sponsor acceptance of this record (and a decision whether the go/no-go consequence applies; on this
+      evidence it does not).
+- [ ] The Sprint 3 cards on the board match the repository (updated 2026-10-19, with two items left for a
+      human: "Review all runbooks" and the demonstration).
+
+## Reproducing the numbers
+
+```bash
+.venv/Scripts/python scripts/trials_by_version.py          # the tables above
+.venv/Scripts/python -m evaluation.cli report              # the latest-version report, reports_out/
+.venv/Scripts/python -m evaluation.cli compare             # live and replayed configurations
+```
+
+The trial files in `apps/evaluation/trials/` are the source of truth; every figure above is computed from
+them with the evaluation package's own Wilson-interval code.
