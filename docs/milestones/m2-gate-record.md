@@ -86,8 +86,9 @@ The threats to validity that this harness has already hit, and the guards built,
 ## Open before the gate
 
 - [ ] The live demonstration: inject, detect, scope, build evidence, correlate and score, in front of the
-      sponsor, recorded (Trello Task 15, last item). The commands are in `docs/running-locally.md`
-      ("Running trials"); the cluster, Watcher and Core must be up.
+      sponsor, recorded (Trello Task 15, last item). How to run it, what to show for each clause and
+      what to check first are in [m2-demo-runbook.md](m2-demo-runbook.md); the commands are in
+      `docs/running-locally.md` ("Running trials"); the cluster, Watcher and Core must be up.
 - [ ] Sponsor acceptance of this record (and a decision whether the go/no-go consequence applies; on this
       evidence it does not).
 - [ ] The Sprint 3 cards on the board match the repository (updated 2026-10-19, with two items left for a

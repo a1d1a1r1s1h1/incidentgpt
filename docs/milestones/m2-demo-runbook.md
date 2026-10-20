@@ -1,0 +1,133 @@
+# M2 gate demonstration: the first end-to-end pipeline, no AI
+
+For the live demonstration that the charter's M2 gate calls for (Trello Task 15, last item). The
+evidence it will be shown against is in [m2-gate-record.md](m2-gate-record.md); this page is how to
+run it.
+
+> **The gate (charter, Table 15, M2):** an injected memory-exhaustion fault is detected, scoped,
+> built into evidence, correlated and scored end to end with no AI component involved.
+
+**Status of this runbook (2026-10-20).** Every command below was checked to exist (the evaluation
+CLI's help, `kubectl`, and the Prometheus query were run). **The live run has not been rehearsed
+since the 20 October merge to `main`.** Rehearse once first (see "Before the demo", step 6).
+
+It builds on [the Sprint 2 runbook](../sprints/sprint-2-demo-runbook.md), which shows the first half
+of the chain by hand (inject, detect, scope, evidence, freeze). M2 adds the last two steps,
+correlation and scoring, which the evaluation harness does.
+
+## The chain
+
+```
+evaluation harness: StressChaos memory stressor (100 MB) into `payment` (64 MiB limit)
+  -> Watcher sees the event            -> incident opened and fingerprinted
+  -> scope computed                    (pod, node, deployment, upstream/downstream)
+  -> Context Builder pulls evidence    (metrics, logs, traces, Kubernetes events), snapshot frozen + hashed
+  -> rule-based correlation            (ranked hypotheses; abstains below 0.35)
+  -> trial scored against the ground truth recorded before the fault
+```
+
+No model, retrieval or reasoning step is in this path: `pipeline.configuration` is `rules_only`.
+
+## Before the demo (20 min ahead)
+
+1. Docker Desktop running; `kubectl get nodes` shows 3 nodes `Ready`; `kubectl get pods -A` all
+   `Running`, including `loadgen`, `watcher`, `incidentgpt-core` and the three `chaos-daemon` pods.
+2. **Two port-forwards, verified** (a stale forward after a Core restart has aborted a run twice):
+
+   ```bash
+   kubectl -n incidentgpt port-forward svc/postgres 5432:5432 &
+   kubectl -n incidentgpt port-forward svc/incidentgpt-core 8000:8000 &
+   curl -sf http://localhost:8000/health && echo core ok
+   ```
+
+3. No experiment left over from an earlier run (a leftover one means the next injection does
+   nothing): `kubectl -n demo get stresschaos,networkchaos,podchaos` must say "No resources found".
+4. **Wait at least 12 minutes after any earlier fault or trial.** The evidence window looks back 10
+   minutes, and a fault still inside it contaminates the baseline; incidents from the same 60-second
+   bucket also merge. The newest incident time:
+
+   ```bash
+   kubectl -n incidentgpt exec deploy/postgres -- psql -U incidentgpt -At -c "select to_char(detected_at at time zone 'utc','YYYY-MM-DD HH24:MI:SS'), status, scope->>'deployment' from incidents order by detected_at desc limit 5;"
+   ```
+
+5. **Know about the `loadgen` noise.** On 2026-10-20 the load generator was sitting at about 60 MiB of
+   its 64 MiB limit (Prometheus `container_memory_working_set_bytes`), so the alert
+   `DemoContainerMemoryNearLimit` was firing for it and the pipeline kept opening `memory_exhaustion`
+   incidents on `loadgen` (fingerprint `demo:loadgen-...`) with no fault injected. None of the 54
+   recorded trials mention `loadgen`, so the recorded results are not affected, but on demo day you
+   will see these extra incidents next to yours. **The demo incident is the one whose workload is
+   `payment`.** To check:
+
+   ```bash
+   kubectl get --raw "/api/v1/namespaces/monitoring/services/kps-kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=ALERTS%7Balertstate%3D%22firing%22%7D"
+   ```
+
+   Also seen firing that day: `AlertmanagerClusterCrashlooping` (cause not investigated).
+6. **Rehearse once, then wait 12 minutes, then do the live run.** Record the rehearsal (screen
+   capture): it is the fallback. A rehearsal trial is recorded like any other (see below).
+7. Laptop plugged in and awake; a suspend during a run invalidates it.
+
+## The live run
+
+From the repository root, with the venv. The database URL is the one in "Running trials" of
+[running-locally.md](../running-locally.md).
+
+```bash
+.venv/Scripts/python -m evaluation.cli --database-url "<from running-locally.md>" --core-url "http://localhost:8000" run memory-exhaustion-100MB --repeat 1
+```
+
+The recorded run `TRIAL-0052` of this experiment took 85 seconds. The harness injects the fault,
+waits for it, waits for the incident and the evidence, correlates, and writes
+`apps/evaluation/trials/TRIAL-<n>.json`.
+
+**This run is recorded like any other.** The project's rule is that no trial is deleted and an
+exclusion needs a stated methodological reason
+([evaluation-validity.md](../experiments/evaluation-validity.md)). If the live run fails, say so and
+explain it; that is a finding, not something to rerun until it passes. Rerunning immediately also
+breaks step 4 above.
+
+## What to show for each clause of the gate
+
+| Clause | Show | Say |
+|---|---|---|
+| injected | `kubectl -n demo get pods -w`: `payment` is killed and restarts. The trial file's `fault` block. | "The harness injected this; nothing in IncidentGPT was told." |
+| detected | Console home or `/incidents`: a new active incident whose workload is `payment` (ignore `loadgen`). | "The Watcher saw the event and opened one incident; duplicates collapse." |
+| scoped | The incident page: pod, node, deployment, and what is upstream. | "Scope comes from the topology and the trace-derived dependency graph." |
+| built into evidence | The incident's evidence table ("Derived from" column), and `evidence_snapshot_id` and `snapshot_hash` in the trial file. | "Every value traces to its source, and the snapshot is content-hashed, so a later diagnosis is scored against exactly this evidence." |
+| correlated | "Ranked hypotheses" on the incident page; `correlation_result` in the trial file. Top hypothesis `memory_exhaustion`; `correlation_version` 1.2; abstains below 0.35. | "Deterministic rules, scores and the evidence they used." |
+| scored | `scoring` in the trial file: `outcome`, `rca_correct`, false positive. | "Scored against the ground truth that was recorded before the fault." |
+| no AI | `pipeline.configuration` is `rules_only`. In the hosted app's investigation graph, retrieval and the LLM stage are shown as unavailable. | "The reasoning engine and retrieval are built, not wired into this path." |
+
+## If something goes wrong
+
+- **No incident after about 60 s:** `kubectl -n incidentgpt get pods`, then `curl localhost:8000/health`.
+  If a port-forward dropped, restart it. Otherwise show the rehearsal recording.
+- **Fallback evidence that is already recorded:** `TRIAL-0052` (experiment `memory-exhaustion-100MB`,
+  correlation 1.2, outcome `PASS`, incident `7ac834d1-3f15-408f-a791-8ce9fc17ad81`). The gate record walks
+  through it clause by clause.
+- **Clean up after every run:** `kubectl -n demo get stresschaos` must be empty again.
+
+## Questions to be ready for
+
+Be straight about these; the gate record has the numbers.
+
+- **"What is the accuracy?"** Development-set results: the rules changed 1.0, 1.1, 1.2 after failures
+  were examined. Memory exhaustion passed 19 of 20 recorded trials. This is not held-out accuracy, and
+  the held-out evaluation comes after the threshold is frozen (Trello Task 19).
+- **"Did it always work?"** No. Version 1.1 failed one of three memory-exhaustion trials; 1.0 gave two
+  false positives in five negative controls; the unknown-fault (DNS) trial failed under both versioned
+  rule sets, because the rules name a known category rather than abstaining.
+- **"Why no AI?"** Charter ADR-004: deterministic correlation first, so the baseline is a known quantity
+  before any model is added.
+- **"What are those `loadgen` incidents?"** The load generator runs close to its memory limit and the
+  near-limit alert fires on it. They are real signals about a standing condition, not injected faults.
+
+## What the sponsor decides
+
+Acceptance is the Project Sponsor's, not the repository's (charter, section 2.2).
+
+- [ ] Saw each clause of the gate on a live run (or accepted the recorded run `TRIAL-0052`).
+- [ ] Accepts [the gate record](m2-gate-record.md), including that its numbers are development-set results.
+- [ ] Decides whether the go/no-go consequence applies. On the recorded evidence it does not.
+
+After the demo, record the date, who attended and the decision on Trello Task 15.
