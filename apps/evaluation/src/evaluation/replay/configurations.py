@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from incidentgpt.correlation import engine as correlation_engine
+import incidentgpt.correlation.engine as correlation_engine
 
 RULES_ONLY = "rules_only"
 LLM_ONLY = "llm_only"

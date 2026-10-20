@@ -28,10 +28,14 @@ def create_incident(
         "VALUES ('open', %s, %s) RETURNING incident_id",
         (detected_at, fingerprint),
     ).fetchone()
+    if row is None:
+        raise RuntimeError("INSERT ... RETURNING incident_id returned no row")
     return row[0]
 
 
-def update_scope(conn: psycopg.Connection, incident_id: uuid.UUID, scope: dict[str, Any]) -> None:
+def update_scope(
+    conn: psycopg.Connection, incident_id: uuid.UUID | str, scope: dict[str, Any]
+) -> None:
     conn.execute(
         "UPDATE incidents SET scope = %s, updated_at = now() WHERE incident_id = %s",
         (json.dumps(scope), incident_id),
@@ -40,15 +44,18 @@ def update_scope(conn: psycopg.Connection, incident_id: uuid.UUID, scope: dict[s
 
 def append_event(
     conn: psycopg.Connection,
-    incident_id: uuid.UUID,
+    incident_id: uuid.UUID | str,
     event_type: str,
     actor_type: str,
     payload: dict[str, Any] | None = None,
+    actor_id: str | None = None,
 ) -> None:
+    """One row of the append-only audit trail. `actor_id` names the person behind a "human" event
+    (who approved or rejected a remediation); it is left empty for the system's own events."""
     conn.execute(
-        "INSERT INTO incident_events (incident_id, event_type, actor_type, payload) "
-        "VALUES (%s, %s, %s, %s)",
-        (incident_id, event_type, actor_type, json.dumps(payload or {})),
+        "INSERT INTO incident_events (incident_id, event_type, actor_type, actor_id, payload) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        (incident_id, event_type, actor_type, actor_id, json.dumps(payload or {})),
     )
 
 

@@ -218,7 +218,9 @@ def _evidence_table(summary: dict[str, Any]) -> str:
 # --- remediation (Phase 12) -----------------------------------------------------
 
 
-def _plan_and_policy(conn: Any, incident: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _plan_and_policy(
+    conn: Any, incident: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any], int]:
     """Always recomputed against live state, never trusted from a
     stale render -- the same posture Execution already takes toward
     its own caller. The one live read this adds beyond what the

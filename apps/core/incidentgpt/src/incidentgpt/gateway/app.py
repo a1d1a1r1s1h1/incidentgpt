@@ -100,7 +100,9 @@ ROUTES: tuple[Route, ...] = (
 def match_route(scope: Mapping[str, object]) -> Route | None:
     """The approved route for this request's path, or None. Strict on purpose."""
     path = str(scope.get("path", ""))
-    raw = bytes(scope.get("raw_path") or path.encode("utf-8", "replace")).split(b"?", 1)[0]
+    raw_path = scope.get("raw_path")
+    target = raw_path if isinstance(raw_path, bytes) and raw_path else path.encode("utf-8", "replace")
+    raw = target.split(b"?", 1)[0]
     # Nothing legitimate here is percent-encoded, has parameters, backslashes or NULs.
     if any(byte in raw for byte in (b"%", b";", b"\\", b"\x00")) or not path.isascii():
         return None

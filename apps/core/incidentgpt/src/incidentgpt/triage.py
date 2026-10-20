@@ -618,7 +618,8 @@ def deduplicate_incidents(incidents: list[dict[str, Any]]) -> list[dict[str, Any
 
     collapsed = []
     for group in groups:
-        entry = dict(max(group["members"], key=_score))
+        strongest = max(group["members"], key=_score)
+        entry = dict(strongest)
         entry["signal_count"] = len(group["members"])
         entry["signal_ids"] = [member["incident_id"] for member in group["members"]]
         entry["first_seen"] = min(member["detected_at"] for member in group["members"])
@@ -693,7 +694,7 @@ def format_activity(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     formatted = []
     for row in rows:
-        kind = row.get("kind")
+        kind = str(row.get("kind") or "")
         if kind == "verified":
             label = (
                 "Recovery verified"

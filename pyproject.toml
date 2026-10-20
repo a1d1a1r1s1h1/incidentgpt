@@ -8,3 +8,22 @@ testpaths = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+# Lint: an explicit rule set, so a ruff upgrade cannot silently change what CI enforces.
+# E4/E7/E9 + F = pycodestyle errors and pyflakes (real bugs: unused or undefined names,
+# misplaced imports, syntax). Style rules (import order, formatting) are not enforced yet.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+# Type checking: all three packages in one run. `mypy_path` lets the packages see each other
+# (evaluation imports incidentgpt) the way the editable installs do.
+[tool.mypy]
+python_version = "3.12"
+files = [
+    "apps/core/incidentgpt/src/incidentgpt",
+    "apps/watcher/src/watcher",
+    "apps/evaluation/src/evaluation",
+]
+mypy_path = "apps/core/incidentgpt/src:apps/watcher/src:apps/evaluation/src"
+explicit_package_bases = true
+ignore_missing_imports = true

@@ -204,6 +204,21 @@ python -m venv .venv
 
 Tests are pure — no cluster required.
 
+### Run the CI checks locally
+
+GitHub Actions (`.github/workflows/ci.yml`) runs three checks on every push and pull request. They are
+the same commands, from the repository root, with the pinned tools in `requirements-dev.txt`:
+
+```bash
+.venv/Scripts/pip install -r requirements-dev.txt
+.venv/Scripts/ruff check .     # lint: pyflakes + pycodestyle errors (rule set in pyproject.toml)
+.venv/Scripts/mypy             # types: all three packages (config in pyproject.toml)
+.venv/Scripts/python -m pytest -q
+```
+
+All three must pass before a branch is merged. The lint rule set is deliberately small (real bugs, not
+style); formatting and import order are not enforced yet.
+
 ## Running trials
 
 Two port-forwards must be live *and verified* before starting a suite.

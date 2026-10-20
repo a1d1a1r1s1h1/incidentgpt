@@ -112,7 +112,7 @@ def _check_scope_policy(incident: dict[str, Any], plan: dict[str, Any]) -> list[
 
 
 def _check_parameter_bounds(plan: dict[str, Any]) -> list[str]:
-    action = plan.get("action")
+    action = plan.get("action") or ""
     required = REQUIRED_PARAMETERS.get(action, ())
     parameters = plan.get("parameters") or {}
     violations = [
@@ -143,7 +143,7 @@ def _check_rate_limit(recent_attempts: int) -> list[str]:
 
 
 def _check_rbac(plan: dict[str, Any], granted_verbs: dict[str, set[str]] | None) -> list[str]:
-    action = plan.get("action")
+    action = plan.get("action") or ""
     required = REQUIRED_VERBS.get(action)
     if required is None:
         return []  # an unknown action is already denied by action_catalog

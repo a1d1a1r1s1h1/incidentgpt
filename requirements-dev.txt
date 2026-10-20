@@ -1,0 +1,5 @@
+# Tools CI (and anyone running the checks locally) needs on top of the three apps' own
+# dependencies. Pinned, so a new release cannot turn CI red without a commit changing it.
+pytest==9.1.1
+ruff==0.17.1
+mypy==2.4.0

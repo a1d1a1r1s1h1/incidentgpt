@@ -6,6 +6,8 @@ incident or the same one again -- so each is a pure function tested on
 its own rather than something buried in a page render.
 """
 import datetime
+import json as _json
+import urllib.parse as _urlparse
 from types import SimpleNamespace
 
 import pytest
@@ -516,9 +518,6 @@ def test_a_forbidden_node_query_is_an_error_not_a_cluster_with_no_nodes():
 
 
 # --- deep links -------------------------------------------------------
-
-import json as _json
-import urllib.parse as _urlparse
 
 DETECTED = datetime.datetime(2026, 9, 10, 22, 45, 0, tzinfo=datetime.timezone.utc)
 
