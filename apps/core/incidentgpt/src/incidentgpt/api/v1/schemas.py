@@ -1,0 +1,263 @@
+"""Response schemas for the read-only JSON API (/api/v1).
+
+These are the contract the frontend codes against, and the source of the
+committed OpenAPI document (docs/api/openapi.json). Two rules shape them:
+
+- The stable parts of an incident are typed (summary, scope, hypotheses,
+  evidence features, snapshot). The parts that evolve with the pipeline
+  (a feature's `detail`, the evidence pointers, an event payload) are
+  deliberately open (`dict` / `Any`) so a new signal does not break
+  every consumer.
+- Nothing is invented. `state` is "active" or "past" and `aged_out` says
+  a past incident merely got old: no stage of the pipeline has verified
+  it was fixed, so the API never calls it "resolved". `diagnosis` (the
+  LLM's) is null because the live pipeline does not run one.
+"""
+from __future__ import annotations
+
+import datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class OpenApiModel(BaseModel):
+    """For documents the pipeline may add keys to."""
+
+    model_config = ConfigDict(extra="allow")
+
+
+class ServiceStatus(ApiModel):
+    service: str
+    api_version: str
+    time: datetime.datetime
+    database: Literal["ok", "unavailable"]
+
+
+class IncidentSummary(ApiModel):
+    incident_id: UUID
+    status: str
+    state: Literal["active", "past"]
+    aged_out: bool
+    detected_at: datetime.datetime
+    first_seen: datetime.datetime
+    signal_count: int
+    fingerprint: str
+    failure_family: str | None
+    workload: str | None
+    decision: str | None
+    top_category: str | None
+    top_score: float | None
+    abstained: bool
+    pipeline_version: str | None
+    pipeline_stage: str
+    enrichment_ticks: int
+
+
+class IncidentCounts(ApiModel):
+    active: int
+    past: int
+
+
+class IncidentList(ApiModel):
+    items: list[IncidentSummary]
+    counts: IncidentCounts
+    as_of: datetime.datetime
+    active_window_minutes: int
+
+
+class Scope(OpenApiModel):
+    pod: str | None = None
+    node: str | None = None
+    namespace: str | None = None
+    deployment: str | None = None
+    replicaset: str | None = None
+    services: list[str] = []
+    upstream_services: list[str] = []
+    downstream_services: list[str] = []
+
+
+class Signal(ApiModel):
+    name: str
+    activation: float
+    contribution: float
+
+
+class Hypothesis(ApiModel):
+    category: str
+    hypothesis_score: float
+    signals: list[Signal]
+    supporting_evidence_refs: list[str]
+
+
+class Correlation(ApiModel):
+    decision: str | None
+    top_category: str | None
+    top_score: float | None
+    abstain_threshold: float | None
+    correlation_version: str | None
+    hypotheses: list[Hypothesis]
+
+
+class EvidenceFeature(ApiModel):
+    feature: str
+    value: Any = None
+    detail: dict[str, Any] | None = None
+    evidence_refs: list[str]
+
+
+class Verdict(ApiModel):
+    decided: bool
+    category: str | None
+    score: float | None
+    summary: str
+    next_step: str
+
+
+class Narrative(ApiModel):
+    headline: str
+    findings: list[str]
+    verdict: Verdict
+    contradictions: list[str]
+
+
+class Snapshot(ApiModel):
+    evidence_snapshot_id: str
+    snapshot_hash: str | None
+
+
+class IncidentDetail(ApiModel):
+    summary: IncidentSummary
+    scope: Scope | None
+    correlation: Correlation | None
+    evidence: list[EvidenceFeature]
+    evidence_pointers: dict[str, Any] | None
+    narrative: Narrative
+    # The LLM's diagnosis. Null: the live pipeline is rules-only.
+    diagnosis: dict[str, Any] | None
+    snapshot: Snapshot | None
+
+
+class IncidentEvent(ApiModel):
+    event_id: int
+    event_type: str
+    occurred_at: datetime.datetime
+    actor_type: str
+    actor_id: str | None
+    payload: Any = None
+
+
+class IncidentEventList(ApiModel):
+    incident_id: UUID
+    items: list[IncidentEvent]
+    # Pass as `after` to get only newer events; unchanged when none are new.
+    next_after: int
+
+
+# --- infrastructure and resource metrics ----------------------------------
+# Read from Prometheus (node-exporter and kube-state-metrics). Every optional part is
+# nullable on purpose: null means "could not be read" (and the part is named in
+# `unavailable`), never zero or a default. A missing answer must not read as a value.
+
+
+class NodeHealth(ApiModel):
+    name: str
+    ready: bool
+    #: Node conditions that are currently true: MemoryPressure, DiskPressure, PIDPressure.
+    pressure: list[str]
+
+
+class PodCounts(ApiModel):
+    #: Running and not restarting (so the four counts partition the pods).
+    running: int
+    pending: int
+    #: Failed or Unknown.
+    failed: int
+    #: Pods whose containers restarted in the last 10 minutes.
+    restarting: int
+
+
+class NodeCounts(ApiModel):
+    ready: int
+    not_ready: int
+
+
+class DeploymentCounts(ApiModel):
+    #: At or above their desired replicas.
+    available: int
+    degraded: int
+
+
+class KubeHealth(ApiModel):
+    """Cluster-wide counts, from kube-state-metrics."""
+
+    pods: PodCounts
+    nodes: NodeCounts
+    deployments: DeploymentCounts
+
+
+class TopologyNode(ApiModel):
+    #: "node:<name>" or "workload:<deployment>".
+    id: str
+    kind: Literal["node", "workload"]
+    name: str
+    status: Literal["healthy", "degraded", "critical", "unknown"]
+
+
+class TopologyEdge(ApiModel):
+    source: str
+    target: str
+
+
+class Topology(ApiModel):
+    """Nodes, and the application namespace's workloads, joined where pods really run."""
+
+    nodes: list[TopologyNode]
+    edges: list[TopologyEdge]
+
+
+class InfrastructureHealth(ApiModel):
+    as_of: datetime.datetime
+    #: The namespace the workloads in `topology` belong to.
+    namespace: str
+    #: From configuration (CLUSTER_NAME); Kubernetes does not report its own name.
+    cluster_name: str | None
+    nodes: list[NodeHealth] | None
+    kube: KubeHealth | None
+    topology: Topology | None
+    #: Which of nodes / kube / topology could not be read.
+    unavailable: list[str]
+
+
+class ValuePoint(ApiModel):
+    t: datetime.datetime
+    #: Percent 0-100 by node name. A node with no sample at `t` is absent, not zero.
+    values: dict[str, float]
+
+
+class NodeSeries(ApiModel):
+    nodes: list[str]
+    points: list[ValuePoint]
+
+
+class NetworkPoint(ApiModel):
+    t: datetime.datetime
+    rx_mb_s: float
+    tx_mb_s: float
+    errors_per_s: float
+
+
+class ResourceMetrics(ApiModel):
+    as_of: datetime.datetime
+    minutes: int
+    step_seconds: int
+    cpu: NodeSeries | None
+    memory: NodeSeries | None
+    network: list[NetworkPoint] | None
+    #: Which of cpu / memory / network could not be read.
+    unavailable: list[str]
