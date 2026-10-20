@@ -54,7 +54,9 @@ No model, retrieval or reasoning step is in this path: `pipeline.configuration` 
    its 64 MiB limit (Prometheus `container_memory_working_set_bytes`), so the alert
    `DemoContainerMemoryNearLimit` was firing for it and the pipeline kept opening `memory_exhaustion`
    incidents on `loadgen` (fingerprint `demo:loadgen-...`) with no fault injected. None of the 54
-   recorded trials mention `loadgen`, so the recorded results are not affected, but on demo day you
+   recorded trial files mention `loadgen`, and the harness cannot confuse them: it selects incidents
+   by the target's fingerprint (`demo:payment-%` or `demo:payment:%`) and waits for a quiet window on
+   `payment` itself (`runner.py`, `wait_for_quiet_window` and `_incidents_since`). But on demo day you
    will see these extra incidents next to yours. **The demo incident is the one whose workload is
    `payment`.** To check:
 
@@ -114,9 +116,11 @@ Be straight about these; the gate record has the numbers.
 - **"What is the accuracy?"** Development-set results: the rules changed 1.0, 1.1, 1.2 after failures
   were examined. Memory exhaustion passed 19 of 20 recorded trials. This is not held-out accuracy, and
   the held-out evaluation comes after the threshold is frozen (Trello Task 19).
-- **"Did it always work?"** No. Version 1.1 failed one of three memory-exhaustion trials; 1.0 gave two
-  false positives in five negative controls; the unknown-fault (DNS) trial failed under both versioned
-  rule sets, because the rules name a known category rather than abstaining.
+- **"Did it always work?"** No. Version 1.1 failed one of three memory-exhaustion trials; the
+  unknown-fault (DNS) trial failed under both versioned rule sets, because the rules name a known
+  category rather than abstaining. (Two early negative controls also scored FAIL, but they ran on a
+  contaminated baseline and are excluded; the valid controls, 7 in all, had no false positive. That is
+  too few to say the false-positive rate is low.)
 - **"Why no AI?"** Charter ADR-004: deterministic correlation first, so the baseline is a known quantity
   before any model is added.
 - **"What are those `loadgen` incidents?"** The load generator runs close to its memory limit and the
