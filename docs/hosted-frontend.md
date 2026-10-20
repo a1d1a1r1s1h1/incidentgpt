@@ -101,6 +101,29 @@ preview or republish.
 
 ## Check it
 
+The one-command version, which makes ten checks through the tunnel (or against the gateway directly,
+with `-Url http://127.0.0.1:8788`) and exits non-zero if any fails:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hosted\check-tunnel.ps1 -Url https://<random>.trycloudflare.com
+```
+
+It checks that a request without a token gets 401 with the gateway's marker header; that the six
+approved GET routes return 200 with the token; and that a POST (405), `/internal/...` and an unlisted
+`/api/v1/...` path (both 404) are refused even with it. Three things to know:
+
+- **Run it as the same Windows user that started the gateway.** It reads that user's
+  `gateway-token.txt`. A different user, or a sandboxed tool with its own AppData folder, reads a
+  different file and sends a token the gateway has never seen.
+- **It sends one unauthenticated request and never a wrong token.** After 10 failed authentications
+  in 60 s the gateway locks the caller's address out (HTTP 429 with `Retry-After`), so a script, or a
+  `curl` loop, that guesses at the token also stops the next real check for about a minute.
+- **`HTTP 0` means no response at all**, not a gateway answer. Usually the brand-new tunnel hostname
+  has not reached this laptop's DNS server yet (public resolvers see it within seconds); run
+  `ipconfig /flushdns` and retry.
+
+The same checks by hand:
+
 ```powershell
 $token = (Get-Content "$env:LOCALAPPDATA\IncidentGPT\gateway-token.txt" -Raw).Trim()
 $url = 'https://<random>.trycloudflare.com'
@@ -122,6 +145,7 @@ The hosted app shows a state, never demo data:
 | the gateway | Backend not connected |
 | the port-forward / Docker | Backend not connected (the gateway answers 502) |
 | a wrong or rotated gateway token | "rejected the service credentials" |
+| ten wrong tokens inside a minute from one address | HTTP 429 (`Retry-After`) for that address until the window passes; the hosted app comes from other addresses and is not affected |
 | a signed-in user not on the allowlist | "Not an authorized operator" |
 
 ## Hardening for anything longer-lived than a demo
