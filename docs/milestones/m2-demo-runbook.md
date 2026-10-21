@@ -10,9 +10,11 @@ run it.
 **Status of this runbook (2026-10-20).** Every command below was checked to exist (the evaluation
 CLI's help, `kubectl`, and the Prometheus query were run), and **the live run was rehearsed the same
 day: `TRIAL-0104` passed** (91 seconds, one incident, `memory_exhaustion`, rules 1.2, `rules_only`;
-details in [the gate record](m2-gate-record.md)). The rehearsal ran with the `loadgen` alert firing (step 5
-below) and was not affected. That was a rehearsal on the day it was written, not a rehearsal for the
-sponsor's date: do another before it (step 6).
+details in [the gate record](m2-gate-record.md)). The rehearsal ran with the `loadgen` alert firing, before
+that was fixed on 2026-10-21 (step 5 below), and was not affected. That was a rehearsal on the day it was
+written, not a rehearsal for the sponsor's date: do another before it (step 6). The next one will also be
+the first on the fixed load generator, so the background traffic is about 5% busier than in the 55
+recorded trials.
 
 It builds on [the Sprint 2 runbook](../sprints/sprint-2-demo-runbook.md), which shows the first half
 of the chain by hand (inject, detect, scope, evidence, freeze). M2 adds the last two steps,
@@ -53,22 +55,28 @@ No model, retrieval or reasoning step is in this path: `pipeline.configuration` 
    kubectl -n incidentgpt exec deploy/postgres -- psql -U incidentgpt -At -c "select to_char(detected_at at time zone 'utc','YYYY-MM-DD HH24:MI:SS'), status, scope->>'deployment' from incidents order by detected_at desc limit 5;"
    ```
 
-5. **Know about the `loadgen` noise.** On 2026-10-20 the load generator was sitting at about 60 MiB of
-   its 64 MiB limit (Prometheus `container_memory_working_set_bytes`), so the alert
-   `DemoContainerMemoryNearLimit` was firing for it and the pipeline kept opening `memory_exhaustion`
-   incidents on `loadgen` (fingerprint `demo:loadgen-...`) with no fault injected. None of the 55
-   recorded trial files mention `loadgen` (the newest, `TRIAL-0104`, ran with the alert firing), and
-   the harness cannot confuse them: it selects incidents
-   by the target's fingerprint (`demo:payment-%` or `demo:payment:%`) and waits for a quiet window on
-   `payment` itself (`runner.py`, `wait_for_quiet_window` and `_incidents_since`). But on demo day you
-   will see these extra incidents next to yours. **The demo incident is the one whose workload is
-   `payment`.** To check:
+5. **Check the `loadgen` baseline.** On 2026-10-20 the load generator crept to about 60 MiB of its
+   64 MiB limit, so the alert `DemoContainerMemoryNearLimit` fired for it and the pipeline kept
+   opening `memory_exhaustion` incidents on `loadgen` (fingerprint `demo:loadgen-...`) with no fault
+   injected. **Fixed on 2026-10-21 00:33:50 UTC**: it built a new TLS context on every request and the
+   discarded ones piled up; it now builds one
+   ([evaluation-validity.md](../experiments/evaluation-validity.md), section 7). Right after the fix it
+   held at about 18 MiB. So before the demo, check that the alert is **not** firing, and that the
+   working set is still flat (it was only confirmed for minutes when this was written, not a day):
 
    ```bash
    kubectl get --raw "/api/v1/namespaces/monitoring/services/kps-kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=ALERTS%7Balertstate%3D%22firing%22%7D"
    ```
 
-   Also seen firing that day: `AlertmanagerClusterCrashlooping` (cause not investigated).
+   If `DemoContainerMemoryNearLimit` is firing for `loadgen` again, the problem is back; say so rather
+   than explaining it away. Incidents on `loadgen` from before the fix stay in the console's list:
+   ignore them. **The demo incident is the one whose workload is `payment`.** None of the 55 recorded
+   trial files mention `loadgen` (the newest, `TRIAL-0104`, ran with the alert firing, before the
+   fix), and the harness cannot confuse them: it selects incidents by the target's fingerprint
+   (`demo:payment-%` or `demo:payment:%`) and waits for a quiet window on `payment` itself (`runner.py`,
+   `wait_for_quiet_window` and `_incidents_since`).
+
+   Also seen firing on 2026-10-20: `AlertmanagerClusterCrashlooping` (cause not investigated).
 6. **Rehearse once, then wait 12 minutes, then do the live run.** Record the rehearsal (screen
    capture): it is the fallback. A rehearsal trial is recorded like any other (see below).
 7. Laptop plugged in and awake; a suspend during a run invalidates it.
@@ -128,8 +136,10 @@ Be straight about these; the gate record has the numbers.
   too few to say the false-positive rate is low.)
 - **"Why no AI?"** Charter ADR-004: deterministic correlation first, so the baseline is a known quantity
   before any model is added.
-- **"What are those `loadgen` incidents?"** The load generator runs close to its memory limit and the
-  near-limit alert fires on it. They are real signals about a standing condition, not injected faults.
+- **"What are those `loadgen` incidents?"** Until 2026-10-21 the load generator crept up to its memory
+  limit (it built a TLS context on every request and the discarded ones piled up), so the near-limit
+  alert fired on it. They were real signals about a standing condition, not injected faults. It is
+  fixed, and the fix is recorded as a dated change to the experiment apparatus.
 
 ## What the sponsor decides
 
