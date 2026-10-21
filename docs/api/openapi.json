@@ -1242,7 +1242,7 @@
   "paths": {
     "/api/v1/incidents": {
       "get": {
-        "description": "Incidents, newest first.\n\n`counts` cover every incident found in the window read (before the\n`state` filter and the `limit`), so a UI can show both tabs' totals.",
+        "description": "Incidents, newest first.\n\n`counts` are the true totals over every incident in the database (after\nde-duplication when `dedupe` is on), whatever the `state` filter and the\n`limit`, so a UI can show both tabs' totals. They used to cover only the\nwindow read for `items`, which made them change with `limit` and silently\ncap once the table outgrew that window.",
         "operationId": "list_incidents",
         "parameters": [
           {

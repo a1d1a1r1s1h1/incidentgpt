@@ -80,6 +80,29 @@ def list_incidents(conn: psycopg.Connection, limit: int = 100) -> list[dict[str,
         return cursor.fetchall()
 
 
+def list_incident_signals(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """Every incident, newest first, with only what counting them needs.
+
+    The totals the API reports must not depend on how much of the table a
+    request happens to read, so they come from here rather than from the
+    windowed `list_incidents`. The columns are exactly what the de-duplication
+    (`workload`, `fingerprint`, `detected_at`, `top_score`) and the active/past
+    split (`status`, `detected_at`) read; the heavier JSON columns are left
+    out because there is no limit on this query.
+    """
+    with conn.cursor(row_factory=dict_row) as cursor:
+        cursor.execute(
+            """
+            SELECT incident_id, fingerprint, status, detected_at,
+                   scope->>'deployment' AS workload,
+                   correlation_result->>'top_score' AS top_score
+            FROM incidents
+            ORDER BY detected_at DESC
+            """
+        )
+        return cursor.fetchall()
+
+
 def list_recent_activity(
     conn: psycopg.Connection, namespace: str, limit: int = 20
 ) -> list[dict[str, Any]]:

@@ -144,6 +144,11 @@ class Fake:
         self.calls.append(("list_incidents", limit))
         return self.rows[:limit]
 
+    def list_incident_signals(self, conn):
+        # Every row, unbounded: the counts must not depend on how much a request reads.
+        self.calls.append(("list_incident_signals",))
+        return list(self.rows)
+
     def get_incident(self, conn, incident_id):
         self.calls.append(("get_incident", str(incident_id)))
         return self.incidents.get(str(incident_id))
@@ -161,6 +166,7 @@ class Fake:
 def fake(monkeypatch):
     fake = Fake()
     monkeypatch.setattr(repository, "list_incidents", fake.list_incidents)
+    monkeypatch.setattr(repository, "list_incident_signals", fake.list_incident_signals)
     monkeypatch.setattr(repository, "get_incident", fake.get_incident)
     monkeypatch.setattr(repository, "incident_exists", fake.incident_exists)
     monkeypatch.setattr(repository, "list_incident_events", fake.list_incident_events)
@@ -229,6 +235,72 @@ def test_counts_cover_both_states_whatever_the_filter(client, fake):
     body = client.get("/api/v1/incidents?state=active", headers=AUTH).json()
     assert body["counts"] == {"active": 2, "past": 1}
     assert len(body["items"]) == 2
+
+
+def test_counts_are_true_totals_not_the_window_that_was_read(client, fake):
+    # 30 incidents on 30 different workloads (so none collapse): 5 active, 25 past. A request
+    # for 2 reads a window of only 8 rows, but the totals must still be 30. They used to cover
+    # only that window, so they changed with `limit` and capped once the table outgrew it.
+    fake.rows = [row(i, minutes_ago=2 + i, workload=f"w{i}") for i in range(1, 6)] + [
+        row(i, minutes_ago=60 + i, workload=f"w{i}") for i in range(6, 31)
+    ]
+    small = client.get("/api/v1/incidents?limit=2", headers=AUTH).json()
+    large = client.get("/api/v1/incidents?limit=200", headers=AUTH).json()
+    assert small["counts"] == large["counts"] == {"active": 5, "past": 25}
+    assert len(small["items"]) == 2
+    assert ("list_incident_signals",) in fake.calls
+
+
+def test_counts_deduplicate_across_the_whole_table_as_the_cards_do(client, fake):
+    # One fault reported three times inside the window is one incident in the counts too, even
+    # when the request reads only part of the table; with dedupe off every signal counts.
+    fake.rows = [row(1, minutes_ago=4), row(2, minutes_ago=5), row(3, minutes_ago=6)] + [
+        row(i, minutes_ago=100 + i, workload=f"w{i}") for i in range(4, 12)
+    ]
+    collapsed = client.get("/api/v1/incidents?limit=1", headers=AUTH).json()["counts"]
+    every_signal = client.get("/api/v1/incidents?limit=1&dedupe=false", headers=AUTH).json()["counts"]
+    assert collapsed == {"active": 1, "past": 8}
+    assert every_signal == {"active": 3, "past": 8}
+
+
+class _Cursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.executed = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=()):
+        self.executed.append((" ".join(sql.split()), tuple(params)))
+
+    def fetchall(self):
+        return self.rows
+
+
+class _Conn:
+    def __init__(self, rows):
+        self.cursor_obj = _Cursor(rows)
+
+    def cursor(self, row_factory=None):
+        return self.cursor_obj
+
+
+def test_the_counting_query_reads_every_incident_but_only_the_columns_it_needs():
+    conn = _Conn([{"incident_id": 1}])
+    assert repository.list_incident_signals(conn) == [{"incident_id": 1}]
+    ((sql, params),) = conn.cursor_obj.executed
+    assert "LIMIT" not in sql.upper()
+    assert params == ()
+    assert "ORDER BY detected_at DESC" in sql
+    for column in ("incident_id", "fingerprint", "status", "detected_at", "workload", "top_score"):
+        assert column in sql
+    # The heavy JSON columns stay out: there is no limit on this query.
+    assert "remediation_plan" not in sql
+    assert "evidence_summary" not in sql
 
 
 def test_the_past_filter(client, fake):

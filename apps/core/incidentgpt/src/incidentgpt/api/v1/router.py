@@ -93,6 +93,21 @@ def get_status() -> schemas.ServiceStatus:
     )
 
 
+def _incident_counts(
+    conn: psycopg.Connection, *, now: datetime.datetime, dedupe: bool
+) -> schemas.IncidentCounts:
+    """Active and past totals over the whole table, by the same rules as the items.
+
+    A lightweight query reads every incident; it is then de-duplicated and
+    split exactly as the windowed rows are, so a count and the cards it counts
+    agree, and neither depends on `limit`.
+    """
+    rows = repository.list_incident_signals(conn)
+    entries = triage.deduplicate_incidents(rows) if dedupe else rows
+    active, past = triage.partition_incidents(entries, now=now)
+    return schemas.IncidentCounts(active=len(active), past=len(past))
+
+
 @router.get("/incidents", response_model=schemas.IncidentList, operation_id="list_incidents")
 def list_incidents(
     conn: Annotated[psycopg.Connection, Depends(db_conn)],
@@ -107,8 +122,11 @@ def list_incidents(
 ) -> schemas.IncidentList:
     """Incidents, newest first.
 
-    `counts` cover every incident found in the window read (before the
-    `state` filter and the `limit`), so a UI can show both tabs' totals.
+    `counts` are the true totals over every incident in the database (after
+    de-duplication when `dedupe` is on), whatever the `state` filter and the
+    `limit`, so a UI can show both tabs' totals. They used to cover only the
+    window read for `items`, which made them change with `limit` and silently
+    cap once the table outgrew that window.
     """
     fetch = min(limit * _DEDUPE_FETCH_FACTOR, _MAX_FETCH) if dedupe else limit
     rows = repository.list_incidents(conn, limit=fetch)
@@ -119,6 +137,7 @@ def list_incidents(
     )
     now = _now()
     active, past = triage.partition_incidents(entries, now=now)
+    counts = _incident_counts(conn, now=now, dedupe=dedupe)
 
     tagged = [
         (entry["detected_at"], views.summary_from_row(entry, state="active", aged_out=False))
@@ -132,7 +151,7 @@ def list_incidents(
 
     return schemas.IncidentList(
         items=items[:limit],
-        counts=schemas.IncidentCounts(active=len(active), past=len(past)),
+        counts=counts,
         as_of=now,
         active_window_minutes=int(triage.ACTIVE_WINDOW.total_seconds() // 60),
     )
