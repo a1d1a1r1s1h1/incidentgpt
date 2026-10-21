@@ -237,6 +237,15 @@ def test_a_shadow_stage_is_never_the_current_stage():
     assert len(current) == 1 and current[0] not in ("rag", "llm_reasoning")
 
 
+def test_a_shadow_stage_is_not_the_current_stage_even_when_nothing_later_ran():
+    # A shadow row for an incident with no correlation yet: the incident did not get as far as the model.
+    incident = _incident(correlation_result=None, evidence_summary=None, evidence_pointers=None)
+    graph = pipeline.build_graph(incident, shadow=_shadow())
+    nodes = _by_id(graph)
+    assert nodes["llm_reasoning"]["status"] == "complete"
+    assert [n["id"] for n in graph["nodes"] if n["current"]] == ["incident_scope"]
+
+
 def test_an_llm_that_abstained_is_shown_as_abstained():
     node = _by_id(pipeline.build_graph(_incident(), shadow=_shadow(decision="abstain")))["llm_reasoning"]
     assert node["status"] == "abstained" and node["lines"][0] == "abstained"
@@ -247,6 +256,12 @@ def test_an_ungrounded_llm_answer_says_its_citations_were_not_grounded():
         pipeline.build_graph(_incident(), shadow=_shadow(grounding={"grounded": False, "problems": ["x"]}))
     )["llm_reasoning"]
     assert "citations NOT grounded" in node["lines"]
+
+
+def test_a_missing_grounding_check_is_reported_as_not_reported_not_as_ungrounded():
+    node = _by_id(pipeline.build_graph(_incident(), shadow=_shadow(grounding={})))["llm_reasoning"]
+    assert "grounding not reported" in node["lines"]
+    assert "citations NOT grounded" not in node["lines"]
 
 
 def test_retrieval_that_failed_or_found_nothing_is_not_shown_as_complete():

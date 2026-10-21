@@ -129,6 +129,12 @@ def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]
         llm: dict[str, Any] = {"status": "abstained", "lines": ["abstained", who, note]}
     else:
         grounded = mapping(result.get("grounding")).get("grounded")
+        if grounded is True:
+            grounding = "citations grounded"
+        elif grounded is False:
+            grounding = "citations NOT grounded"
+        else:
+            grounding = "grounding not reported"
         score = (
             f" ({confidence:.2f})"
             if isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
@@ -138,7 +144,7 @@ def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]
             "status": "complete",
             "lines": [
                 f"selected {result.get('selected_hypothesis') or '-'}{score}",
-                "citations grounded" if grounded else "citations NOT grounded",
+                grounding,
                 who,
                 note,
             ],
@@ -428,7 +434,7 @@ def build_graph(
         (
             node["id"]
             for node in reversed(nodes)
-            if node["status"] in {"complete", "abstained"}
+            if node["status"] in {"complete", "abstained"} and not node.get("shadow")
         ),
         nodes[0]["id"],
     )
