@@ -12,7 +12,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from incidentgpt import narrative, triage
+from incidentgpt import narrative, pipeline, triage
 from incidentgpt.api.v1 import schemas
 
 
@@ -115,8 +115,31 @@ def _evidence(summary: dict[str, Any] | None) -> list[schemas.EvidenceFeature]:
     return features
 
 
-def detail_from_record(incident: dict[str, Any], *, now: datetime.datetime) -> schemas.IncidentDetail:
-    """The full record detector.repository.get_incident returns."""
+def _remediation(incident: dict[str, Any], recent_attempts: int) -> schemas.Remediation:
+    """The five remediation stages, exactly as the console's own graph computes them."""
+    stages = pipeline.remediation_stages(incident, recent_attempts=recent_attempts)
+
+    def stage(node_id: str) -> schemas.RemediationStage:
+        return schemas.RemediationStage(**stages[node_id])
+
+    return schemas.Remediation(
+        plan=stage("remediation_plan"),
+        policy=stage("policy_check"),
+        approval=stage("approval"),
+        execution=stage("execute"),
+        verification=stage("verify"),
+    )
+
+
+def detail_from_record(
+    incident: dict[str, Any], *, now: datetime.datetime, recent_attempts: int = 0
+) -> schemas.IncidentDetail:
+    """The full record detector.repository.get_incident returns.
+
+    `recent_attempts` is how many remediation attempts were already recorded for
+    this incident (the policy engine's rate limit reads it); the caller holds the
+    database connection, so it supplies it.
+    """
     scope = incident.get("scope")
     correlation = incident.get("correlation_result")
     story = narrative.summarise(scope, incident.get("evidence_summary"), correlation)
@@ -151,6 +174,7 @@ def detail_from_record(incident: dict[str, Any], *, now: datetime.datetime) -> s
             contradictions=story["contradictions"],
         ),
         diagnosis=incident.get("diagnosis"),
+        remediation=_remediation(incident, recent_attempts),
         snapshot=schemas.Snapshot(
             evidence_snapshot_id=snapshot_id, snapshot_hash=incident.get("snapshot_hash")
         )

@@ -131,6 +131,35 @@ class Snapshot(ApiModel):
     snapshot_hash: str | None
 
 
+class RemediationStage(ApiModel):
+    """One remediation stage, as the console's pipeline graph shows it.
+
+    pending: not reached yet. complete: done. abstained: the planner has no
+    automated action for this category. denied: the policy engine refused the
+    plan. rejected: a person declined it. failed: it ran and did not work (or did
+    not verify).
+    """
+
+    status: Literal["pending", "complete", "abstained", "denied", "rejected", "failed"]
+    lines: list[str]
+
+
+class Remediation(ApiModel):
+    """What the console decided and recorded about acting on this incident.
+
+    Read-only: nothing here can approve, reject or run anything. The plan and the
+    policy check are recomputed from the incident on every request; approval,
+    execution and verification only report what was recorded when a person and the
+    cluster acted (they stay `pending` until then).
+    """
+
+    plan: RemediationStage
+    policy: RemediationStage
+    approval: RemediationStage
+    execution: RemediationStage
+    verification: RemediationStage
+
+
 class IncidentDetail(ApiModel):
     summary: IncidentSummary
     scope: Scope | None
@@ -140,6 +169,7 @@ class IncidentDetail(ApiModel):
     narrative: Narrative
     # The LLM's diagnosis. Null: the live pipeline is rules-only.
     diagnosis: dict[str, Any] | None
+    remediation: Remediation
     snapshot: Snapshot | None
 
 
