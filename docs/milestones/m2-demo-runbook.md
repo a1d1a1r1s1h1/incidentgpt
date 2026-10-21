@@ -80,6 +80,15 @@ No model, retrieval or reasoning step is in this path: `pipeline.configuration` 
 6. **Rehearse once, then wait 12 minutes, then do the live run.** Record the rehearsal (screen
    capture): it is the fallback. A rehearsal trial is recorded like any other (see below).
 7. Laptop plugged in and awake; a suspend during a run invalidates it.
+8. **Keep the laptop otherwise idle, from 12 minutes before the run until it is over.** No `docker
+   build` or `kind load`, no Core rollout, no model server (`ollama ps` must list nothing), no test or
+   frontend build. On 2026-10-21 eleven fault-free `checkout` `latency_degradation` incidents opened
+   (13:47 to 19:38 UTC), and the clusters of them line up with the laptop being busy or waking: a Core
+   image build and rollout (18:35 to 18:48 UTC) and one local-model run (19:34 and 19:38 UTC). Nine
+   abstained; the two during the model run were scored `candidate`, `network_latency`, 0.71 and 0.66,
+   with no fault injected. That is consistent with CPU contention on the host; it is not proven. These
+   do not touch the harness (it selects `payment` incidents) but they appear in the console list, so the
+   demo incident is the one whose workload is `payment`, and they are not to be explained away if asked.
 
 ## The live run
 
@@ -140,6 +149,12 @@ Be straight about these; the gate record has the numbers.
   limit (it built a TLS context on every request and the discarded ones piled up), so the near-limit
   alert fired on it. They were real signals about a standing condition, not injected faults. It is
   fixed, and the fix is recorded as a dated change to the experiment apparatus.
+- **"What are the `checkout` latency incidents nobody injected?"** Real latency signals on a laptop-hosted
+  cluster: eleven on 2026-10-21, nine of which the pipeline declined to name. Two, opened while a local
+  model was using the CPU, were scored `network_latency` (0.71 and 0.66) with no network fault present, so
+  in the field the rules did name a wrong cause twice. The likely cause is host load or sleep/wake, not
+  yet shown by a controlled test. This is also why the false-positive rate from 7 negative controls is not
+  a field rate.
 
 ## What the sponsor decides
 
