@@ -8,8 +8,11 @@ run it.
 > built into evidence, correlated and scored end to end with no AI component involved.
 
 **Status of this runbook (2026-10-20).** Every command below was checked to exist (the evaluation
-CLI's help, `kubectl`, and the Prometheus query were run). **The live run has not been rehearsed
-since the 20 October merge to `main`.** Rehearse once first (see "Before the demo", step 6).
+CLI's help, `kubectl`, and the Prometheus query were run), and **the live run was rehearsed the same
+day: `TRIAL-0104` passed** (91 seconds, one incident, `memory_exhaustion`, rules 1.2, `rules_only`;
+details in [the gate record](m2-gate-record.md)). The rehearsal ran with the `loadgen` alert firing (step 5
+below) and was not affected. That was a rehearsal on the day it was written, not a rehearsal for the
+sponsor's date: do another before it (step 6).
 
 It builds on [the Sprint 2 runbook](../sprints/sprint-2-demo-runbook.md), which shows the first half
 of the chain by hand (inject, detect, scope, evidence, freeze). M2 adds the last two steps,
@@ -53,8 +56,11 @@ No model, retrieval or reasoning step is in this path: `pipeline.configuration` 
 5. **Know about the `loadgen` noise.** On 2026-10-20 the load generator was sitting at about 60 MiB of
    its 64 MiB limit (Prometheus `container_memory_working_set_bytes`), so the alert
    `DemoContainerMemoryNearLimit` was firing for it and the pipeline kept opening `memory_exhaustion`
-   incidents on `loadgen` (fingerprint `demo:loadgen-...`) with no fault injected. None of the 54
-   recorded trials mention `loadgen`, so the recorded results are not affected, but on demo day you
+   incidents on `loadgen` (fingerprint `demo:loadgen-...`) with no fault injected. None of the 55
+   recorded trial files mention `loadgen` (the newest, `TRIAL-0104`, ran with the alert firing), and
+   the harness cannot confuse them: it selects incidents
+   by the target's fingerprint (`demo:payment-%` or `demo:payment:%`) and waits for a quiet window on
+   `payment` itself (`runner.py`, `wait_for_quiet_window` and `_incidents_since`). But on demo day you
    will see these extra incidents next to yours. **The demo incident is the one whose workload is
    `payment`.** To check:
 
@@ -103,8 +109,9 @@ breaks step 4 above.
 - **No incident after about 60 s:** `kubectl -n incidentgpt get pods`, then `curl localhost:8000/health`.
   If a port-forward dropped, restart it. Otherwise show the rehearsal recording.
 - **Fallback evidence that is already recorded:** `TRIAL-0052` (experiment `memory-exhaustion-100MB`,
-  correlation 1.2, outcome `PASS`, incident `7ac834d1-3f15-408f-a791-8ce9fc17ad81`). The gate record walks
-  through it clause by clause.
+  correlation 1.2, outcome `PASS`, incident `7ac834d1-3f15-408f-a791-8ce9fc17ad81`), which the gate record
+  walks through clause by clause, and the rehearsal `TRIAL-0104` (same experiment and version, `PASS`,
+  incident `ddaa2e9a-e0ec-4894-b605-005b4e8102ab`, 2026-10-20).
 - **Clean up after every run:** `kubectl -n demo get stresschaos` must be empty again.
 
 ## Questions to be ready for
@@ -112,11 +119,13 @@ breaks step 4 above.
 Be straight about these; the gate record has the numbers.
 
 - **"What is the accuracy?"** Development-set results: the rules changed 1.0, 1.1, 1.2 after failures
-  were examined. Memory exhaustion passed 19 of 20 recorded trials. This is not held-out accuracy, and
+  were examined. Memory exhaustion passed 20 of 21 recorded trials. This is not held-out accuracy, and
   the held-out evaluation comes after the threshold is frozen (Trello Task 19).
-- **"Did it always work?"** No. Version 1.1 failed one of three memory-exhaustion trials; 1.0 gave two
-  false positives in five negative controls; the unknown-fault (DNS) trial failed under both versioned
-  rule sets, because the rules name a known category rather than abstaining.
+- **"Did it always work?"** No. Version 1.1 failed one of three memory-exhaustion trials; the
+  unknown-fault (DNS) trial failed under both versioned rule sets, because the rules name a known
+  category rather than abstaining. (Two early negative controls also scored FAIL, but they ran on a
+  contaminated baseline and are excluded; the valid controls, 7 in all, had no false positive. That is
+  too few to say the false-positive rate is low.)
 - **"Why no AI?"** Charter ADR-004: deterministic correlation first, so the baseline is a known quantity
   before any model is added.
 - **"What are those `loadgen` incidents?"** The load generator runs close to its memory limit and the

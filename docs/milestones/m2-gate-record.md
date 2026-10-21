@@ -33,15 +33,25 @@ One recorded run is followed through: `apps/evaluation/trials/TRIAL-0052.json` (
 
 ## Measured accuracy
 
-All 54 recorded live trials, from `python scripts/trials_by_version.py`. Cells are passed/total (rate; 95%
-Wilson interval).
+The repository holds 55 recorded live trial files (through `TRIAL-0104`, the rehearsal of 2026-10-20, see
+below). **52 count** here; 3 are marked `excluded` with a stated methodological reason (listed under the
+tables) and are left out, as `evaluation report` also leaves them out. From
+`python scripts/trials_by_version.py`. Cells are passed/total (rate; 95% Wilson interval).
 
 | Rule version | injected fault | negative control | unknown fault (held out) |
 |---|---|---|---|
-| 1.0 | 13/17 (0.765; 0.527-0.904) | 3/5 (0.600; 0.231-0.882) | - |
+| 1.0 | 13/17 (0.765; 0.527-0.904) | 3/3 (1.000; 0.439-1.000) | - |
 | 1.1 | 8/9 (0.889; 0.565-0.980) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
-| 1.2 | 13/13 (1.000; 0.772-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
-| unversioned | 0/3 (0.000; 0.000-0.561) | - | 0/1 (0.000; 0.000-0.793) |
+| 1.2 | 14/14 (1.000; 0.785-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
+| unversioned | 0/2 (0.000; 0.000-0.658) | - | 0/1 (0.000; 0.000-0.793) |
+
+The three excluded trials (no trial is deleted; see `docs/experiments/evaluation-validity.md`):
+
+- `TRIAL-0002` and `TRIAL-0004`: version-1.0 negative controls, both scored FAIL, excluded because they
+  "ran with fault evidence still inside the lookback window". A control only measures false positives if
+  no fault evidence is left to find, so these two do not measure the rules' false-positive rate.
+- `TRIAL-0029`: an unversioned dependency-outage trial, scored ABSTAINED, excluded because the host
+  suspended seconds after injection, so the fault ran while the cluster was not running.
 
 Memory exhaustion only, the gate's failure class:
 
@@ -49,11 +59,24 @@ Memory exhaustion only, the gate's failure class:
 |---|---|
 | 1.0 | 10/10 (1.000; 0.722-1.000) |
 | 1.1 | 2/3 (0.667; 0.208-0.939) |
-| 1.2 | 7/7 (1.000; 0.646-1.000) |
+| 1.2 | 8/8 (1.000; 0.676-1.000) |
 
-Across all versions, memory exhaustion passed 19 of 20 trials. `evaluation report` (which pools only trials
-that share a rule version, and reports the latest) gives the 1.2 row: 13/13 injected faults, 2/2 negative
+Across all versions, memory exhaustion passed 20 of 21 trials. `evaluation report` (which pools only trials
+that share a rule version, and reports the latest) gives the 1.2 row: 14/14 injected faults, 2/2 negative
 controls, 0 false positives.
+
+### A second end-to-end run: the rehearsal of 2026-10-20
+
+`TRIAL-0104` (experiment `memory-exhaustion-100MB`, rule version 1.2, `rules_only`) was run on the live
+cluster on 2026-10-20 as a rehearsal for the demonstration. It is recorded and counted like any other trial
+(no trial is deleted), and it passed: incident `ddaa2e9a-e0ec-4894-b605-005b4e8102ab` opened about 7 seconds
+after injection (`incidents_opened: 1`), top hypothesis `memory_exhaustion`, `outcome: PASS`,
+`rca_correct: true`, no false positive, 91 seconds in all. Snapshot
+`EVT-ddaa2e9a-e0ec-4894-b605-005b4e8102ab-v1`, sha256
+`51c7e4a834b4ffa5ed127a6a28e6f6d19516dd23bfc8546d08b570d870098e80`; the incident row in the database
+(checked) has the same snapshot id and hash prefix and scope pod `payment-569747db9f-4ljvz`, node
+`incidentgpt-worker`, deployment `payment`. The `loadgen` near-limit alert was firing during the run
+(see the demo runbook) and did not interfere: the harness selects incidents by the target's fingerprint.
 
 ## What these numbers do and do not show
 
@@ -63,19 +86,25 @@ controls, 0 false positives.
    faults they were developed against. The held-out evaluation comes after the threshold is frozen (Trello
    Task 19; charter: frozen "before any held-out evaluation runs"). Nothing here should be quoted as the
    system's accuracy.
-2. **The samples are small.** 13/13 still allows a true rate as low as 0.77 at 95%. The charter plans 72 live
+2. **The samples are small.** 14/14 still allows a true rate as low as 0.78 at 95%. The charter plans 72 live
    trials (Task 27).
 3. **Version 1.1 had a memory-exhaustion failure** (2/3), so the rule changes were not monotonic
-   improvements on the gate's own class. Version 1.2 recovered it (7/7).
-4. **Version 1.0 produced two false positives in five negative controls.** Versions 1.1 and 1.2 produced
-   none, in only two controls each.
+   improvements on the gate's own class. Version 1.2 recovered it (8/8).
+4. **There are very few negative controls, so false positives are barely measured.** Counting only the
+   valid ones: 3 for version 1.0, 2 for 1.1 and 2 for 1.2, with no false positive among them. Two more
+   version-1.0 controls did score FAIL, but they are excluded because they ran with fault evidence still
+   in the window (see above); they say the harness once let a control run on a dirty baseline, not
+   that the rules produce false positives at 2 in 5. Three or two controls cannot rule out a real
+   false-positive rate (3/3 allows a true rate as low as 0.44 at 95%).
 5. **The unknown-fault trial (DNS partition, outside the taxonomy) failed under both versioned rule sets:**
    the rules named a known category rather than abstaining. The one unversioned trial abstained, which the
    harness does not score as a pass. The charter's intended answer for an unknown fault is "propose new" or
    abstain, which needs the reasoning layer (Task 21). Changing the rules to fit this one trial would repeat
    the problem in point 1.
-6. **Four early trials carry no rule version** (they predate recording it) and are excluded from pooled
-   statistics; they are shown above for completeness. Three are injected faults that abstained.
+6. **Four early trials carry no rule version** (they predate recording it) and are left out of pooled
+   statistics by `evaluation report`; they are shown above for completeness. One of the four is the
+   excluded `TRIAL-0029`; of the remaining three, two are injected faults that abstained and one is the
+   unknown-fault (DNS) trial.
 7. **Network latency and dependency outage are weakly supported.** Their version-by-version counts are one
    or two trials each; see `apps/evaluation/reports_out/pipeline-comparison.md` for the live and replayed
    configurations.
@@ -97,10 +126,22 @@ The threats to validity that this harness has already hit, and the guards built,
 ## Reproducing the numbers
 
 ```bash
-.venv/Scripts/python scripts/trials_by_version.py          # the tables above
-.venv/Scripts/python -m evaluation.cli report              # the latest-version report, reports_out/
-.venv/Scripts/python -m evaluation.cli compare             # live and replayed configurations
+.venv/Scripts/python scripts/trials_by_version.py                      # the tables above (excluded trials left out, and listed)
+.venv/Scripts/python scripts/trials_by_version.py --include-excluded   # the same with all 55 files counted
+.venv/Scripts/python -m evaluation.cli report                          # the latest-version report, reports_out/
+.venv/Scripts/python -m evaluation.cli compare                         # live and replayed configurations
 ```
 
 The trial files in `apps/evaluation/trials/` are the source of truth; every figure above is computed from
 them with the evaluation package's own Wilson-interval code.
+
+## Corrections
+
+- **2026-10-20.** The first version of this record (merged the same day) counted all 54 trial files,
+  including the 3 marked `excluded`, because `scripts/trials_by_version.py` did not check that flag. That
+  gave version 1.0 a negative-control rate of 3/5 and a claim that it "produced two false positives in
+  five negative controls", and the unversioned injected faults 0/3. The two failing controls are
+  `TRIAL-0002` and `TRIAL-0004`, which the project had already excluded for running on a contaminated
+  baseline. The tables and caveats above are corrected (3/3 and 0/2). **The gate conclusion is unchanged**:
+  none of the excluded trials is a memory-exhaustion trial, so memory exhaustion was 19 of 20 either way
+  (20 of 21 with the rehearsal, `TRIAL-0104`, added the same day).

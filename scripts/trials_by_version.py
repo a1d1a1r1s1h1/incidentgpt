@@ -5,7 +5,12 @@ older versions' results are not visible in it. This prints every version side by
 history behind the M2 gate record, docs/milestones/m2-gate-record.md), as markdown, with
 95% Wilson intervals from the evaluation package's own scoring code.
 
-    python scripts/trials_by_version.py [apps/evaluation/trials]
+Trials the project marked `excluded` (with a stated methodological reason, see
+docs/experiments/evaluation-validity.md) are left out of the tables, as they are in
+`evaluation report`; they are listed above the tables so nothing is hidden. Pass
+`--include-excluded` to count them anyway.
+
+    python scripts/trials_by_version.py [--include-excluded] [apps/evaluation/trials]
 """
 from __future__ import annotations
 
@@ -52,9 +57,19 @@ def table(trials: list[dict], rows: list[str], row_of, columns: list[str], colum
 
 
 def main(argv: list[str]) -> int:
-    trials = load(pathlib.Path(argv[1]) if len(argv) > 1 else DEFAULT_TRIALS)
+    include_excluded = "--include-excluded" in argv
+    paths = [a for a in argv[1:] if not a.startswith("--")]
+    everything = load(pathlib.Path(paths[0]) if paths else DEFAULT_TRIALS)
+    excluded = [t for t in everything if t.get("excluded")]
+    trials = everything if include_excluded else [t for t in everything if not t.get("excluded")]
     versions = sorted({version_of(t) for t in trials})
-    print(f"{len(trials)} recorded live trials. Cells: passed/total (rate; 95% Wilson interval).\n")
+    print(f"{len(everything)} recorded trial files; {len(trials)} counted below"
+          + (" (excluded trials included)." if include_excluded else f", {len(excluded)} excluded:"))
+    if not include_excluded:
+        for t in excluded:
+            print(f"  - {t['trial_id']} ({t['experiment']['experiment_id']}, rules {version_of(t)}, "
+                  f"scored {t['scoring']['outcome']}): {t.get('excluded_reason')}")
+    print("Cells: passed/total (rate; 95% Wilson interval).\n")
     print("All trials, by kind of trial\n")
     groups = ["injected fault", "negative control", "unknown fault (held out)"]
     print("\n".join(table(trials, versions, version_of, groups, lambda t: group_of(t["ground_truth"]))))
