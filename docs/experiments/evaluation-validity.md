@@ -122,6 +122,52 @@ rules do defeats its own purpose. Only trials sharing a version are
 pooled now; earlier ones are reported as superseded rather than
 dropped, because they are real results about a different system.
 
+## 7. The load generator alarming on itself
+
+The steady traffic that makes latency, dependency and DNS faults observable
+(`infra/demo-app/k8s/loadgen.yaml`) is part of the apparatus. It was found
+growing in memory: 36 MiB to 61.6 MiB over eight hours (about 7 MiB an hour)
+against a 64 MiB limit. The near-limit alert (`DemoContainerMemoryNearLimit`)
+therefore fired on the load generator itself for hours, and the pipeline
+opened `memory_exhaustion` incidents on `loadgen` with no fault injected
+(three on 2026-10-20, 21:29 to 22:17 UTC).
+
+It was not a leak in the strict sense. `httpx.post()` builds a fresh default
+TLS context on every call, loading the CA bundle, even for an `http://` URL.
+Measured on the image's own httpx version (0.27.2): about 60 KiB of native
+memory per call, all of it released by a garbage collection, none of it
+released promptly. A request cost 340 ms of CPU on the development machine
+and 3.8 ms with a context built once.
+
+**What it did not touch.** The harness selects incidents by the target's
+fingerprint and waits for a quiet window on the target service only, so
+incidents on `loadgen` never enter a trial. None of the 55 trial files
+mention `loadgen`, and `TRIAL-0104` ran with the alert firing and opened
+exactly one incident. It would have been visible to anyone watching the
+console, which is why it is recorded here.
+
+**The change, 2026-10-21 00:33:50 UTC.** One TLS context is built once and
+passed to each call (`verify=ctx`). Each call still makes its own client and
+its own connection, deliberately: a shared keep-alive client would change how
+DNS and partition faults reach the traffic. The URL, the one-second sleep, the
+image and the resource limits are unchanged.
+
+**What it changed.** The request rate, measured from `checkout`'s access log,
+went from about 0.83 a second (100 requests in 120 s) to about 0.87 (157 in
+180 s) -- up roughly 5%, because a request no longer spends time building a
+context. Memory after four minutes was 18.5 MiB and flat, with no failed
+requests. So this is a small but real change to the background traffic:
+trials through `TRIAL-0104` (the last started 2026-10-20 23:56 UTC) ran on the
+previous loop, later ones run on this one. Rates are not compared across that
+line without saying so.
+
+**Still to confirm:** that the working set stays flat over a day. The earlier
+climb took hours to show.
+
+The general form is the one in section 2: a change to the apparatus is a
+change to the experiment, so it is dated here even when it looks like
+housekeeping.
+
 ## What is kept, and why
 
 No trial is deleted. A trial excluded for a stated methodological
