@@ -32,12 +32,24 @@ spec:
           args:
             - |
               import time, httpx
+              # One TLS context for the whole run. httpx.post() builds a
+              # fresh default context -- loading the CA bundle -- on every
+              # call, even for http:// URLs, and the discarded contexts
+              # held ~60 KiB of native memory each until a full garbage
+              # collection: this pod crept to its 64Mi limit and kept the
+              # DemoContainerMemoryNearLimit alert firing on the load
+              # generator itself (docs/experiments/evaluation-validity.md,
+              # section 7). Each call still makes its own client and its
+              # own connection, on purpose: the shape of the traffic must
+              # not change, and a shared keep-alive client would change
+              # how DNS and partition faults reach it.
+              ctx = httpx.create_ssl_context()
               # A generous client timeout: a request that fails because
               # the *generator* gave up would be indistinguishable from
               # one the injected fault broke.
               while True:
                   try:
-                      httpx.post("http://checkout:8000/checkout", timeout=15.0)
+                      httpx.post("http://checkout:8000/checkout", timeout=15.0, verify=ctx)
                   except Exception as exc:
                       print("request failed:", type(exc).__name__, flush=True)
                   time.sleep(1)
