@@ -107,7 +107,7 @@ def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]
     result = mapping(mapping(shadow.get("payload")).get("result"))
     retrieval = mapping(result.get("retrieval"))
     provider = mapping(result.get("provider"))
-    note = "shadow - not used for the diagnosis"
+    note = "shadow - not the diagnosis"
 
     if retrieval.get("error"):
         rag: dict[str, Any] = {"status": "failed", "lines": ["retrieval failed", note]}

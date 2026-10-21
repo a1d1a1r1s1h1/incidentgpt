@@ -321,7 +321,7 @@ the model not pulled (the message says which, and what to run).
 
 To see a result: `GET /api/v1/incidents/{id}` has a `shadow` section (null when there is none;
 `diagnosis` stays null), and the investigation page lights **RAG Retrieval** and **LLM Reasoning**
-labelled "shadow - not used for the diagnosis", with the wire from the LLM into Diagnosis left dark.
+labelled "shadow - not the diagnosis", with the wire from the LLM into Diagnosis left dark.
 Core must be rebuilt and rolled out (section 7) for the API and the console to read these events; the
 worker itself runs on your machine, not in the cluster.
 

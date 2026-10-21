@@ -13,7 +13,7 @@ from incidentgpt.detector import repository
 from incidentgpt.reasoning import repository as reasoning_repository
 from incidentgpt.remediation import repository as remediation_repository
 
-NOTE = "shadow - not used for the diagnosis"
+NOTE = "shadow - not the diagnosis"
 
 INCIDENT = {
     "incident_id": "abc-123",

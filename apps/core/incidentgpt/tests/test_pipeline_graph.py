@@ -178,7 +178,7 @@ def test_the_llm_stage_is_unavailable_rather_than_showing_a_confidence():
 
 # --- shadow reasoning (ADR-007) -----------------------------------------------------
 
-NOTE = "shadow - not used for the diagnosis"
+NOTE = "shadow - not the diagnosis"
 
 
 def _shadow(**result):
