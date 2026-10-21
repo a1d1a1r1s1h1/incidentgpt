@@ -223,6 +223,26 @@ def _remediation_nodes(
     }
 
 
+def remediation_stages(
+    incident: dict[str, Any], *, recent_attempts: int = 0
+) -> dict[str, dict[str, Any]]:
+    """The five remediation stages for one incident, as `build_graph` shows them.
+
+    The read-only API reports exactly these (status and lines), so the console's
+    graph and /api/v1 cannot disagree about what was planned, allowed, approved,
+    executed or verified. Keys: remediation_plan, policy_check, approval,
+    execute, verify. Nothing here can approve or run anything.
+    """
+    correlation = incident.get("correlation_result") or {}
+    return _remediation_nodes(
+        incident.get("scope") or {},
+        incident.get("evidence_summary") or {},
+        correlation.get("top_category"),
+        incident.get("remediation_outcome"),
+        recent_attempts,
+    )
+
+
 def build_graph(incident: dict[str, Any], *, recent_attempts: int = 0) -> dict[str, Any]:
     """Nodes and edges for one incident, each carrying its real state.
 
@@ -324,7 +344,7 @@ def build_graph(incident: dict[str, Any], *, recent_attempts: int = 0) -> dict[s
     for node_id, reason in NOT_WIRED.items():
         detail[node_id] = {"status": "unavailable", "lines": [reason]}
 
-    detail.update(_remediation_nodes(scope, summary, top, incident.get("remediation_outcome"), recent_attempts))
+    detail.update(remediation_stages(incident, recent_attempts=recent_attempts))
 
     nodes = []
     for node_id, title, group, (x, y) in STAGES:

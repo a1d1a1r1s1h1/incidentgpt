@@ -13,8 +13,11 @@ import uuid
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from incidentgpt import pipeline
 from incidentgpt.api.v1 import router as v1
 from incidentgpt.detector import repository
+from incidentgpt.policy import engine as policy_engine
+from incidentgpt.remediation import repository as remediation_repository
 
 UTC = datetime.UTC
 NOW = datetime.datetime(2026, 10, 15, 20, 0, 0, tzinfo=UTC)
@@ -138,6 +141,7 @@ class Fake:
         self.rows: list[dict] = []
         self.incidents: dict[str, dict] = {}
         self.events: dict[str, list[dict]] = {}
+        self.attempts: dict[str, int] = {}
         self.calls: list[tuple] = []
 
     def list_incidents(self, conn, limit=100):
@@ -152,6 +156,10 @@ class Fake:
     def get_incident(self, conn, incident_id):
         self.calls.append(("get_incident", str(incident_id)))
         return self.incidents.get(str(incident_id))
+
+    def count_remediation_attempts(self, conn, incident_id):
+        self.calls.append(("count_remediation_attempts", str(incident_id)))
+        return self.attempts.get(str(incident_id), 0)
 
     def incident_exists(self, conn, incident_id):
         self.calls.append(("incident_exists", str(incident_id)))
@@ -168,6 +176,9 @@ def fake(monkeypatch):
     monkeypatch.setattr(repository, "list_incidents", fake.list_incidents)
     monkeypatch.setattr(repository, "list_incident_signals", fake.list_incident_signals)
     monkeypatch.setattr(repository, "get_incident", fake.get_incident)
+    monkeypatch.setattr(
+        remediation_repository, "count_remediation_attempts", fake.count_remediation_attempts
+    )
     monkeypatch.setattr(repository, "incident_exists", fake.incident_exists)
     monkeypatch.setattr(repository, "list_incident_events", fake.list_incident_events)
     return fake
@@ -452,6 +463,88 @@ def test_the_frozen_snapshot_and_its_hash_are_exposed(client, fake):
 def test_no_snapshot_is_null(client, fake):
     incident = {**REAL_INCIDENT, "evidence_snapshot_id": None, "snapshot_hash": None}
     assert detail(client, fake, incident).json()["snapshot"] is None
+
+
+# --- remediation: read-only state of the five stages ---------------------------
+
+
+def _stages(body):
+    return {name: (stage["status"], stage["lines"]) for name, stage in body["remediation"].items()}
+
+
+def test_a_diagnosed_incident_has_a_plan_and_an_allowed_policy_but_nothing_acted_on(client, fake):
+    stages = _stages(detail(client, fake).json())
+    assert stages["plan"] == ("complete", ["restart_pod -> payment", "risk LOW"])
+    assert stages["policy"] == ("complete", ["allowed - awaiting human approval", "risk LOW"])
+    # Approval, execution and verification only report what was recorded: nothing yet.
+    assert stages["approval"] == ("pending", ["awaiting a human decision"])
+    assert stages["execution"] == ("pending", ["nothing approved yet"])
+    assert stages["verification"] == ("pending", ["nothing executed yet"])
+
+
+def test_an_approved_executed_and_verified_remediation_is_reported_as_recorded(client, fake):
+    incident = {
+        **REAL_INCIDENT,
+        "remediation_outcome": {
+            "approval": {"decision": "approved", "actor_id": "operator"},
+            "execution": {"applied": True, "action": "restart_pod", "target": "payment-569747db9f-4ljvz"},
+            "verification": {"remediation_verified": True},
+        },
+    }
+    stages = _stages(detail(client, fake, incident).json())
+    assert stages["approval"] == ("complete", ["approved by operator"])
+    assert stages["execution"] == ("complete", ["restart_pod applied to payment-569747db9f-4ljvz"])
+    assert stages["verification"][0] == "complete"
+
+
+def test_a_rejected_plan_is_reported_as_rejected_and_nothing_ran(client, fake):
+    incident = {**REAL_INCIDENT, "remediation_outcome": {"approval": {"decision": "rejected", "actor_id": "sam"}}}
+    stages = _stages(detail(client, fake, incident).json())
+    assert stages["approval"] == ("rejected", ["rejected by sam"])
+    assert stages["execution"][0] == "pending"
+
+
+def test_an_execution_that_failed_is_reported_as_failed_with_its_error(client, fake):
+    incident = {
+        **REAL_INCIDENT,
+        "remediation_outcome": {
+            "approval": {"decision": "approved", "actor_id": "operator"},
+            "execution": {"applied": False, "error": "forbidden: pods/delete"},
+        },
+    }
+    stages = _stages(detail(client, fake, incident).json())
+    assert stages["execution"] == ("failed", ["forbidden: pods/delete"])
+
+
+def test_the_policy_engines_rate_limit_shows_as_a_denial(client, fake):
+    # The number of recorded attempts comes from the database and feeds the policy check.
+    fake.attempts[str(REAL_INCIDENT["incident_id"])] = policy_engine.RATE_LIMIT
+    status, lines = _stages(detail(client, fake).json())["policy"]
+    assert status == "denied"
+    assert "rate limit reached" in lines[0]
+    assert ("count_remediation_attempts", str(REAL_INCIDENT["incident_id"])) in fake.calls
+
+
+def test_an_incident_with_no_diagnosis_yet_has_nothing_to_plan(client, fake):
+    incident = {**REAL_INCIDENT, "correlation_result": None}
+    stages = _stages(detail(client, fake, incident).json())
+    assert stages["plan"] == ("pending", ["waiting for a diagnosis"])
+    assert stages["policy"][0] == "pending"
+
+
+def test_the_api_and_the_consoles_graph_report_the_same_remediation_stages(client, fake):
+    # One function decides this; the API must not re-derive it.
+    incident = {**REAL_INCIDENT, "remediation_outcome": {"approval": {"decision": "rejected", "actor_id": "sam"}}}
+    body = detail(client, fake, incident).json()["remediation"]
+    graph = {node["id"]: node for node in pipeline.build_graph(incident)["nodes"]}
+    for api_name, node_id in (
+        ("plan", "remediation_plan"),
+        ("policy", "policy_check"),
+        ("approval", "approval"),
+        ("execution", "execute"),
+        ("verification", "verify"),
+    ):
+        assert body[api_name] == {"status": graph[node_id]["status"], "lines": graph[node_id]["lines"]}
 
 
 def test_the_evidence_window_and_pointers_are_exposed(client, fake):

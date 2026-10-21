@@ -248,6 +248,9 @@
           "narrative": {
             "$ref": "#/components/schemas/Narrative"
           },
+          "remediation": {
+            "$ref": "#/components/schemas/Remediation"
+          },
           "scope": {
             "anyOf": [
               {
@@ -280,6 +283,7 @@
           "evidence_pointers",
           "narrative",
           "diagnosis",
+          "remediation",
           "snapshot"
         ],
         "title": "IncidentDetail",
@@ -794,6 +798,67 @@
           "restarting"
         ],
         "title": "PodCounts",
+        "type": "object"
+      },
+      "Remediation": {
+        "additionalProperties": false,
+        "description": "What the console decided and recorded about acting on this incident.\n\nRead-only: nothing here can approve, reject or run anything. The plan and the\npolicy check are recomputed from the incident on every request; approval,\nexecution and verification only report what was recorded when a person and the\ncluster acted (they stay `pending` until then).",
+        "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/RemediationStage"
+          },
+          "execution": {
+            "$ref": "#/components/schemas/RemediationStage"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/RemediationStage"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RemediationStage"
+          },
+          "verification": {
+            "$ref": "#/components/schemas/RemediationStage"
+          }
+        },
+        "required": [
+          "plan",
+          "policy",
+          "approval",
+          "execution",
+          "verification"
+        ],
+        "title": "Remediation",
+        "type": "object"
+      },
+      "RemediationStage": {
+        "additionalProperties": false,
+        "description": "One remediation stage, as the console's pipeline graph shows it.\n\npending: not reached yet. complete: done. abstained: the planner has no\nautomated action for this category. denied: the policy engine refused the\nplan. rejected: a person declined it. failed: it ran and did not work (or did\nnot verify).",
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "complete",
+              "abstained",
+              "denied",
+              "rejected",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "lines"
+        ],
+        "title": "RemediationStage",
         "type": "object"
       },
       "ResourceMetrics": {
@@ -1349,7 +1414,7 @@
     },
     "/api/v1/incidents/{incident_id}": {
       "get": {
-        "description": "One incident: scope, ranked hypotheses, evidence with its sources, narrative, snapshot.",
+        "description": "One incident: scope, ranked hypotheses, evidence with its sources, narrative, snapshot,\nand (read-only) what the console planned, allowed, approved, executed and verified.",
         "operationId": "get_incident",
         "parameters": [
           {
