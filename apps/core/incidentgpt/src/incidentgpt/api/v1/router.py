@@ -28,6 +28,7 @@ from incidentgpt import db, triage
 from incidentgpt.api import service_auth
 from incidentgpt.api.v1 import infrastructure, schemas, views
 from incidentgpt.detector import repository
+from incidentgpt.reasoning import repository as reasoning_repository
 from incidentgpt.remediation import repository as remediation_repository
 
 logger = logging.getLogger(__name__)
@@ -165,12 +166,14 @@ def get_incident(
     incident_id: UUID, conn: Annotated[psycopg.Connection, Depends(db_conn)]
 ) -> schemas.IncidentDetail:
     """One incident: scope, ranked hypotheses, evidence with its sources, narrative, snapshot,
-    and (read-only) what the console planned, allowed, approved, executed and verified."""
+    (read-only) what the console planned, allowed, approved, executed and verified, and the newest
+    shadow-reasoning result if the optional worker has produced one (never the diagnosis)."""
     incident = repository.get_incident(conn, str(incident_id))
     if incident is None:
         raise HTTPException(status_code=404, detail="incident not found")
     attempts = remediation_repository.count_remediation_attempts(conn, incident_id)
-    return views.detail_from_record(incident, now=_now(), recent_attempts=attempts)
+    shadow = reasoning_repository.latest_shadow(conn, incident_id)
+    return views.detail_from_record(incident, now=_now(), recent_attempts=attempts, shadow=shadow)
 
 
 @router.get(

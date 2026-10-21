@@ -131,14 +131,76 @@ def _remediation(incident: dict[str, Any], recent_attempts: int) -> schemas.Reme
     )
 
 
+def _strings(value: Any) -> list[str]:
+    return [str(item) for item in value] if isinstance(value, list) else []
+
+
+def _when(value: Any) -> datetime.datetime | None:
+    try:
+        return datetime.datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _shadow(event: dict[str, Any] | None) -> schemas.ShadowReasoning | None:
+    """The newest `reasoning_shadow` event as the API shows it, or None.
+
+    Tolerant on purpose: a model may leave a field out or add one, and that must not break the
+    incident page. Only fields the API declares are read; anything else is ignored.
+    """
+    if not event:
+        return None
+    payload = event.get("payload") or {}
+    result = payload.get("result") or {}
+    provider = result.get("provider") or {}
+    grounding = result.get("grounding") or {}
+    retrieval = result.get("retrieval")
+    needs_more_data = result.get("needs_more_data")
+    calls = result.get("evidence_calls")
+    return schemas.ShadowReasoning(
+        mode="shadow",
+        configuration=payload.get("configuration"),
+        generated_at=_when(payload.get("generated_at")) or event.get("occurred_at"),
+        duration_seconds=_number(payload.get("duration_seconds")),
+        provider=provider.get("name"),
+        model=provider.get("model"),
+        prompt_version=result.get("prompt_version"),
+        decision=result.get("decision"),
+        selected_hypothesis=result.get("selected_hypothesis"),
+        alternative_hypothesis=result.get("alternative_hypothesis"),
+        reasoning_confidence=_number(result.get("reasoning_confidence")),
+        needs_more_data=needs_more_data if isinstance(needs_more_data, bool) else None,
+        rationale=result.get("rationale"),
+        supporting_evidence=_strings(result.get("supporting_evidence")),
+        contradictory_evidence=_strings(result.get("contradictory_evidence")),
+        grounded=grounding.get("grounded") if isinstance(grounding.get("grounded"), bool) else None,
+        grounding_problems=_strings(grounding.get("problems")),
+        evidence_calls=calls if isinstance(calls, int) and not isinstance(calls, bool) else None,
+        retrieval=schemas.ShadowRetrieval(
+            enabled=bool(retrieval.get("enabled")),
+            error=bool(retrieval.get("error")),
+            categories=_strings(retrieval.get("categories")),
+            chunk_ids=_strings(retrieval.get("chunk_ids")),
+            knowledge_versions=_strings(retrieval.get("knowledge_versions")),
+        )
+        if isinstance(retrieval, dict)
+        else None,
+    )
+
+
 def detail_from_record(
-    incident: dict[str, Any], *, now: datetime.datetime, recent_attempts: int = 0
+    incident: dict[str, Any],
+    *,
+    now: datetime.datetime,
+    recent_attempts: int = 0,
+    shadow: dict[str, Any] | None = None,
 ) -> schemas.IncidentDetail:
     """The full record detector.repository.get_incident returns.
 
     `recent_attempts` is how many remediation attempts were already recorded for
-    this incident (the policy engine's rate limit reads it); the caller holds the
-    database connection, so it supplies it.
+    this incident (the policy engine's rate limit reads it), and `shadow` is the
+    newest `reasoning_shadow` event row, if any; the caller holds the database
+    connection, so it supplies both.
     """
     scope = incident.get("scope")
     correlation = incident.get("correlation_result")
@@ -175,6 +237,7 @@ def detail_from_record(
         ),
         diagnosis=incident.get("diagnosis"),
         remediation=_remediation(incident, recent_attempts),
+        shadow=_shadow(shadow),
         snapshot=schemas.Snapshot(
             evidence_snapshot_id=snapshot_id, snapshot_hash=incident.get("snapshot_hash")
         )

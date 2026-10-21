@@ -11,7 +11,8 @@ committed OpenAPI document (docs/api/openapi.json). Two rules shape them:
 - Nothing is invented. `state` is "active" or "past" and `aged_out` says
   a past incident merely got old: no stage of the pipeline has verified
   it was fixed, so the API never calls it "resolved". `diagnosis` (the
-  LLM's) is null because the live pipeline does not run one.
+  LLM's) is null because the live pipeline does not run one; an LLM that
+  was run beside the pipeline is reported separately, labelled, as `shadow`.
 """
 from __future__ import annotations
 
@@ -160,6 +161,45 @@ class Remediation(ApiModel):
     verification: RemediationStage
 
 
+class ShadowRetrieval(ApiModel):
+    enabled: bool
+    error: bool
+    categories: list[str]
+    chunk_ids: list[str]
+    knowledge_versions: list[str]
+
+
+class ShadowReasoning(ApiModel):
+    """What the LLM said about this incident, run beside the pipeline (ADR-007). NOT the diagnosis.
+
+    The pipeline's diagnosis is the rules' (`correlation`); `diagnosis` stays null. This is the
+    newest `reasoning_shadow` event, recorded by an optional worker that is off by default and
+    never writes the diagnosis, the status or the remediation plan. Null: no shadow result for this
+    incident (the worker is off, or it has not reached the incident yet).
+    """
+
+    mode: Literal["shadow"]
+    configuration: str | None
+    generated_at: datetime.datetime | None
+    duration_seconds: float | None
+    provider: str | None
+    model: str | None
+    prompt_version: str | None
+    decision: str | None
+    selected_hypothesis: str | None
+    alternative_hypothesis: str | None
+    reasoning_confidence: float | None
+    needs_more_data: bool | None
+    rationale: str | None
+    supporting_evidence: list[str]
+    contradictory_evidence: list[str]
+    # Whether its citations exist in this incident's real evidence (reported, not hidden).
+    grounded: bool | None
+    grounding_problems: list[str]
+    evidence_calls: int | None
+    retrieval: ShadowRetrieval | None
+
+
 class IncidentDetail(ApiModel):
     summary: IncidentSummary
     scope: Scope | None
@@ -167,9 +207,11 @@ class IncidentDetail(ApiModel):
     evidence: list[EvidenceFeature]
     evidence_pointers: dict[str, Any] | None
     narrative: Narrative
-    # The LLM's diagnosis. Null: the live pipeline is rules-only.
+    # The LLM's diagnosis. Null: the live pipeline is rules-only (see `shadow` for the LLM's
+    # separate, labelled opinion).
     diagnosis: dict[str, Any] | None
     remediation: Remediation
+    shadow: ShadowReasoning | None
     snapshot: Snapshot | None
 
 

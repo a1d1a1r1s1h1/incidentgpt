@@ -87,6 +87,71 @@ NOT_WIRED = {
 }
 
 
+def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """RAG Retrieval and LLM Reasoning: the newest shadow result, or "not wired".
+
+    A shadow result is what the LLM said beside the pipeline (ADR-007). It is shown, labelled, and
+    it never feeds the diagnosis: both nodes carry `shadow: True`, so the wire from the LLM into
+    Diagnosis stays dark. `shadow` is the newest `reasoning_shadow` event row, or None.
+    """
+    if not shadow:
+        return {
+            node_id: {"status": "unavailable", "lines": [reason]}
+            for node_id, reason in NOT_WIRED.items()
+        }
+
+    def mapping(value: Any) -> dict[str, Any]:
+        # The payload was written by a model run; one field of the wrong type must not take the graph down.
+        return value if isinstance(value, dict) else {}
+
+    result = mapping(mapping(shadow.get("payload")).get("result"))
+    retrieval = mapping(result.get("retrieval"))
+    provider = mapping(result.get("provider"))
+    note = "shadow - not the diagnosis"
+
+    if retrieval.get("error"):
+        rag: dict[str, Any] = {"status": "failed", "lines": ["retrieval failed", note]}
+    elif retrieval.get("enabled"):
+        chunk_ids = retrieval.get("chunk_ids")
+        chunks = chunk_ids if isinstance(chunk_ids, list) else []
+        known = retrieval.get("knowledge_versions")
+        versions = ", ".join(str(v) for v in known) if isinstance(known, list) and known else "unversioned"
+        rag = {
+            "status": "complete" if chunks else "empty",
+            "lines": [f"{len(chunks)} runbook chunks", f"knowledge {versions}", note],
+        }
+    else:
+        rag = {"status": "unavailable", "lines": ["no runbook corpus was loaded", note]}
+
+    who = f"{provider.get('name') or '?'}:{provider.get('model') or '?'}"
+    confidence = result.get("reasoning_confidence")
+    if result.get("decision") == "abstain":
+        llm: dict[str, Any] = {"status": "abstained", "lines": ["abstained", who, note]}
+    else:
+        grounded = mapping(result.get("grounding")).get("grounded")
+        if grounded is True:
+            grounding = "citations grounded"
+        elif grounded is False:
+            grounding = "citations NOT grounded"
+        else:
+            grounding = "grounding not reported"
+        score = (
+            f" ({confidence:.2f})"
+            if isinstance(confidence, (int, float)) and not isinstance(confidence, bool)
+            else ""
+        )
+        llm = {
+            "status": "complete",
+            "lines": [
+                f"selected {result.get('selected_hypothesis') or '-'}{score}",
+                grounding,
+                who,
+                note,
+            ],
+        }
+    return {"rag": {**rag, "shadow": True}, "llm_reasoning": {**llm, "shadow": True}}
+
+
 def _failure_family(fingerprint: str | None) -> str:
     parts = (fingerprint or "").split(":")
     return parts[2] if len(parts) > 2 else "unknown"
@@ -243,13 +308,19 @@ def remediation_stages(
     )
 
 
-def build_graph(incident: dict[str, Any], *, recent_attempts: int = 0) -> dict[str, Any]:
+def build_graph(
+    incident: dict[str, Any],
+    *,
+    recent_attempts: int = 0,
+    shadow: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Nodes and edges for one incident, each carrying its real state.
 
     `recent_attempts` is the one piece of state this function cannot
     derive from `incident` alone -- how many times remediation has
     already been executed for it -- so the caller (which holds the
-    database connection) supplies it."""
+    database connection) supplies it. So is `shadow`, the newest
+    `reasoning_shadow` event row for the incident, if there is one."""
     scope = incident.get("scope") or {}
     summary = incident.get("evidence_summary") or {}
     pointers = incident.get("evidence_pointers") or {}
@@ -341,9 +412,7 @@ def build_graph(incident: dict[str, Any], *, recent_attempts: int = 0) -> dict[s
             ],
         }
 
-    for node_id, reason in NOT_WIRED.items():
-        detail[node_id] = {"status": "unavailable", "lines": [reason]}
-
+    detail.update(_reasoning_nodes(shadow))
     detail.update(remediation_stages(incident, recent_attempts=recent_attempts))
 
     nodes = []
@@ -365,7 +434,7 @@ def build_graph(incident: dict[str, Any], *, recent_attempts: int = 0) -> dict[s
         (
             node["id"]
             for node in reversed(nodes)
-            if node["status"] in {"complete", "abstained"}
+            if node["status"] in {"complete", "abstained"} and not node.get("shadow")
         ),
         nodes[0]["id"],
     )
