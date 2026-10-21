@@ -276,6 +276,55 @@ the `evidence_refs` it was derived from, and `correlation_result` holds
 the full ranked hypothesis list with each signal's activation — which is
 what makes a score explainable rather than just a number.
 
+## Shadow reasoning (optional, off by default)
+
+Runbook retrieval and the LLM can run **beside** the pipeline, never inside it
+([ADR-007](adr/007-shadow-reasoning-as-a-separate-worker.md)). Nothing it does changes a diagnosis,
+an incident's status or a remediation plan, and Core stays `rules_only`. It is a separate process, so
+"off" means it is not running; and it refuses to do anything unless `INCIDENTGPT_REASONING=shadow`
+is set (a typo is off). It is not part of the M2 evidence: do not turn it on before the 28 Oct gate.
+
+You need the Postgres port-forward from "Running trials" and a model server. For local Ollama (no
+key, no spend), install it once and pull the model (about 4.7 GB):
+
+```bash
+ollama pull qwen2.5:7b-instruct
+```
+
+Try it without writing anything. `--dry-run` reasons about each eligible incident (all four enrichment
+ticks done, detected in the last two hours, no result yet) and prints the JSON:
+
+```bash
+INCIDENTGPT_REASONING=shadow \
+DATABASE_URL="postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt" \
+  .venv/Scripts/python -m incidentgpt.reasoning.shadow --dry-run
+```
+
+Run from the repository root (it reads `knowledge/runbooks`). Drop `--dry-run` to record results; use
+`--once` to process what is eligible now and exit, or no flag to keep polling. Each result is one
+`reasoning_shadow` row in `incident_events`; a failure is a `reasoning_shadow_failed` row, and after two
+the worker leaves that incident alone. Nothing else is written.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `INCIDENTGPT_REASONING` | off | `shadow` turns it on; anything else is off |
+| `INCIDENTGPT_LLM_PROVIDER` | `ollama` | `ollama` or `claude` (the latter reads `ANTHROPIC_API_KEY` and spends money) |
+| `INCIDENTGPT_LLM_MODEL` | `qwen2.5:7b-instruct` (`claude-opus-5` for `claude`) | model name |
+| `INCIDENTGPT_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
+| `INCIDENTGPT_KNOWLEDGE_DIR` | `knowledge/runbooks` | runbook corpus |
+| `INCIDENTGPT_REASONING_LOOKBACK_MINUTES` | 120 | ignore incidents older than this |
+| `INCIDENTGPT_REASONING_BATCH` | 3 | incidents per poll |
+| `INCIDENTGPT_REASONING_POLL_SECONDS` | 15 | poll interval |
+
+Exit codes: 0 done (or off), 2 configuration or `DATABASE_URL` missing, 3 Ollama not answering or
+the model not pulled (the message says which, and what to run).
+
+To see a result: `GET /api/v1/incidents/{id}` has a `shadow` section (null when there is none;
+`diagnosis` stays null), and the investigation page lights **RAG Retrieval** and **LLM Reasoning**
+labelled "shadow - not used for the diagnosis", with the wire from the LLM into Diagnosis left dark.
+Core must be rebuilt and rolled out (section 7) for the API and the console to read these events; the
+worker itself runs on your machine, not in the cluster.
+
 ## Tearing down
 
 ```bash

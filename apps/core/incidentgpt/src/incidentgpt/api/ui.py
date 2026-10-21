@@ -34,6 +34,7 @@ from incidentgpt.context.builder import ContextClients
 from incidentgpt.context.clients import LokiClient, PrometheusClient, TempoClient
 from incidentgpt.detector import repository
 from incidentgpt.policy import engine as policy_engine
+from incidentgpt.reasoning import repository as reasoning_repository
 from incidentgpt.remediation import execution as remediation_execution
 from incidentgpt.remediation import planner as remediation_planner
 from incidentgpt.remediation import repository as remediation_repository
@@ -995,6 +996,11 @@ def _wire(nodes: dict[str, Any], edges: list) -> str:
             "abstained",
             "empty",
         }
+        # A shadow stage (the LLM beside the pipeline, ADR-007) feeds nothing downstream: its wire
+        # into a stage that is not itself shadow stays dark, or it would show the LLM feeding the
+        # diagnosis when the diagnosis is the rules'.
+        if source.get("shadow") and not target.get("shadow"):
+            live = False
         paths.append(
             f"<path class='{'live' if live else ''}' "
             f"d='M {x1} {y1} C {x1 + grip} {y1}, {x2 - grip} {y2}, {x2} {y2}'/>"
@@ -1088,8 +1094,9 @@ def investigation_workspace(incident_id: str) -> HTMLResponse:
         if incident is None:
             raise HTTPException(status_code=404, detail="incident not found")
         plan, policy_decision, recent_attempts = _plan_and_policy(conn, incident)
+        shadow = reasoning_repository.latest_shadow(conn, incident_id)
 
-    graph = pipeline.build_graph(incident, recent_attempts=recent_attempts)
+    graph = pipeline.build_graph(incident, recent_attempts=recent_attempts, shadow=shadow)
     nodes = {node["id"]: node for node in graph["nodes"]}
     story = narrative.summarise(
         incident.get("scope"),

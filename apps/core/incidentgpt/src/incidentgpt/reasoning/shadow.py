@@ -1,0 +1,289 @@
+"""Shadow reasoning worker (ADR-007): retrieval + the LLM, beside the pipeline, never inside it.
+
+    INCIDENTGPT_REASONING=shadow DATABASE_URL=... python -m incidentgpt.reasoning.shadow
+
+Off unless INCIDENTGPT_REASONING=shadow (anything else, a typo included, is off). For each
+incident whose enrichment has converged and which has no result yet, it runs the `full`
+configuration -- evidence summary + ranked hypotheses + retrieved runbook chunks, to the LLM --
+once, and appends one `reasoning_shadow` event. It never writes `diagnosis`, `correlation_result`,
+`status`, the remediation plan or the outcome: the pipeline's own diagnosis is untouched and Core
+stays `rules_only`. A failure appends `reasoning_shadow_failed`; after two, that incident is left
+alone.
+
+    --once      process what is eligible now, then exit
+    --dry-run   reason and print the result as JSON, write nothing
+"""
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime
+import json
+import logging
+import os
+import pathlib
+import sys
+import time
+from collections.abc import Callable, Mapping
+from typing import Any
+
+import httpx
+import psycopg
+
+from incidentgpt.rag.corpus import load_corpus
+from incidentgpt.rag.embeddings import HashingEmbedder
+from incidentgpt.rag.retrieval import KnowledgeIndex
+from incidentgpt.reasoning import provider as providers
+from incidentgpt.reasoning import repository
+from incidentgpt.reasoning.engine import ReasoningEngine
+
+logger = logging.getLogger(__name__)
+
+MODE_ENV = "INCIDENTGPT_REASONING"
+CONFIGURATION = "full"
+PROVIDERS = ("ollama", "claude")
+
+
+@dataclasses.dataclass(frozen=True)
+class Settings:
+    mode: str = "off"
+    provider: str = "ollama"
+    model: str | None = None
+    ollama_url: str = providers.DEFAULT_OLLAMA_URL
+    # Run from the repository root; the runbook corpus is knowledge/runbooks/<category>/runbook.md.
+    knowledge_dir: pathlib.Path = pathlib.Path("knowledge/runbooks")
+    poll_seconds: int = 15
+    lookback_minutes: int = 120
+    batch: int = 3
+
+    @property
+    def enabled(self) -> bool:
+        return self.mode == "shadow"
+
+    @property
+    def model_name(self) -> str:
+        if self.model:
+            return self.model
+        return providers.DEFAULT_OLLAMA_MODEL if self.provider == "ollama" else providers.DEFAULT_MODEL
+
+
+def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise ValueError(f"{name} must be a whole number, got {raw!r}") from error
+    if value < 1:
+        raise ValueError(f"{name} must be at least 1, got {value}")
+    return value
+
+
+def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
+    """Settings from the environment. Off unless INCIDENTGPT_REASONING is exactly `shadow`."""
+    env = os.environ if env is None else env
+    mode = env.get(MODE_ENV, "off").strip().lower()
+    if mode != "shadow":
+        mode = "off"
+    provider = env.get("INCIDENTGPT_LLM_PROVIDER", "ollama").strip().lower()
+    if provider not in PROVIDERS:
+        raise ValueError(f"INCIDENTGPT_LLM_PROVIDER must be one of {PROVIDERS}, got {provider!r}")
+    defaults = Settings()
+    return Settings(
+        mode=mode,
+        provider=provider,
+        model=(env.get("INCIDENTGPT_LLM_MODEL") or "").strip() or None,
+        ollama_url=(env.get("INCIDENTGPT_OLLAMA_URL") or defaults.ollama_url).strip(),
+        knowledge_dir=pathlib.Path(env.get("INCIDENTGPT_KNOWLEDGE_DIR") or defaults.knowledge_dir),
+        poll_seconds=_positive_int(env, "INCIDENTGPT_REASONING_POLL_SECONDS", defaults.poll_seconds),
+        lookback_minutes=_positive_int(
+            env, "INCIDENTGPT_REASONING_LOOKBACK_MINUTES", defaults.lookback_minutes
+        ),
+        batch=_positive_int(env, "INCIDENTGPT_REASONING_BATCH", defaults.batch),
+    )
+
+
+def build_provider(settings: Settings) -> providers.LLMProvider:
+    if settings.provider == "ollama":
+        return providers.OllamaProvider(model=settings.model_name, base_url=settings.ollama_url)
+    return providers.ClaudeProvider(model=settings.model_name)
+
+
+def build_index(settings: Settings) -> tuple[KnowledgeIndex | None, int]:
+    """The runbook index and how many chunks it holds. No corpus means no retrieval, not a failure:
+    the engine then reasons without runbooks and says so in its provenance."""
+    if not settings.knowledge_dir.is_dir():
+        logger.warning("knowledge directory %s not found: reasoning without retrieval", settings.knowledge_dir)
+        return None, 0
+    chunks = load_corpus(settings.knowledge_dir)
+    if not chunks:
+        logger.warning("no runbooks under %s: reasoning without retrieval", settings.knowledge_dir)
+        return None, 0
+    return KnowledgeIndex(chunks, HashingEmbedder()), len(chunks)
+
+
+def build_engine(settings: Settings) -> tuple[ReasoningEngine, int]:
+    index, chunk_count = build_index(settings)
+    return ReasoningEngine(build_provider(settings), knowledge_index=index), chunk_count
+
+
+def check_ollama(settings: Settings, client: httpx.Client | None = None) -> str | None:
+    """None if the Ollama server answers and has the model; otherwise what to do about it."""
+    owns = client is None
+    client = client or httpx.Client(timeout=5.0)
+    try:
+        response = client.get(f"{settings.ollama_url.rstrip('/')}/api/tags")
+        response.raise_for_status()
+        names = {entry.get("name") for entry in response.json().get("models", [])}
+    except (httpx.HTTPError, ValueError) as error:
+        return (
+            f"Ollama did not answer at {settings.ollama_url} ({type(error).__name__}). "
+            "Start it (the Ollama app, or `ollama serve`)."
+        )
+    finally:
+        if owns:
+            client.close()
+    wanted = settings.model_name
+    if wanted not in names and f"{wanted}:latest" not in names:
+        return f"Ollama has no model {wanted!r}. Pull it first: ollama pull {wanted}"
+    return None
+
+
+def reason_about(
+    engine: ReasoningEngine, incident: Mapping[str, Any], *, now: datetime.datetime | None = None
+) -> dict[str, Any]:
+    """Run the engine on one eligible incident and return the event payload. Writes nothing."""
+    started = time.monotonic()
+    result = engine.reason(
+        incident["scope"], incident["evidence_summary"], incident["correlation_result"]
+    )
+    correlation = incident["correlation_result"] or {}
+    return {
+        "mode": "shadow",
+        "configuration": CONFIGURATION,
+        "generated_at": (now or datetime.datetime.now(datetime.UTC)).isoformat(),
+        "duration_seconds": round(time.monotonic() - started, 1),
+        "based_on": {
+            "enrichment_ticks": incident.get("enrichment_ticks"),
+            "correlation_version": correlation.get("correlation_version"),
+            "correlation_decision": correlation.get("decision"),
+            "correlation_top_category": correlation.get("top_category"),
+        },
+        "result": result,
+    }
+
+
+def process_once(
+    engine: ReasoningEngine,
+    conn: psycopg.Connection,
+    settings: Settings,
+    *,
+    dry_run: bool = False,
+    emit: Callable[[str], None] = print,
+) -> int:
+    """Reason about every eligible incident once. Returns how many were attempted."""
+    incidents = repository.list_eligible(
+        conn, lookback_minutes=settings.lookback_minutes, limit=settings.batch
+    )
+    for incident in incidents:
+        incident_id = incident["incident_id"]
+        try:
+            payload = reason_about(engine, incident)
+            if dry_run:
+                emit(json.dumps({"incident_id": str(incident_id), **payload}, indent=2, default=str))
+                continue
+            repository.record_shadow(conn, incident_id, payload)
+            conn.commit()
+        except Exception as error:  # a model server that is down must not stop the worker
+            logger.exception("shadow reasoning failed for incident %s", incident_id)
+            if dry_run:
+                emit(f"{incident_id}: failed: {type(error).__name__}: {str(error)[:300]}")
+                continue
+            conn.rollback()
+            repository.record_failure(
+                conn,
+                incident_id,
+                {
+                    "error": f"{type(error).__name__}: {str(error)[:300]}",
+                    "provider": engine.provider.name,
+                    "model": engine.provider.model,
+                    "failed_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                },
+            )
+            conn.commit()
+    return len(incidents)
+
+
+def run_loop(
+    engine: ReasoningEngine,
+    connection_factory: Callable[[], psycopg.Connection],
+    settings: Settings,
+) -> None:
+    """Poll for eligible incidents for ever. There is no path out of the loop except stopping it."""
+    conn: psycopg.Connection | None = None
+    while True:
+        try:
+            if conn is None or conn.closed:
+                conn = connection_factory()
+            process_once(engine, conn, settings)
+            conn.commit()
+        except Exception:
+            logger.exception("shadow reasoning poll failed, will reconnect")
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                conn = None
+        time.sleep(settings.poll_seconds)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m incidentgpt.reasoning.shadow", description="Shadow reasoning worker (ADR-007)."
+    )
+    parser.add_argument("--once", action="store_true", help="process what is eligible now, then exit")
+    parser.add_argument("--dry-run", action="store_true", help="reason and print, write nothing")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    try:
+        settings = settings_from_env()
+    except ValueError as error:
+        print(f"Configuration error: {error}", file=sys.stderr)
+        return 2
+    if not settings.enabled:
+        print(
+            f"Shadow reasoning is OFF ({MODE_ENV} is not 'shadow'). Nothing was done. "
+            "See docs/adr/007-shadow-reasoning-as-a-separate-worker.md."
+        )
+        return 0
+
+    database_url = os.environ.get("DATABASE_URL")
+    if not database_url:
+        print("DATABASE_URL is not set.", file=sys.stderr)
+        return 2
+    if settings.provider == "ollama":
+        problem = check_ollama(settings)
+        if problem:
+            print(problem, file=sys.stderr)
+            return 3
+
+    engine, chunk_count = build_engine(settings)
+    print(
+        f"Shadow reasoning ON: {settings.provider}/{settings.model_name}, "
+        f"{chunk_count} runbook chunks, lookback {settings.lookback_minutes} min"
+        + (" (dry run: nothing is written)" if args.dry_run else "")
+    )
+    if args.once or args.dry_run:
+        with psycopg.connect(database_url) as conn:
+            attempted = process_once(engine, conn, settings, dry_run=args.dry_run)
+        print(f"{attempted} incident(s) attempted.")
+        return 0
+    run_loop(engine, lambda: psycopg.connect(database_url), settings)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

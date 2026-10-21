@@ -261,6 +261,16 @@
               }
             ]
           },
+          "shadow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShadowReasoning"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "snapshot": {
             "anyOf": [
               {
@@ -284,6 +294,7 @@
           "narrative",
           "diagnosis",
           "remediation",
+          "shadow",
           "snapshot"
         ],
         "title": "IncidentDetail",
@@ -1051,6 +1062,269 @@
         "title": "ServiceStatus",
         "type": "object"
       },
+      "ShadowReasoning": {
+        "additionalProperties": false,
+        "description": "What the LLM said about this incident, run beside the pipeline (ADR-007). NOT the diagnosis.\n\nThe pipeline's diagnosis is the rules' (`correlation`); `diagnosis` stays null. This is the\nnewest `reasoning_shadow` event, recorded by an optional worker that is off by default and\nnever writes the diagnosis, the status or the remediation plan. Null: no shadow result for this\nincident (the worker is off, or it has not reached the incident yet).",
+        "properties": {
+          "alternative_hypothesis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alternative Hypothesis"
+          },
+          "configuration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configuration"
+          },
+          "contradictory_evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Contradictory Evidence",
+            "type": "array"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "evidence_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Calls"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "grounded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounded"
+          },
+          "grounding_problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Grounding Problems",
+            "type": "array"
+          },
+          "mode": {
+            "const": "shadow",
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "needs_more_data": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs More Data"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "reasoning_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Confidence"
+          },
+          "retrieval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShadowRetrieval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_hypothesis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Hypothesis"
+          },
+          "supporting_evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supporting Evidence",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "configuration",
+          "generated_at",
+          "duration_seconds",
+          "provider",
+          "model",
+          "prompt_version",
+          "decision",
+          "selected_hypothesis",
+          "alternative_hypothesis",
+          "reasoning_confidence",
+          "needs_more_data",
+          "rationale",
+          "supporting_evidence",
+          "contradictory_evidence",
+          "grounded",
+          "grounding_problems",
+          "evidence_calls",
+          "retrieval"
+        ],
+        "title": "ShadowReasoning",
+        "type": "object"
+      },
+      "ShadowRetrieval": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "chunk_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Chunk Ids",
+            "type": "array"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "boolean"
+          },
+          "knowledge_versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Knowledge Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "error",
+          "categories",
+          "chunk_ids",
+          "knowledge_versions"
+        ],
+        "title": "ShadowRetrieval",
+        "type": "object"
+      },
       "Signal": {
         "additionalProperties": false,
         "properties": {
@@ -1414,7 +1688,7 @@
     },
     "/api/v1/incidents/{incident_id}": {
       "get": {
-        "description": "One incident: scope, ranked hypotheses, evidence with its sources, narrative, snapshot,\nand (read-only) what the console planned, allowed, approved, executed and verified.",
+        "description": "One incident: scope, ranked hypotheses, evidence with its sources, narrative, snapshot,\n(read-only) what the console planned, allowed, approved, executed and verified, and the newest\nshadow-reasoning result if the optional worker has produced one (never the diagnosis).",
         "operationId": "get_incident",
         "parameters": [
           {

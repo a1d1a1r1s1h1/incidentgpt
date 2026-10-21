@@ -176,6 +176,96 @@ def test_the_llm_stage_is_unavailable_rather_than_showing_a_confidence():
     assert "not enabled" in " ".join(node["lines"]).lower()
 
 
+# --- shadow reasoning (ADR-007) -----------------------------------------------------
+
+NOTE = "shadow - not used for the diagnosis"
+
+
+def _shadow(**result):
+    """A `reasoning_shadow` event row as detector/reasoning repository returns it."""
+    body = {
+        "decision": "confirm_candidate",
+        "selected_hypothesis": "memory_exhaustion",
+        "reasoning_confidence": 0.85,
+        "grounding": {"grounded": True, "problems": []},
+        "provider": {"name": "ollama", "model": "qwen2.5:7b-instruct"},
+        "retrieval": {
+            "enabled": True,
+            "chunk_ids": ["memory_exhaustion#0", "memory_exhaustion#1"],
+            "knowledge_versions": ["1.0"],
+        },
+    }
+    body.update(result)
+    return {"event_id": 3, "payload": {"mode": "shadow", "result": body}}
+
+
+def test_without_a_shadow_result_retrieval_and_the_llm_say_they_are_not_wired():
+    nodes = _by_id(pipeline.build_graph(_incident()))
+    for node_id in ("rag", "llm_reasoning"):
+        assert nodes[node_id]["status"] == "unavailable"
+        assert "shadow" not in nodes[node_id]
+
+
+def test_a_shadow_result_lights_retrieval_and_the_llm_and_labels_them_shadow():
+    nodes = _by_id(pipeline.build_graph(_incident(), shadow=_shadow()))
+    rag, llm = nodes["rag"], nodes["llm_reasoning"]
+    assert rag["status"] == "complete" and rag["lines"][:2] == ["2 runbook chunks", "knowledge 1.0"]
+    assert llm["status"] == "complete"
+    assert llm["lines"][:3] == [
+        "selected memory_exhaustion (0.85)",
+        "citations grounded",
+        "ollama:qwen2.5:7b-instruct",
+    ]
+    for node in (rag, llm):
+        assert node["shadow"] is True and node["lines"][-1] == NOTE
+
+
+def test_a_shadow_result_does_not_touch_the_diagnosis_or_any_other_stage():
+    plain = _by_id(pipeline.build_graph(_incident()))
+    shadowed = _by_id(pipeline.build_graph(_incident(), shadow=_shadow(selected_hypothesis="cpu_throttling")))
+    assert shadowed["diagnosis"] == plain["diagnosis"]
+    assert "rules only - no LLM involved" in shadowed["diagnosis"]["lines"]
+    for node_id, node in shadowed.items():
+        if node_id not in ("rag", "llm_reasoning"):
+            assert node == plain[node_id], node_id
+            assert "shadow" not in node
+
+
+def test_a_shadow_stage_is_never_the_current_stage():
+    graph = pipeline.build_graph(_incident(), shadow=_shadow())
+    current = [node["id"] for node in graph["nodes"] if node["current"]]
+    assert len(current) == 1 and current[0] not in ("rag", "llm_reasoning")
+
+
+def test_an_llm_that_abstained_is_shown_as_abstained():
+    node = _by_id(pipeline.build_graph(_incident(), shadow=_shadow(decision="abstain")))["llm_reasoning"]
+    assert node["status"] == "abstained" and node["lines"][0] == "abstained"
+
+
+def test_an_ungrounded_llm_answer_says_its_citations_were_not_grounded():
+    node = _by_id(
+        pipeline.build_graph(_incident(), shadow=_shadow(grounding={"grounded": False, "problems": ["x"]}))
+    )["llm_reasoning"]
+    assert "citations NOT grounded" in node["lines"]
+
+
+def test_retrieval_that_failed_or_found_nothing_is_not_shown_as_complete():
+    failed = _shadow(retrieval={"enabled": True, "error": True})
+    empty = _shadow(retrieval={"enabled": True, "chunk_ids": [], "knowledge_versions": []})
+    off = _shadow(retrieval={"enabled": False})
+    assert _by_id(pipeline.build_graph(_incident(), shadow=failed))["rag"]["status"] == "failed"
+    assert _by_id(pipeline.build_graph(_incident(), shadow=empty))["rag"]["status"] == "empty"
+    assert _by_id(pipeline.build_graph(_incident(), shadow=off))["rag"]["status"] == "unavailable"
+
+
+def test_a_malformed_shadow_payload_never_raises():
+    bad_results = {"retrieval": "x", "provider": 3, "grounding": []}
+    for payload in (None, "text", {"result": "text"}, {"result": bad_results}):
+        graph = pipeline.build_graph(_incident(), shadow={"event_id": 1, "payload": payload})
+        nodes = _by_id(graph)
+        assert nodes["rag"]["shadow"] is True and nodes["llm_reasoning"]["shadow"] is True
+
+
 # --- remediation stages (Phase 12) -------------------------------------------------
 
 def test_remediation_plan_is_pending_before_a_category_exists():

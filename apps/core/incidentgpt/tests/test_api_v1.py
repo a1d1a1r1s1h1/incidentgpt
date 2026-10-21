@@ -17,6 +17,7 @@ from incidentgpt import pipeline
 from incidentgpt.api.v1 import router as v1
 from incidentgpt.detector import repository
 from incidentgpt.policy import engine as policy_engine
+from incidentgpt.reasoning import repository as reasoning_repository
 from incidentgpt.remediation import repository as remediation_repository
 
 UTC = datetime.UTC
@@ -142,6 +143,7 @@ class Fake:
         self.incidents: dict[str, dict] = {}
         self.events: dict[str, list[dict]] = {}
         self.attempts: dict[str, int] = {}
+        self.shadows: dict[str, dict] = {}
         self.calls: list[tuple] = []
 
     def list_incidents(self, conn, limit=100):
@@ -161,6 +163,10 @@ class Fake:
         self.calls.append(("count_remediation_attempts", str(incident_id)))
         return self.attempts.get(str(incident_id), 0)
 
+    def latest_shadow(self, conn, incident_id):
+        self.calls.append(("latest_shadow", str(incident_id)))
+        return self.shadows.get(str(incident_id))
+
     def incident_exists(self, conn, incident_id):
         self.calls.append(("incident_exists", str(incident_id)))
         return str(incident_id) in self.incidents
@@ -179,6 +185,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(
         remediation_repository, "count_remediation_attempts", fake.count_remediation_attempts
     )
+    monkeypatch.setattr(reasoning_repository, "latest_shadow", fake.latest_shadow)
     monkeypatch.setattr(repository, "incident_exists", fake.incident_exists)
     monkeypatch.setattr(repository, "list_incident_events", fake.list_incident_events)
     return fake
@@ -556,6 +563,151 @@ def test_the_evidence_window_and_pointers_are_exposed(client, fake):
 
 def test_the_llm_diagnosis_is_null_because_the_live_pipeline_has_none(client, fake):
     assert detail(client, fake).json()["diagnosis"] is None
+
+
+# --- shadow reasoning: the LLM's separate, labelled opinion (ADR-007) ------------
+
+SHADOW_ROW = {
+    "event_id": 41,
+    "occurred_at": ago(1),
+    "payload": {
+        "mode": "shadow",
+        "configuration": "full",
+        "generated_at": "2026-10-15T19:59:00+00:00",
+        "duration_seconds": 31.4,
+        "based_on": {"enrichment_ticks": 4, "correlation_version": "1.2"},
+        "result": {
+            "decision": "confirm_candidate",
+            "selected_hypothesis": "memory_exhaustion",
+            "alternative_hypothesis": "cpu_throttling",
+            "supporting_evidence": ["k8s_resource_event:2508"],
+            "contradictory_evidence": [],
+            "reasoning_confidence": 0.85,
+            "needs_more_data": False,
+            "rationale": "Repeated OOM kills on the payment container.",
+            "grounding": {"grounded": True, "hallucinated_refs": [], "problems": []},
+            "evidence_calls": 1,
+            "provider": {"name": "ollama", "model": "qwen2.5:7b-instruct"},
+            "prompt_version": "1.0",
+            "retrieval": {
+                "enabled": True,
+                "categories": ["memory_exhaustion"],
+                "chunk_ids": ["memory_exhaustion#0", "memory_exhaustion#1"],
+                "knowledge_versions": ["1.0"],
+            },
+        },
+    },
+}
+
+
+def with_shadow(fake, shadow, incident=REAL_INCIDENT):
+    fake.shadows[str(incident["incident_id"])] = shadow
+
+
+def test_an_incident_with_no_shadow_result_has_shadow_null(client, fake):
+    body = detail(client, fake).json()
+    assert body["shadow"] is None
+    assert ("latest_shadow", str(REAL_INCIDENT["incident_id"])) in fake.calls
+
+
+def test_a_shadow_result_is_exposed_and_labelled_as_shadow(client, fake):
+    with_shadow(fake, SHADOW_ROW)
+    shadow = detail(client, fake).json()["shadow"]
+    assert shadow["mode"] == "shadow" and shadow["configuration"] == "full"
+    assert shadow["generated_at"].startswith("2026-10-15T19:59:00")
+    assert shadow["duration_seconds"] == 31.4
+    assert (shadow["provider"], shadow["model"], shadow["prompt_version"]) == (
+        "ollama",
+        "qwen2.5:7b-instruct",
+        "1.0",
+    )
+    assert shadow["decision"] == "confirm_candidate"
+    assert shadow["selected_hypothesis"] == "memory_exhaustion"
+    assert shadow["alternative_hypothesis"] == "cpu_throttling"
+    assert shadow["reasoning_confidence"] == 0.85 and shadow["needs_more_data"] is False
+    assert shadow["supporting_evidence"] == ["k8s_resource_event:2508"]
+    assert shadow["grounded"] is True and shadow["grounding_problems"] == []
+    assert shadow["evidence_calls"] == 1
+    assert shadow["retrieval"] == {
+        "enabled": True,
+        "error": False,
+        "categories": ["memory_exhaustion"],
+        "chunk_ids": ["memory_exhaustion#0", "memory_exhaustion#1"],
+        "knowledge_versions": ["1.0"],
+    }
+
+
+def test_a_shadow_result_never_changes_the_diagnosis_the_stage_or_the_plan(client, fake):
+    without = detail(client, fake).json()
+    with_shadow(fake, SHADOW_ROW)
+    with_it = detail(client, fake).json()
+    assert with_it["diagnosis"] is None  # the LLM's opinion is not the diagnosis
+    for key in ("summary", "correlation", "remediation", "narrative", "evidence", "snapshot"):
+        assert with_it[key] == without[key], key
+
+
+def test_an_ungrounded_shadow_result_says_so(client, fake):
+    row = {
+        **SHADOW_ROW,
+        "payload": {
+            **SHADOW_ROW["payload"],
+            "result": {
+                **SHADOW_ROW["payload"]["result"],
+                "grounding": {
+                    "grounded": False,
+                    "problems": ["cited evidence reference ids that do not exist: k8s_resource_event:999"],
+                },
+            },
+        },
+    }
+    with_shadow(fake, row)
+    shadow = detail(client, fake).json()["shadow"]
+    assert shadow["grounded"] is False
+    assert "k8s_resource_event:999" in shadow["grounding_problems"][0]
+
+
+def test_a_malformed_shadow_result_degrades_to_nulls_not_a_500(client, fake):
+    # A model can leave fields out or send the wrong type; the incident page must still load.
+    with_shadow(
+        fake,
+        {
+            "event_id": 7,
+            "occurred_at": ago(2),
+            "payload": {
+                "generated_at": "not a time",
+                "unexpected": {"a": 1},
+                "result": {
+                    "needs_more_data": "yes",
+                    "supporting_evidence": "k8s_resource_event:1",
+                    "evidence_calls": True,
+                    "reasoning_confidence": "high",
+                    "retrieval": "disabled",
+                },
+            },
+        },
+    )
+    response = detail(client, fake)
+    assert response.status_code == 200
+    shadow = response.json()["shadow"]
+    assert shadow["mode"] == "shadow"
+    assert shadow["generated_at"].startswith("2026-10-15T19:58:00")  # falls back to the event's own time
+    assert shadow["needs_more_data"] is None and shadow["evidence_calls"] is None
+    assert shadow["reasoning_confidence"] is None
+    assert shadow["supporting_evidence"] == [] and shadow["retrieval"] is None
+    assert shadow["selected_hypothesis"] is None
+
+
+def test_a_failed_retrieval_is_reported_as_an_error(client, fake):
+    row = {
+        **SHADOW_ROW,
+        "payload": {
+            **SHADOW_ROW["payload"],
+            "result": {**SHADOW_ROW["payload"]["result"], "retrieval": {"enabled": True, "error": True}},
+        },
+    }
+    with_shadow(fake, row)
+    retrieval = detail(client, fake).json()["shadow"]["retrieval"]
+    assert retrieval["error"] is True and retrieval["chunk_ids"] == []
 
 
 def test_an_abstained_incident_says_it_did_not_name_a_cause(client, fake):
