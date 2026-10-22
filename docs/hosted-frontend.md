@@ -179,3 +179,41 @@ tunnel** (stable hostname, needs a Cloudflare account and a domain) behind **Clo
 service token, so unauthenticated requests are stopped at Cloudflare before they reach this laptop;
 rotate the gateway token (`-RotateToken`); and replace the dev API token committed in the manifest
 with a Kubernetes Secret.
+
+### A stable address: a named tunnel
+
+A quick tunnel's `trycloudflare.com` address changes on every start and cannot be reserved, which is why the
+Lovable secret has to be updated after every reboot. A named tunnel keeps one hostname. It needs a Cloudflare
+account and **a domain whose DNS is on Cloudflare**; without one it is not possible. This is Cloudflare's
+documented flow ([connect-apps](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps));
+it has not been run against your account, because it needs your login. Replace `<your-domain>`:
+
+1. `cloudflared tunnel login` opens a browser; pick the domain. It writes `cert.pem` into
+   `%USERPROFILE%\.cloudflared\` (private, never commit it).
+2. `cloudflared tunnel create incidentgpt-gateway` prints a tunnel id and writes `<tunnel id>.json` (the tunnel's
+   credentials, also a secret) next to it.
+3. `cloudflared tunnel route dns incidentgpt-gateway incidentgpt-api.<your-domain>`
+4. Create `%USERPROFILE%\.cloudflared\config.yml`. **The service must be the gateway (8788), never the API
+   (8000)**; `start-tunnel.ps1` checks this for you, and `tunnel run` does not:
+
+   ```yaml
+   tunnel: <tunnel id>
+   credentials-file: C:\Users\<you>\.cloudflared\<tunnel id>.json
+   ingress:
+     - hostname: incidentgpt-api.<your-domain>
+       service: http://127.0.0.1:8788
+     - service: http_status:404
+   ```
+
+5. Check that 8788 is the gateway (`curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8788/api/v1/status`
+   must print `401`), then `cloudflared tunnel run incidentgpt-gateway`. Set `INCIDENTGPT_API_URL` in Lovable to
+   `https://incidentgpt-api.<your-domain>` **once**; it stays the same across reboots. `run-hosted.ps1` still
+   starts the quick tunnel; for a named one, start the API forward and the gateway with `start-backend.ps1` and
+   `start-gateway.ps1` and run the line above instead.
+6. **Cloudflare Access in front is a separate step, and not free of work.** Access (Zero Trust, a self-hosted
+   application on the hostname, a Service Auth policy) stops unauthenticated requests at Cloudflare. The Lovable
+   server function would then have to send two headers, `CF-Access-Client-Id` and `CF-Access-Client-Secret`, from
+   a service token: a small change to the frontend's server client (`src/lib/incidentgpt/client.server.ts`) plus
+   two new Lovable secrets. **That change does not exist yet**, so until it does, Access would block the app.
+   Skip this step and rely on the gateway's token and lockout, as the quick tunnel does today. It is required
+   before any write path is exposed ([ADR-008](adr/008-hosted-approve-from-the-frontend.md)).

@@ -34,6 +34,27 @@ evaluation harness: StressChaos memory stressor (100 MB) into `payment` (64 MiB 
 
 No model, retrieval or reasoning step is in this path: `pipeline.configuration` is `rules_only`.
 
+## Schedule: the demo is Thursday 29 October 2026, about 18:30 EDT
+
+The project's M2 gate date is 28 October, a day earlier. If the gate date decides the go/no-go, agree with the
+sponsor which date counts; this schedule assumes the 29th and uses the 28th as the final rehearsal.
+
+**Until demo day** the public tunnel and the shadow worker are off (stopped 2026-10-22), so nothing is
+exposed and the GPU is free. Start no game next to the stack. **Do not shut down or restart the laptop from
+two hours before the demo until it is over**: all 8 restarts between 19 and 22 October were Start-menu
+shutdowns (Windows event log: no crashes, no pending update), and each took the cluster, gateway and tunnel
+with it.
+
+| When | What |
+|---|---|
+| **Wed 28 Oct, evening** (final rehearsal) | The whole "Before the demo" list below, then the live run once. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes and leave the laptop idle. The shadow worker stays off. |
+| **Thu 29 Oct, 16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Start Docker Desktop and wait for 3 `Ready` nodes and all pods `Running`. If kubectl says "connection refused", run `scripts\hosted\kind-api-proxy.ps1` ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). |
+| **17:30** (one hour before) | `scripts\hosted\run-hosted.ps1`. Read the new address (`curl.exe http://127.0.0.1:20241/quicktunnel`), set it as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
+| **18:00** | The "Before the demo" list: no chaos left over, `loadgen` alert not firing, the newest incident at least 12 minutes old. |
+| **18:15** | `ollama ps` lists nothing. No builds, no tests, no other heavy program. **Leave the shadow worker off** for the live run. From here the laptop is idle. |
+| **18:30** | The live run (below). The injection needs the project owner's explicit go at that moment. |
+| **After** | Optionally `scripts\hosted\run-shadow.ps1`; it lights the live incident in a few minutes (4 on a free GPU). Record the date, who attended and the decision on Trello Task 15. Close the tunnel window. |
+
 ## Before the demo (20 min ahead)
 
 1. Docker Desktop running; `kubectl get nodes` shows 3 nodes `Ready`; `kubectl get pods -A` all
