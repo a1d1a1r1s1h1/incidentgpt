@@ -45,11 +45,19 @@ two hours before the demo until it is over**: all 8 restarts between 19 and 22 O
 shutdowns (Windows event log: no crashes, no pending update), and each took the cluster, gateway and tunnel
 with it.
 
+**The demo is on campus Wi-Fi, and that is untested.** The hosted app reaches this laptop through a Cloudflare
+tunnel, which needs outbound connections to Cloudflare (port 7844, per Cloudflare's documentation). Some campus
+and guest networks block that, and the tunnel is only known to work from the home network. When the tunnel
+starts it prints a "CONNECTIVITY PRE-CHECKS" table (DNS, UDP and TCP to Cloudflare); every line must say PASS.
+Sign in to any Wi-Fi portal first. If they do not pass, use a phone hotspot; if that is not possible, demo from
+the backend console on the laptop and the recorded trials (see "If something goes wrong").
+
 | When | What |
 |---|---|
-| **Wed 28 Oct, evening** (final rehearsal) | The whole "Before the demo" list below, then the live run once. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes and leave the laptop idle. The shadow worker stays off. |
-| **Thu 29 Oct, 16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Start Docker Desktop and wait for 3 `Ready` nodes and all pods `Running`. If kubectl says "connection refused", run `scripts\hosted\kind-api-proxy.ps1` ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). |
-| **17:30** (one hour before) | `scripts\hosted\run-hosted.ps1`. Read the new address (`curl.exe http://127.0.0.1:20241/quicktunnel`), set it as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
+| **Mon 26 or Tue 27 Oct: a dry boot, at the demo location** | Shut the laptop down as usual, then on campus Wi-Fi run `scripts\hosted\start-stack.ps1 -Hosted` ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"): the first real test of that script and of the tunnel on that network. Check the pre-checks pass, set the address in Lovable, publish, and confirm the hosted app connects. Then shut down again. No fault is injected. |
+| **Wed 28 Oct, evening** (final rehearsal, at the demo location on the demo network) | The whole "Before the demo" list below, then the live run once. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes and leave the laptop idle. The shadow worker stays off. |
+| **Thu 29 Oct, 16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Run `scripts\hosted\start-stack.ps1` (no `-Hosted` yet, so nothing is public): it starts Docker, waits for 3 `Ready` nodes and all pods `Running`, and applies the port workaround if kubectl says "connection refused" ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). |
+| **17:30** (one hour before) | `scripts\hosted\start-stack.ps1 -Hosted` (it starts only what is missing and prints the tunnel address; check the connectivity pre-checks say PASS). Set the address as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
 | **18:00** | The "Before the demo" list: no chaos left over, `loadgen` alert not firing, the newest incident at least 12 minutes old. |
 | **18:15** | `ollama ps` lists nothing. No builds, no tests, no other heavy program. **Leave the shadow worker off** for the live run. From here the laptop is idle. |
 | **18:30** | The live run (below). The injection needs the project owner's explicit go at that moment. |
