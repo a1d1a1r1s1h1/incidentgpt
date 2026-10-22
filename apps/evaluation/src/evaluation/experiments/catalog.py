@@ -13,6 +13,19 @@ from typing import Any
 from evaluation.schemas import ExperimentDefinition, FaultDefinition
 
 
+def _stressors(fault: FaultDefinition) -> dict[str, Any]:
+    """The Chaos Mesh `stressors` block. Memory unless the fault says `stressor: cpu`.
+
+    A CPU stressor runs inside the target container's own cgroup, so it competes with the
+    application for the container's CPU limit (250m on the demo services) and the container is
+    throttled -- which is the failure this class is about.
+    """
+    workers = int(fault.parameters.get("workers", 1))
+    if fault.parameters.get("stressor", "memory") == "cpu":
+        return {"cpu": {"workers": workers, "load": int(fault.parameters.get("load", 100))}}
+    return {"memory": {"workers": workers, "size": fault.parameters["size"]}}
+
+
 def stress_chaos_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
     return {
         "apiVersion": "chaos-mesh.org/v1alpha1",
@@ -24,12 +37,7 @@ def stress_chaos_manifest(name: str, fault: FaultDefinition) -> dict[str, Any]:
                 "namespaces": [fault.namespace],
                 "labelSelectors": {"app": fault.service},
             },
-            "stressors": {
-                "memory": {
-                    "workers": int(fault.parameters.get("workers", 1)),
-                    "size": fault.parameters["size"],
-                }
-            },
+            "stressors": _stressors(fault),
             "duration": fault.parameters.get("duration", "60s"),
         },
     }
@@ -250,6 +258,46 @@ def _network_latency(latency: str) -> ExperimentDefinition:
 NETWORK_LATENCY_300MS = _network_latency("300ms")
 NETWORK_LATENCY_500MS = _network_latency("500ms")
 
+def _cpu_throttling(service: str, load: int) -> ExperimentDefinition:
+    """A CPU stressor inside `service`'s container, throttled against its 250m limit.
+
+    There is no CPU alert. The incident opens through the p95 latency alert
+    (`DemoHighRequestLatency`, `failure_family: latency_degradation`) when the throttled service
+    slows down, and the correlation rules then tell CPU throttling from network latency by the
+    throttled-periods ratio (`cpu_throttled_pct`). So the fault has to outlive the two-minute
+    window that alert averages over, like the network faults do, and whether the stressor slows the
+    service enough to trip it is something the first live trials show, not something to assume.
+    """
+    return ExperimentDefinition(
+        experiment_id=f"cpu-throttling-{service}-{load}pct",
+        description=(
+            f"StressChaos CPU stressor (1 worker, {load}% load) inside {service}, "
+            "throttled against its 250m CPU limit"
+        ),
+        fault=FaultDefinition(
+            category="cpu_throttling",
+            namespace="demo",
+            service=service,
+            parameters={
+                "stressor": "cpu",
+                "workers": 1,
+                "load": load,
+                "duration": FAULT_DURATION,
+            },
+            injector="stress_chaos",
+            taxonomy_status="known",
+            acceptable_labels=("cpu_throttling",),
+        ),
+        detection_timeout_seconds=DETECTION_TIMEOUT,
+    )
+
+
+# Which of these are development conditions and which are held out for the final evaluation is decided
+# at the threshold freeze, after pilot trials show what each one produces (as 750ms was for latency).
+CPU_THROTTLING_PAYMENT_100 = _cpu_throttling("payment", 100)
+CPU_THROTTLING_PAYMENT_60 = _cpu_throttling("payment", 60)
+CPU_THROTTLING_INVENTORY_100 = _cpu_throttling("inventory", 100)
+
 DEPENDENCY_OUTAGE_INVENTORY = ExperimentDefinition(
     experiment_id="dependency-outage-inventory",
     description="checkout partitioned from inventory; inventory itself stays healthy",
@@ -341,6 +389,9 @@ EXPERIMENTS: dict[str, ExperimentDefinition] = {
         MEMORY_EXHAUSTION_150MB,
         NETWORK_LATENCY_300MS,
         NETWORK_LATENCY_500MS,
+        CPU_THROTTLING_PAYMENT_100,
+        CPU_THROTTLING_PAYMENT_60,
+        CPU_THROTTLING_INVENTORY_100,
         DEPENDENCY_OUTAGE_INVENTORY,
         DEPENDENCY_OUTAGE_PAYMENT,
         FAILED_DEPLOYMENT_PAYMENT,

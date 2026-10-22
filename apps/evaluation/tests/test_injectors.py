@@ -56,6 +56,53 @@ def test_dns_partition_targets_cluster_dns_not_a_demo_service():
     assert target["labelSelectors"] == {"k8s-app": "kube-dns"}
 
 
+def test_a_cpu_experiment_stresses_cpu_inside_the_target_and_nothing_else():
+    """A CPU stressor shares the container's own cgroup, so it eats the container's CPU limit and the
+    container is throttled. It must not also ask for memory, which would add an OOM to a CPU fault."""
+    plural, manifest = catalog.chaos_manifest(
+        "x", catalog.EXPERIMENTS["cpu-throttling-payment-100pct"].fault
+    )
+    assert (plural, manifest["kind"]) == ("stresschaos", "StressChaos")
+    assert manifest["spec"]["stressors"] == {"cpu": {"workers": 1, "load": 100}}
+    assert manifest["spec"]["selector"]["labelSelectors"] == {"app": "payment"}
+    assert manifest["spec"]["duration"] == "300s"
+
+
+def test_the_cpu_experiments_differ_in_load_and_in_target_service():
+    loads = {
+        experiment_id: catalog.chaos_manifest("x", catalog.EXPERIMENTS[experiment_id].fault)[1]
+        for experiment_id in (
+            "cpu-throttling-payment-100pct",
+            "cpu-throttling-payment-60pct",
+            "cpu-throttling-inventory-100pct",
+        )
+    }
+    assert loads["cpu-throttling-payment-60pct"]["spec"]["stressors"]["cpu"]["load"] == 60
+    assert loads["cpu-throttling-inventory-100pct"]["spec"]["selector"]["labelSelectors"] == {
+        "app": "inventory"
+    }
+
+
+def test_the_memory_experiments_still_build_exactly_what_they_did():
+    """Adding the CPU stressor must not change a single memory manifest: every recorded memory trial
+    was injected with this shape."""
+    _, manifest = catalog.chaos_manifest("x", catalog.EXPERIMENTS["memory-exhaustion-100MB"].fault)
+    assert manifest["spec"]["stressors"] == {"memory": {"workers": 1, "size": "100MB"}}
+    assert manifest["spec"]["duration"] == "60s"
+
+
+def test_cpu_experiments_are_known_class_and_labelled_cpu_throttling():
+    for experiment_id in (
+        "cpu-throttling-payment-100pct",
+        "cpu-throttling-payment-60pct",
+        "cpu-throttling-inventory-100pct",
+    ):
+        fault = catalog.EXPERIMENTS[experiment_id].fault
+        assert fault.category == "cpu_throttling"
+        assert fault.taxonomy_status == "known"
+        assert fault.acceptable_labels == ("cpu_throttling",)
+
+
 def test_the_scripted_injector_is_not_routed_through_chaos_mesh():
     fault = catalog.EXPERIMENTS["failed-deployment-payment"].fault
     assert fault.injector in catalog.SCRIPTED_INJECTORS
@@ -79,7 +126,12 @@ def test_latency_and_dependency_faults_are_observed_at_the_caller():
 
 
 def test_a_fault_a_pod_suffers_directly_is_observed_where_it_is_injected():
-    for experiment_id in ("memory-exhaustion-100MB", "failed-deployment-payment"):
+    for experiment_id in (
+        "memory-exhaustion-100MB",
+        "failed-deployment-payment",
+        "cpu-throttling-payment-100pct",
+        "cpu-throttling-inventory-100pct",
+    ):
         fault = catalog.EXPERIMENTS[experiment_id].fault
         assert fault.observed_service == fault.service
 
@@ -88,7 +140,14 @@ def test_metric_alerted_faults_outlive_the_window_that_measures_them():
     """The latency and error-rate rules average over two minutes and
     then hold for 30s, so a shorter fault expires before its own alert
     can fire -- which the harness records as zero incidents opened."""
-    for experiment_id in ("network-latency-500ms", "dependency-outage-inventory"):
+    for experiment_id in (
+        "network-latency-500ms",
+        "dependency-outage-inventory",
+        # No CPU alert exists: a throttled service opens its incident through the latency alert.
+        "cpu-throttling-payment-100pct",
+        "cpu-throttling-payment-60pct",
+        "cpu-throttling-inventory-100pct",
+    ):
         experiment = catalog.EXPERIMENTS[experiment_id]
         seconds = int(experiment.fault.parameters["duration"].rstrip("s"))
         assert seconds >= 180
