@@ -18,6 +18,7 @@ from evaluation.experiments.catalog import EXPERIMENTS
 from evaluation.replay import configurations as replay_configurations
 from evaluation.replay import runner as replay_runner
 from evaluation.reports import compare as reports_compare
+from evaluation.reports import threshold as reports_threshold
 from evaluation.reports.generate import write_report
 from evaluation.runner import HarnessConfig, LiveHarness
 
@@ -187,7 +188,26 @@ def build_parser() -> argparse.ArgumentParser:
         "compare", help="ablation comparison: live and replayed configurations, side by side"
     )
     compare.add_argument("--replay-dir", type=pathlib.Path, default=DEFAULT_REPLAY_DIR)
+
+    tune = subparsers.add_parser(
+        "tune",
+        help="offline sweep of the abstention threshold over the stored trials (no cluster needed)",
+    )
+    tune.add_argument("--min", dest="lowest", type=float, default=0.20)
+    tune.add_argument("--max", dest="highest", type=float, default=0.60)
+    tune.add_argument("--step", type=float, default=0.05)
     return parser
+
+
+def threshold_grid(lowest: float, highest: float, step: float) -> list[float]:
+    """The thresholds to try, `lowest` to `highest` inclusive, rounded so 0.35 stays 0.35."""
+    if step <= 0 or highest < lowest:
+        raise SystemExit("--step must be positive and --max at least --min")
+    grid, value = [], lowest
+    while value <= highest + 1e-9:
+        grid.append(round(value, 4))
+        value += step
+    return grid
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -246,6 +266,27 @@ def main(argv: list[str] | None = None) -> int:
         included = sum(1 for r in records if not r["excluded"])
         print(f"replayed {len(records)} trial(s) against '{args.configuration}', "
               f"{included} scored, {len(records) - included} excluded")
+        return 0
+
+    if args.command == "tune":
+        grid = threshold_grid(args.lowest, args.highest, args.step)
+        path, rows, margin = reports_threshold.write_threshold_report(
+            args.trials_dir, args.reports_dir, grid
+        )
+        print(f"wrote {path}")
+        print("threshold  injected-pass  wrong  abstained  false-positives  unknown-abstained")
+        for row in rows:
+            print(
+                f"  {row.threshold:.2f}      {row.injected_pass:>3}/{row.injected_total:<3}"
+                f"      {row.injected_wrong:>3}    {row.injected_abstained:>3}"
+                f"        {row.false_positives:>3}/{row.controls_total:<3}"
+                f"          {row.unknown_abstained}/{row.unknown_total}"
+            )
+        interval = margin.interval
+        print(
+            "threshold interval that keeps every correctly ranked fault and every control right: "
+            + (f"({interval[0]:.4f}, {interval[1]:.4f}]" if interval else "none")
+        )
         return 0
 
     if args.command == "compare":
