@@ -141,9 +141,10 @@ and 3.8 ms with a context built once.
 
 **What it did not touch.** The harness selects incidents by the target's
 fingerprint and waits for a quiet window on the target service only, so
-incidents on `loadgen` never enter a trial. None of the 55 trial files
+incidents on `loadgen` never enter a trial. None of the 56 trial files
 mention `loadgen`, and `TRIAL-0104` ran with the alert firing and opened
-exactly one incident. It would have been visible to anyone watching the
+exactly one incident. `TRIAL-0105` (2026-10-21 20:04 UTC) is the first trial
+on the fixed loop; it opened exactly one incident and passed. It would have been visible to anyone watching the
 console, which is why it is recorded here.
 
 **The change, 2026-10-21 00:33:50 UTC.** One TLS context is built once and

@@ -33,8 +33,8 @@ One recorded run is followed through: `apps/evaluation/trials/TRIAL-0052.json` (
 
 ## Measured accuracy
 
-The repository holds 55 recorded live trial files (through `TRIAL-0104`, the rehearsal of 2026-10-20, see
-below). **52 count** here; 3 are marked `excluded` with a stated methodological reason (listed under the
+The repository holds 56 recorded live trial files (through `TRIAL-0105`, the second rehearsal, 2026-10-21, see
+below). **53 count** here; 3 are marked `excluded` with a stated methodological reason (listed under the
 tables) and are left out, as `evaluation report` also leaves them out. From
 `python scripts/trials_by_version.py`. Cells are passed/total (rate; 95% Wilson interval).
 
@@ -42,7 +42,7 @@ tables) and are left out, as `evaluation report` also leaves them out. From
 |---|---|---|---|
 | 1.0 | 13/17 (0.765; 0.527-0.904) | 3/3 (1.000; 0.439-1.000) | - |
 | 1.1 | 8/9 (0.889; 0.565-0.980) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
-| 1.2 | 14/14 (1.000; 0.785-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
+| 1.2 | 15/15 (1.000; 0.796-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
 | unversioned | 0/2 (0.000; 0.000-0.658) | - | 0/1 (0.000; 0.000-0.793) |
 
 The three excluded trials (no trial is deleted; see `docs/experiments/evaluation-validity.md`):
@@ -59,10 +59,10 @@ Memory exhaustion only, the gate's failure class:
 |---|---|
 | 1.0 | 10/10 (1.000; 0.722-1.000) |
 | 1.1 | 2/3 (0.667; 0.208-0.939) |
-| 1.2 | 8/8 (1.000; 0.676-1.000) |
+| 1.2 | 9/9 (1.000; 0.701-1.000) |
 
-Across all versions, memory exhaustion passed 20 of 21 trials. `evaluation report` (which pools only trials
-that share a rule version, and reports the latest) gives the 1.2 row: 14/14 injected faults, 2/2 negative
+Across all versions, memory exhaustion passed 21 of 22 trials. `evaluation report` (which pools only trials
+that share a rule version, and reports the latest) gives the 1.2 row: 15/15 injected faults, 2/2 negative
 controls, 0 false positives.
 
 ### A second end-to-end run: the rehearsal of 2026-10-20
@@ -78,6 +78,27 @@ after injection (`incidents_opened: 1`), top hypothesis `memory_exhaustion`, `ou
 `incidentgpt-worker`, deployment `payment`. The `loadgen` near-limit alert was firing during the run
 (see the demo runbook) and did not interfere: the harness selects incidents by the target's fingerprint.
 
+### A third end-to-end run: the second rehearsal of 2026-10-21
+
+`TRIAL-0105` (experiment `memory-exhaustion-100MB`, rule version 1.2, `rules_only`) was run on the live
+cluster on 2026-10-21 at 20:04 UTC as the second rehearsal for the demonstration. It is the first trial on
+the fixed load generator (changed 2026-10-21 00:33:50 UTC, see
+[evaluation-validity.md](../experiments/evaluation-validity.md), section 7). It is recorded and counted like
+any other trial (no trial is deleted), and it passed: incident `6d5e883c-2b1c-4284-81e2-6a861790affe` opened
+about 7 seconds after the trial started (`incidents_opened: 1`), top hypothesis `memory_exhaustion` (score
+0.771), `outcome: PASS`, `rca_correct: true`, no false positive, 89 seconds in all. The evidence window was
+clean (no recent fault rows or incidents, nothing waited for). Snapshot
+`EVT-6d5e883c-2b1c-4284-81e2-6a861790affe-v1`, sha256
+`a4fe04b6038c23a15b9a7b84d9b1c674634871e5fbc45e74e6cbf61d1a3a9ea6`; the incident row in the database
+(checked) has the same snapshot id and hash prefix and scope pod `payment-569747db9f-4ljvz`, node
+`incidentgpt-worker`, deployment `payment`.
+
+One thing happened to this incident after the trial: on 2026-10-22 the optional shadow worker
+([ADR-007](../adr/007-shadow-reasoning-as-a-separate-worker.md)) reasoned about it and appended a
+`reasoning_shadow` event. That is outside the gate's path and outside the trial file: the diagnosis, the score
+and `pipeline.configuration` (`rules_only`) are the rules', and the shadow result is labelled as such wherever
+it is shown.
+
 ## What these numbers do and do not show
 
 1. **They are development-set results, not held-out ones.** The rules changed between versions (1.0 to
@@ -86,10 +107,10 @@ after injection (`incidents_opened: 1`), top hypothesis `memory_exhaustion`, `ou
    faults they were developed against. The held-out evaluation comes after the threshold is frozen (Trello
    Task 19; charter: frozen "before any held-out evaluation runs"). Nothing here should be quoted as the
    system's accuracy.
-2. **The samples are small.** 14/14 still allows a true rate as low as 0.78 at 95%. The charter plans 72 live
+2. **The samples are small.** 15/15 still allows a true rate as low as 0.80 at 95%. The charter plans 72 live
    trials (Task 27).
 3. **Version 1.1 had a memory-exhaustion failure** (2/3), so the rule changes were not monotonic
-   improvements on the gate's own class. Version 1.2 recovered it (8/8).
+   improvements on the gate's own class. Version 1.2 recovered it (9/9).
 4. **There are very few negative controls, so false positives are barely measured.** Counting only the
    valid ones: 3 for version 1.0, 2 for 1.1 and 2 for 1.2, with no false positive among them. Two more
    version-1.0 controls did score FAIL, but they are excluded because they ran with fault evidence still
@@ -127,7 +148,7 @@ The threats to validity that this harness has already hit, and the guards built,
 
 ```bash
 .venv/Scripts/python scripts/trials_by_version.py                      # the tables above (excluded trials left out, and listed)
-.venv/Scripts/python scripts/trials_by_version.py --include-excluded   # the same with all 55 files counted
+.venv/Scripts/python scripts/trials_by_version.py --include-excluded   # the same with all 56 files counted
 .venv/Scripts/python -m evaluation.cli report                          # the latest-version report, reports_out/
 .venv/Scripts/python -m evaluation.cli compare                         # live and replayed configurations
 ```
@@ -144,4 +165,5 @@ them with the evaluation package's own Wilson-interval code.
   `TRIAL-0002` and `TRIAL-0004`, which the project had already excluded for running on a contaminated
   baseline. The tables and caveats above are corrected (3/3 and 0/2). **The gate conclusion is unchanged**:
   none of the excluded trials is a memory-exhaustion trial, so memory exhaustion was 19 of 20 either way
-  (20 of 21 with the rehearsal, `TRIAL-0104`, added the same day).
+  (20 of 21 with the rehearsal, `TRIAL-0104`, added the same day, and 21 of 22 with the second rehearsal,
+  `TRIAL-0105`, added on 2026-10-22).
