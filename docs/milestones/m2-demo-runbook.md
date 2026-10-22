@@ -119,7 +119,28 @@ breaks step 4 above.
 | built into evidence | The incident's evidence table ("Derived from" column), and `evidence_snapshot_id` and `snapshot_hash` in the trial file. | "Every value traces to its source, and the snapshot is content-hashed, so a later diagnosis is scored against exactly this evidence." |
 | correlated | "Ranked hypotheses" on the incident page; `correlation_result` in the trial file. Top hypothesis `memory_exhaustion`; `correlation_version` 1.2; abstains below 0.35. | "Deterministic rules, scores and the evidence they used." |
 | scored | `scoring` in the trial file: `outcome`, `rca_correct`, false positive. | "Scored against the ground truth that was recorded before the fault." |
-| no AI | `pipeline.configuration` is `rules_only`. In the hosted app's investigation graph, retrieval and the LLM stage are shown as unavailable. | "The reasoning engine and retrieval are built, not wired into this path." |
+| no AI | `pipeline.configuration` is `rules_only`, and the Diagnosis card says "rules only - no LLM involved". Retrieval and the LLM cards are **unavailable** when the optional shadow worker has not run, and dashed and labelled **"shadow - not the diagnosis"** when it has (see "Shadow reasoning" below). | "The diagnosis path has no model in it. A model is run beside it, in a separate worker, and never writes the diagnosis, the status or the plan." |
+
+## Shadow reasoning (deployed 2026-10-22; optional, beside the pipeline)
+
+Retrieval and an LLM can run beside the pipeline
+([ADR-007](../adr/007-shadow-reasoning-as-a-separate-worker.md)). On 2026-10-22 Core was rebuilt with the
+API field and the worker was started for the first time, so on the hosted graph the **RAG Retrieval** and
+**LLM Reasoning** cards show the model's run for the incidents the worker has processed.
+
+- **It does not change the gate.** The worker only appends a `reasoning_shadow` event. The diagnosis, the
+  status and the plan are the rules'; `pipeline.configuration` is still `rules_only`, and the trial files
+  do not contain it.
+- **It is heavy.** A model call took 100 to 155 s on a free GPU; one incident took 1,599 s (27 min) while a
+  game shared the GPU. **Close games and other GPU programs before the demo.**
+- **Stop the worker before the live run and start it again after.** Its window runs `shadow-worker`;
+  Ctrl-C stops it. A model run during an injection could open spurious `checkout` incidents (step 8).
+  Afterwards it picks up the new incident by itself (about 4 minutes if the GPU is free).
+- **The first real result** (the TRIAL-0105 incident): the model named `memory_exhaustion` at 0.8, agreeing
+  with the rules. Its grounding check **failed** because the small model left out two required fields; its
+  citations were real. Say that if asked, rather than calling it a clean pass.
+- **What the LLM is worth so far:** on 47 replayed trials with the same model, rules only 83.0%, rules plus
+  LLM 72.3%, LLM only 17.0%. It is shown for comparison, not as a better diagnosis.
 
 ## If something goes wrong
 
@@ -145,6 +166,10 @@ Be straight about these; the gate record has the numbers.
   too few to say the false-positive rate is low.)
 - **"Why no AI?"** Charter ADR-004: deterministic correlation first, so the baseline is a known quantity
   before any model is added.
+- **"Is an LLM involved, then?"** Beside the pipeline, not in it: an optional worker runs a small local model
+  on converged incidents and records what it said, labelled shadow. It never writes the diagnosis, the status
+  or the plan, it is off the gate's path, and on the evidence so far it is not better than the rules (see
+  "Shadow reasoning").
 - **"What are those `loadgen` incidents?"** Until 2026-10-21 the load generator crept up to its memory
   limit (it built a TLS context on every request and the discarded ones piled up), so the near-limit
   alert fired on it. They were real signals about a standing condition, not injected faults. It is
