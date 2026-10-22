@@ -139,7 +139,13 @@ try { Invoke-WebRequest "$url/internal/snapshot/x" -Headers @{ Authorization = "
 
 The hosted path is a handful of processes on this laptop, and none of them survives a reboot, a sleep that
 breaks the tunnel, or closing the terminal that started them. A quick tunnel also gets a **new address every
-run**. In order:
+run**.
+
+**The quick way:** `.\scripts\hosted\start-stack.ps1 -Hosted` does steps 1 to 4 below (Docker, the port
+workaround if it is needed, the hosted path, and it prints the tunnel address); you still do step 5 in Lovable.
+Without `-Hosted` it brings up only the local stack (steps 1 and 2) and exposes nothing; add `-Shadow` for the
+worker; `-DryRun` shows what it would do. It is safe to run when everything is already up. The steps below are
+what it does, for when something fails. In order:
 
 1. **Start Docker Desktop** (it does not start by itself) and wait for `kubectl get nodes` to show three
    `Ready` nodes.
