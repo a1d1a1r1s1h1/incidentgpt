@@ -298,7 +298,7 @@ def test_a_result_is_recorded_as_one_event_and_nothing_else_is_written(monkeypat
     ((event_type, payload),) = conn.events()
     assert event_type == "reasoning_shadow"
     assert payload["result"]["selected_hypothesis"] == "memory_exhaustion"
-    assert conn.commits == 1
+    assert conn.commits == 2  # the read transaction, then the event
     # The whole point: the incident row -- so the diagnosis, the status and the plan -- is untouched.
     assert conn.incident_writes() == []
     assert all(sql.startswith("INSERT INTO incident_events") for sql, _ in conn.statements)
@@ -318,13 +318,34 @@ def test_a_failing_model_records_a_failure_and_the_worker_carries_on(monkeypatch
     assert [event_type for event_type, _ in conn.events()] == ["reasoning_shadow_failed"] * 2
     failure = conn.events()[0][1]
     assert "ConnectError" in failure["error"] and failure["provider"] == "fake"
-    assert conn.rollbacks == 2 and conn.commits == 2
+    assert conn.rollbacks == 2 and conn.commits == 3  # the read transaction, then one per failure
     assert conn.incident_writes() == []
+
+
+def test_the_read_transaction_ends_before_the_model_runs(monkeypatch):
+    # Postgres's now() is the start of the transaction. Held open across a model call that takes minutes,
+    # it would stamp the event with the time of the poll, not of the result (seen on 2026-10-22: a result
+    # recorded 27 minutes early).
+    conn = RecordingConnection()
+    commits_during_the_model_call = []
+
+    class Watching(FakeProvider):
+        def complete(self, system, messages, tools):
+            commits_during_the_model_call.append(conn.commits)
+            return super().complete(system, messages, tools)
+
+    index, _ = shadow.build_index(shadow.Settings(mode="shadow", knowledge_dir=CORPUS))
+    engine = ReasoningEngine(Watching([_submit()]), knowledge_index=index)
+    monkeypatch.setattr(repository, "list_eligible", lambda conn, **kwargs: [INCIDENT])
+    shadow.process_once(engine, conn, shadow.Settings(mode="shadow"), emit=lambda line: None)
+    assert commits_during_the_model_call == [1]  # the read transaction was already over
+    assert conn.commits == 2  # and the event got a transaction of its own
 
 
 def test_a_dry_run_prints_the_result_and_writes_nothing(monkeypatch):
     conn, attempted, out = _run(monkeypatch, _engine(_submit()), dry_run=True)
-    assert attempted == 1 and conn.statements == [] and conn.commits == 0
+    assert attempted == 1 and conn.statements == []  # nothing is written
+    assert conn.commits == 1  # only the read transaction is ended
     printed = json.loads(out[0])
     assert printed["incident_id"] == str(INCIDENT_ID)
     assert printed["result"]["selected_hypothesis"] == "memory_exhaustion"

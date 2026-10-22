@@ -197,6 +197,11 @@ def process_once(
     incidents = repository.list_eligible(
         conn, lookback_minutes=settings.lookback_minutes, limit=settings.batch
     )
+    # The read above opened a transaction. End it before any model runs: a call can take minutes, and
+    # Postgres's now() (an event's occurred_at) is the START of the transaction, so a result would be
+    # stamped with the time of the poll instead of the time it was recorded, and the connection would
+    # sit idle in transaction for the whole call.
+    conn.commit()
     for incident in incidents:
         incident_id = incident["incident_id"]
         try:
