@@ -251,17 +251,17 @@ def test_an_llm_that_abstained_is_shown_as_abstained():
     assert node["status"] == "abstained" and node["lines"][0] == "abstained"
 
 
-def test_an_ungrounded_llm_answer_says_its_citations_were_not_grounded():
+def test_an_llm_answer_that_fails_the_grounding_check_says_so():
     node = _by_id(
         pipeline.build_graph(_incident(), shadow=_shadow(grounding={"grounded": False, "problems": ["x"]}))
     )["llm_reasoning"]
-    assert "citations NOT grounded" in node["lines"]
+    assert "grounding check failed" in node["lines"]
 
 
 def test_a_missing_grounding_check_is_reported_as_not_reported_not_as_ungrounded():
     node = _by_id(pipeline.build_graph(_incident(), shadow=_shadow(grounding={})))["llm_reasoning"]
     assert "grounding not reported" in node["lines"]
-    assert "citations NOT grounded" not in node["lines"]
+    assert "grounding check failed" not in node["lines"]
 
 
 def test_retrieval_that_failed_or_found_nothing_is_not_shown_as_complete():
