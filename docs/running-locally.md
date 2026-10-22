@@ -300,6 +300,11 @@ DATABASE_URL="postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/i
   .venv/Scripts/python -m incidentgpt.reasoning.shadow --dry-run
 ```
 
+A 7B model on the same laptop as the cluster is heavy: it holds about 9 GB while loaded and a dry run
+took 253 seconds for one incident. On 2026-10-21 two fault-free `checkout` incidents opened during one
+(scored `candidate`, `network_latency`). Do not run it during a trial or the demo, and check `ollama ps`
+is empty before either.
+
 Run from the repository root (it reads `knowledge/runbooks`). Drop `--dry-run` to record results; use
 `--once` to process what is eligible now and exit, or no flag to keep polling. Each result is one
 `reasoning_shadow` row in `incident_events`; a failure is a `reasoning_shadow_failed` row, and after two

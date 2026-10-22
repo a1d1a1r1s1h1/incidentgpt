@@ -80,6 +80,15 @@ No model, retrieval or reasoning step is in this path: `pipeline.configuration` 
 6. **Rehearse once, then wait 12 minutes, then do the live run.** Record the rehearsal (screen
    capture): it is the fallback. A rehearsal trial is recorded like any other (see below).
 7. Laptop plugged in and awake; a suspend during a run invalidates it.
+8. **Keep the laptop otherwise idle, from 12 minutes before the run until it is over.** No `docker
+   build` or `kind load`, no Core rollout, no model server (`ollama ps` must list nothing), no test or
+   frontend build. On 2026-10-21 eleven fault-free `checkout` `latency_degradation` incidents opened
+   (13:47 to 19:38 UTC), and the clusters of them line up with the laptop being busy or waking: a Core
+   image build and rollout (18:35 to 18:48 UTC) and one local-model run (19:34 and 19:38 UTC). Nine
+   abstained; the two during the model run were scored `candidate`, `network_latency`, 0.71 and 0.66,
+   with no fault injected. That is consistent with CPU contention on the host; it is not proven. These
+   do not touch the harness (it selects `payment` incidents) but they appear in the console list, so the
+   demo incident is the one whose workload is `payment`, and they are not to be explained away if asked.
 
 ## The live run
 
@@ -110,7 +119,28 @@ breaks step 4 above.
 | built into evidence | The incident's evidence table ("Derived from" column), and `evidence_snapshot_id` and `snapshot_hash` in the trial file. | "Every value traces to its source, and the snapshot is content-hashed, so a later diagnosis is scored against exactly this evidence." |
 | correlated | "Ranked hypotheses" on the incident page; `correlation_result` in the trial file. Top hypothesis `memory_exhaustion`; `correlation_version` 1.2; abstains below 0.35. | "Deterministic rules, scores and the evidence they used." |
 | scored | `scoring` in the trial file: `outcome`, `rca_correct`, false positive. | "Scored against the ground truth that was recorded before the fault." |
-| no AI | `pipeline.configuration` is `rules_only`. In the hosted app's investigation graph, retrieval and the LLM stage are shown as unavailable. | "The reasoning engine and retrieval are built, not wired into this path." |
+| no AI | `pipeline.configuration` is `rules_only`, and the Diagnosis card says "rules only - no LLM involved". Retrieval and the LLM cards are **unavailable** when the optional shadow worker has not run, and dashed and labelled **"shadow - not the diagnosis"** when it has (see "Shadow reasoning" below). | "The diagnosis path has no model in it. A model is run beside it, in a separate worker, and never writes the diagnosis, the status or the plan." |
+
+## Shadow reasoning (deployed 2026-10-22; optional, beside the pipeline)
+
+Retrieval and an LLM can run beside the pipeline
+([ADR-007](../adr/007-shadow-reasoning-as-a-separate-worker.md)). On 2026-10-22 Core was rebuilt with the
+API field and the worker was started for the first time, so on the hosted graph the **RAG Retrieval** and
+**LLM Reasoning** cards show the model's run for the incidents the worker has processed.
+
+- **It does not change the gate.** The worker only appends a `reasoning_shadow` event. The diagnosis, the
+  status and the plan are the rules'; `pipeline.configuration` is still `rules_only`, and the trial files
+  do not contain it.
+- **It is heavy.** A model call took 100 to 155 s on a free GPU; one incident took 1,599 s (27 min) while a
+  game shared the GPU. **Close games and other GPU programs before the demo.**
+- **Stop the worker before the live run and start it again after.** Its window runs `shadow-worker`;
+  Ctrl-C stops it. A model run during an injection could open spurious `checkout` incidents (step 8).
+  Afterwards it picks up the new incident by itself (about 4 minutes if the GPU is free).
+- **The first real result** (the TRIAL-0105 incident): the model named `memory_exhaustion` at 0.8, agreeing
+  with the rules. Its grounding check **failed** because the small model left out two required fields; its
+  citations were real. Say that if asked, rather than calling it a clean pass.
+- **What the LLM is worth so far:** on 47 replayed trials with the same model, rules only 83.0%, rules plus
+  LLM 72.3%, LLM only 17.0%. It is shown for comparison, not as a better diagnosis.
 
 ## If something goes wrong
 
@@ -136,10 +166,20 @@ Be straight about these; the gate record has the numbers.
   too few to say the false-positive rate is low.)
 - **"Why no AI?"** Charter ADR-004: deterministic correlation first, so the baseline is a known quantity
   before any model is added.
+- **"Is an LLM involved, then?"** Beside the pipeline, not in it: an optional worker runs a small local model
+  on converged incidents and records what it said, labelled shadow. It never writes the diagnosis, the status
+  or the plan, it is off the gate's path, and on the evidence so far it is not better than the rules (see
+  "Shadow reasoning").
 - **"What are those `loadgen` incidents?"** Until 2026-10-21 the load generator crept up to its memory
   limit (it built a TLS context on every request and the discarded ones piled up), so the near-limit
   alert fired on it. They were real signals about a standing condition, not injected faults. It is
   fixed, and the fix is recorded as a dated change to the experiment apparatus.
+- **"What are the `checkout` latency incidents nobody injected?"** Real latency signals on a laptop-hosted
+  cluster: eleven on 2026-10-21, nine of which the pipeline declined to name. Two, opened while a local
+  model was using the CPU, were scored `network_latency` (0.71 and 0.66) with no network fault present, so
+  in the field the rules did name a wrong cause twice. The likely cause is host load or sleep/wake, not
+  yet shown by a controlled test. This is also why the false-positive rate from 7 negative controls is not
+  a field rate.
 
 ## What the sponsor decides
 
