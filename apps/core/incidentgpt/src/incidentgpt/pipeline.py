@@ -132,7 +132,9 @@ def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]
         if grounded is True:
             grounding = "citations grounded"
         elif grounded is False:
-            grounding = "citations NOT grounded"
+            # The check fails for a fabricated citation, a missing citation, or a required field the
+            # model left out: say the check failed, not that the citations were (necessarily) wrong.
+            grounding = "grounding check failed"
         else:
             grounding = "grounding not reported"
         score = (
