@@ -1,0 +1,47 @@
+<#
+.SYNOPSIS
+  Run the shadow reasoning worker (ADR-007) with settings suited to a laptop.
+
+.DESCRIPTION
+  The worker runs BESIDE the pipeline and only appends reasoning_shadow / reasoning_shadow_failed events;
+  it never writes a diagnosis, a status or a plan. Leave the window open; Ctrl-C stops it.
+
+  Stop it before a live trial or the demo injection: a model run is heavy, and on this laptop it has coincided
+  with fault-free incidents. Start it again afterwards and it picks up the new incident by itself.
+
+  Bounded on purpose: one incident per poll, newest first, only incidents from the last 90 minutes, and a model
+  call may take up to 900 s (a shared GPU made one call take 27 minutes). Override any of it with the
+  INCIDENTGPT_* variables in docs/running-locally.md (they win over the defaults set here).
+
+  Needs the Postgres port-forward on localhost:5432 (run-shadow.ps1 starts it) and Ollama with the model
+  pulled (`ollama pull qwen2.5:7b-instruct`).
+
+.PARAMETER DryRun
+  Reason about each eligible incident and print the result as JSON, write nothing.
+#>
+[CmdletBinding()]
+param([switch]$DryRun)
+
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Set-Location $repo
+
+function Set-Default([string]$Name, [string]$Value) {
+  if (-not (Test-Path "Env:$Name")) { Set-Item -Path "Env:$Name" -Value $Value }
+}
+Set-Default 'INCIDENTGPT_REASONING' 'shadow'
+Set-Default 'INCIDENTGPT_REASONING_BATCH' '1'
+Set-Default 'INCIDENTGPT_REASONING_POLL_SECONDS' '30'
+Set-Default 'INCIDENTGPT_REASONING_LOOKBACK_MINUTES' '90'
+# The local kind dev database, reached through the Postgres forward. This is the dev credential already
+# documented in docs/running-locally.md (moving it into a Secret is a Sprint 5 hardening task); set
+# DATABASE_URL yourself to use anything else.
+Set-Default 'DATABASE_URL' 'postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt'
+
+# Wakes the local Ollama server if it is not running (it does not start by itself after a reboot).
+ollama list | Out-Null
+Start-Sleep -Seconds 5
+
+$venv = Join-Path $repo '.venv\Scripts\python.exe'
+$python = if (Test-Path $venv) { $venv } else { 'python' }
+$flags = if ($DryRun) { @('--dry-run') } else { @() }
+& $python -m incidentgpt.reasoning.shadow @flags
