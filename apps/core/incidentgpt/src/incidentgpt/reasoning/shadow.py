@@ -55,6 +55,10 @@ class Settings:
     poll_seconds: int = 15
     lookback_minutes: int = 120
     batch: int = 3
+    # How long one model call may take. The worker is in the background, so nothing waits on it, and
+    # a laptop that shares its GPU with other programs can take several minutes (the provider's own
+    # default of 300 s timed out in practice).
+    llm_timeout_seconds: int = 900
 
     @property
     def enabled(self) -> bool:
@@ -101,12 +105,19 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
             env, "INCIDENTGPT_REASONING_LOOKBACK_MINUTES", defaults.lookback_minutes
         ),
         batch=_positive_int(env, "INCIDENTGPT_REASONING_BATCH", defaults.batch),
+        llm_timeout_seconds=_positive_int(
+            env, "INCIDENTGPT_LLM_TIMEOUT_SECONDS", defaults.llm_timeout_seconds
+        ),
     )
 
 
 def build_provider(settings: Settings) -> providers.LLMProvider:
     if settings.provider == "ollama":
-        return providers.OllamaProvider(model=settings.model_name, base_url=settings.ollama_url)
+        return providers.OllamaProvider(
+            model=settings.model_name,
+            base_url=settings.ollama_url,
+            timeout_seconds=float(settings.llm_timeout_seconds),
+        )
     return providers.ClaudeProvider(model=settings.model_name)
 
 

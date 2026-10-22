@@ -311,6 +311,7 @@ the worker leaves that incident alone. Nothing else is written.
 | `INCIDENTGPT_LLM_PROVIDER` | `ollama` | `ollama` or `claude` (the latter reads `ANTHROPIC_API_KEY` and spends money) |
 | `INCIDENTGPT_LLM_MODEL` | `qwen2.5:7b-instruct` (`claude-opus-5` for `claude`) | model name |
 | `INCIDENTGPT_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
+| `INCIDENTGPT_LLM_TIMEOUT_SECONDS` | 900 | how long one model call may take before it counts as a failure (the worker is in the background, so a long wait is fine; with the GPU shared with another program, 300 s was not enough) |
 | `INCIDENTGPT_KNOWLEDGE_DIR` | `knowledge/runbooks` | runbook corpus |
 | `INCIDENTGPT_REASONING_LOOKBACK_MINUTES` | 120 | ignore incidents older than this |
 | `INCIDENTGPT_REASONING_BATCH` | 3 | incidents per poll |

@@ -173,6 +173,16 @@ def test_the_provider_and_model_are_settings():
     assert shadow.build_provider(custom).model == "qwen2.5:14b-instruct"
 
 
+def test_the_model_timeout_is_a_setting_and_reaches_the_provider():
+    # The provider's own default (300 s) timed out on a laptop whose GPU was shared with a game.
+    assert shadow.settings_from_env({}).llm_timeout_seconds == 900
+    settings = shadow.settings_from_env({"INCIDENTGPT_LLM_TIMEOUT_SECONDS": "1500"})
+    assert settings.llm_timeout_seconds == 1500
+    assert shadow.build_provider(settings)._timeout_seconds == 1500.0
+    with pytest.raises(ValueError, match="at least 1"):
+        shadow.settings_from_env({"INCIDENTGPT_LLM_TIMEOUT_SECONDS": "0"})
+
+
 def test_a_bad_setting_is_an_error_not_a_silent_default():
     with pytest.raises(ValueError, match="INCIDENTGPT_LLM_PROVIDER"):
         shadow.settings_from_env({"INCIDENTGPT_LLM_PROVIDER": "gpt"})
