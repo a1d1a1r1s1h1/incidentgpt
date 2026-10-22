@@ -254,6 +254,10 @@ fault has to leave that window first.
 
 The report lands in `apps/evaluation/reports_out/`.
 
+`evaluation tune` needs no cluster: it re-runs every stored trial offline at a range of abstention thresholds
+and writes `reports_out/threshold-sweep.md` (the evidence behind
+[the threshold freeze](experiments/threshold-freeze.md)).
+
 ## Reading incidents directly
 
 Until the UI exists:
