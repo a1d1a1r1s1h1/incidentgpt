@@ -305,6 +305,10 @@ took 253 seconds for one incident. On 2026-10-21 two fault-free `checkout` incid
 (scored `candidate`, `network_latency`). Do not run it during a trial or the demo, and check `ollama ps`
 is empty before either.
 
+On Windows, `scripts\hosted\run-shadow.ps1` starts the Postgres forward and the worker in windows of their
+own, with laptop-friendly settings (one incident per poll, only the last 90 minutes); `scripts\hosted\shadow-worker.ps1 -DryRun`
+previews without writing. Stop the worker window before a trial or the demo.
+
 Run from the repository root (it reads `knowledge/runbooks`). Drop `--dry-run` to record results; use
 `--once` to process what is eligible now and exit, or no flag to keep polling. Each result is one
 `reasoning_shadow` row in `incident_events`; a failure is a `reasoning_shadow_failed` row, and after two

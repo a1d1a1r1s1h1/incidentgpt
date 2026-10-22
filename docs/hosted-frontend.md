@@ -135,6 +135,30 @@ try { Invoke-WebRequest "$url/api/v1/incidents" -UseBasicParsing } catch { $_.Ex
 try { Invoke-WebRequest "$url/internal/snapshot/x" -Headers @{ Authorization = "Bearer $token" } -UseBasicParsing } catch { $_.Exception.Response.StatusCode.value__ }
 ```
 
+## After a reboot (or when the app says "backend not connected")
+
+The hosted path is a handful of processes on this laptop, and none of them survives a reboot, a sleep that
+breaks the tunnel, or closing the terminal that started them. A quick tunnel also gets a **new address every
+run**. In order:
+
+1. **Start Docker Desktop** (it does not start by itself) and wait for `kubectl get nodes` to show three
+   `Ready` nodes.
+2. **If kubectl says "connection refused"** on `127.0.0.1:<port>` although the nodes are up: Windows has
+   reserved the port kind published for the API server (the range changes on every reboot). Run
+   `.\scripts\hosted\kind-api-proxy.ps1`. It needs no administrator rights and changes no Windows setting;
+   `-Remove` undoes it. Details are in the script's help.
+3. **Start the path:** `.\scripts\hosted\run-hosted.ps1` opens the API forward, the gateway and the tunnel in
+   three windows of their own. Leave them open.
+4. **Read the new address** from the tunnel itself, with no request to the outside:
+   `curl.exe http://127.0.0.1:20241/quicktunnel` (`/ready` says whether it is connected).
+5. **Put it in Lovable** (Cloud, Secrets, `INCIDENTGPT_API_URL`) and **publish**. The token does not change.
+6. **Optional, the shadow worker:** `.\scripts\hosted\run-shadow.ps1` starts the Postgres forward and the
+   worker (see [running-locally.md](running-locally.md), "Shadow reasoning"). Stop it before a live trial.
+
+If the app still says "not connected", the tunnel's own counters tell you whether anything arrives:
+`curl.exe http://127.0.0.1:20241/metrics | findstr total_requests` stays at 0 until the hosted app reaches it,
+which means the address in Lovable is not the live one or it has not been published since.
+
 ## When something is off
 
 The hosted app shows a state, never demo data:
