@@ -14,7 +14,8 @@
   INCIDENTGPT_* variables in docs/running-locally.md (they win over the defaults set here).
 
   Needs the Postgres port-forward on localhost:5432 (run-shadow.ps1 starts it) and Ollama with the model
-  pulled (`ollama pull qwen2.5:7b-instruct`).
+  pulled (`ollama pull qwen2.5:7b-instruct`). To use Gemini Flash through the Lovable gateway instead, set
+  INCIDENTGPT_LLM_PROVIDER=lovable and INCIDENTGPT_REASONING_PROXY_TOKEN (docs/adr/009-*.md): no local model.
 
 .PARAMETER DryRun
   Reason about each eligible incident and print the result as JSON, write nothing.
@@ -56,7 +57,9 @@ function Wake-Ollama {
   }
   throw 'Ollama did not start within a minute.'
 }
-Wake-Ollama
+# Only when Ollama is the provider (the default). With INCIDENTGPT_LLM_PROVIDER=lovable (ADR-009) the model
+# runs in the cloud and nothing local needs waking.
+if (-not $env:INCIDENTGPT_LLM_PROVIDER -or $env:INCIDENTGPT_LLM_PROVIDER -eq 'ollama') { Wake-Ollama }
 
 $venv = Join-Path $repo '.venv\Scripts\python.exe'
 $python = if (Test-Path $venv) { $venv } else { 'python' }
