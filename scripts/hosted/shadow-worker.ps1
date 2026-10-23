@@ -18,9 +18,14 @@
 
 .PARAMETER DryRun
   Reason about each eligible incident and print the result as JSON, write nothing.
+
+.PARAMETER Once
+  Process what is eligible now (up to INCIDENTGPT_REASONING_BATCH incidents), then exit instead of polling. Use
+  it to light the cards for a few chosen incidents without a worker left running: a model run is heavy and can
+  open fault-free incidents, which a polling worker would then pick up in turn.
 #>
 [CmdletBinding()]
-param([switch]$DryRun)
+param([switch]$DryRun, [switch]$Once)
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repo
@@ -43,5 +48,7 @@ Start-Sleep -Seconds 5
 
 $venv = Join-Path $repo '.venv\Scripts\python.exe'
 $python = if (Test-Path $venv) { $venv } else { 'python' }
-$flags = if ($DryRun) { @('--dry-run') } else { @() }
+$flags = @()
+if ($DryRun) { $flags += '--dry-run' }
+if ($Once) { $flags += '--once' }
 & $python -m incidentgpt.reasoning.shadow @flags
