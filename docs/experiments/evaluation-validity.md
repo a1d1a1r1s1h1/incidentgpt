@@ -185,8 +185,15 @@ digest is `845dbda0ea48` before and after. Nothing else about the replays change
 | Row | Version | Records |
 |---|---|---|
 | `llm_only`, `rules_llm` | 0.24.0 | all 50 scored trials (TRIAL-0103 to 0105 on 2026-10-22) |
-| `llm_rag` | 0.40.9 | rerun from the start; the 19 trials made on 0.24.0 before the server stopped are kept in `apps/evaluation/replay_trials_superseded/llm_rag-ollama-0.24.0/`, uncounted |
-| `full` | 0.40.9 | all |
+| `llm_rag` | 0.40.9 | restarted from the start and **paused at 11:21 with 1 record**; the 19 trials made on 0.24.0 before the server stopped are kept in `apps/evaluation/replay_trials_superseded/llm_rag-ollama-0.24.0/`, uncounted |
+| `full` | 0.40.9 | not started |
+
+**Why it was paused.** On 0.40.9 the same work was far slower: in 18 minutes `llm_rag` finished one trial, with
+single model calls taking two to three and a half minutes, where on 0.24.0 a whole trial took about one minute.
+The GPU sat at 100% and 7.5 of its 8.2 GiB were in use (the browser and other programs share it), with part of the
+KV cache spilling to the CPU. The load also kept the `DemoHighRequestLatency` alert firing on `checkout` and opened
+fault-free incidents, so the replays were stopped before the demo rehearsal. Resuming keeps every finished trial.
+The cause of the slowdown (the new runner's defaults, the shared GPU, or both) has not been isolated.
 
 So until `llm_only` and `rules_llm` are rerun on 0.40.9, the four rows are **not like-for-like**, and a
 difference between them is not evidence about retrieval or hypotheses alone. The same applies to the shadow
