@@ -84,8 +84,10 @@ if (-not $present) { throw "Model $Model is not pulled. Run: ollama pull $Model"
 if (-not ('IncidentGpt.Power' -as [type])) {
   Add-Type -Namespace IncidentGpt -Name Power -MemberDefinition '[System.Runtime.InteropServices.DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);'
 }
-# ES_CONTINUOUS | ES_SYSTEM_REQUIRED: the laptop does not sleep while this runs.
-[void][IncidentGpt.Power]::SetThreadExecutionState(0x80000001)
+# ES_CONTINUOUS | ES_SYSTEM_REQUIRED: the laptop does not sleep while this runs. Decimal on purpose: Windows
+# PowerShell 5.1 reads 0x80000001 as a negative Int32, which will not convert to the UInt32 the call takes.
+$awake = [IncidentGpt.Power]::SetThreadExecutionState([uint32]2147483649)
+if ($awake -eq 0) { Write-Warning 'Could not stop the laptop sleeping; keep it awake yourself.' }
 try {
   foreach ($configuration in $Configurations) {
     for ($pass = 1; $pass -le $MaxPasses; $pass++) {
@@ -102,5 +104,5 @@ try {
   Write-Host "Done. New records are in apps\evaluation\replay_trials\ (not committed)."
 }
 finally {
-  [void][IncidentGpt.Power]::SetThreadExecutionState(0x80000000)
+  [void][IncidentGpt.Power]::SetThreadExecutionState([uint32]2147483648)
 }
