@@ -41,6 +41,9 @@ param(
   [switch]$DryRun
 )
 
+# `powershell -File replay-ollama.ps1 -Configurations a,b` delivers one string, "a,b": split it.
+$Configurations = @($Configurations | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repo
 $venv = Join-Path $repo '.venv\Scripts\python.exe'
@@ -76,6 +79,8 @@ Start-Sleep -Seconds 3
 $present = (ollama list | Out-String) -match [regex]::Escape($Model)
 
 Write-Host "Model: $Model ($(if ($present) { 'pulled' } else { 'NOT PULLED: run  ollama pull ' + $Model }))"
+$serverVersion = try { (Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 5).version } catch { 'unknown' }
+Write-Host "Ollama server: $serverVersion (docs/experiments/evaluation-validity.md, section 8: a change of version splits a row)"
 Write-Host "Rows:  $($Configurations -join ', ')"
 Write-Host "Power: $(if (Test-OnAcPower) { 'AC' } else { 'battery' })"
 if ($DryRun) { Write-Host 'Dry run: nothing started.'; return }

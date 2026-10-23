@@ -169,6 +169,34 @@ The general form is the one in section 2: a change to the apparatus is a
 change to the experiment, so it is dated here even when it looks like
 housekeeping.
 
+## 8. The model server changing under a replay row
+
+The language-model rows of the ablation (`llm_only`, `llm_rag`, `rules_llm`, `full`) are replays through a local
+model, `qwen2.5:7b-instruct`, served by Ollama. The server is part of the apparatus, and a replay record did not
+say which server produced it (it names the provider and the model, not the runtime).
+
+**The change, 2026-10-23 10:57 EDT.** The Ollama app upgraded itself from **0.24.0 to 0.40.9**. The update had
+been downloaded earlier and was applied when the app was relaunched, which an `ollama ps` call did after the
+server had stopped at about 10:03 (the replay running at the time died with it). The model is unchanged: the
+digest is `845dbda0ea48` before and after. Nothing else about the replays changed.
+
+**What was produced on which version.**
+
+| Row | Version | Records |
+|---|---|---|
+| `llm_only`, `rules_llm` | 0.24.0 | all 50 scored trials (TRIAL-0103 to 0105 on 2026-10-22) |
+| `llm_rag` | 0.40.9 | rerun from the start; the 19 trials made on 0.24.0 before the server stopped are kept in `apps/evaluation/replay_trials_superseded/llm_rag-ollama-0.24.0/`, uncounted |
+| `full` | 0.40.9 | all |
+
+So until `llm_only` and `rules_llm` are rerun on 0.40.9, the four rows are **not like-for-like**, and a
+difference between them is not evidence about retrieval or hypotheses alone. The same applies to the shadow
+reasoning the hosted app shows: it ran on 0.24.0 until this change.
+
+**Done about it.** The replay launcher now prints the server version when it starts, so a run states what it
+ran on. **Not done:** the version is not yet in each record's provider identity, so the resume guard cannot
+catch a row that mixes versions; that is the next change to make, together with rerunning the two older rows.
+These local-model rows are development evidence either way; the table in the thesis is the Claude run, last.
+
 ## What is kept, and why
 
 No trial is deleted. A trial excluded for a stated methodological
