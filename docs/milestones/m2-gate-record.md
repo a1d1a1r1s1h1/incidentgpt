@@ -102,7 +102,7 @@ it is shown.
 ### A fourth end-to-end run: the third rehearsal of 2026-10-23
 
 `TRIAL-0106` (experiment `memory-exhaustion-100MB`, rule version 1.2, `rules_only`) was run on the live
-cluster on 2026-10-23 at 18:39 UTC (14:39 EDT), the day of the demonstration, on the cluster as it stood after a
+cluster on 2026-10-23 at 18:39 UTC (14:39 EDT), six days before the demonstration (Thursday 29 October), on the cluster as it stood after a
 cold boot at 13:22 EDT the same day. It is the first trial on the Core image rebuilt on 2026-10-22 (the shadow API field). It is
 recorded and counted like any other trial (no trial is deleted), and it passed: incident
 `04947b19-fbe1-4b62-bd5e-a8a438b33ec3` opened about 8 seconds after the trial started (`incidents_opened: 1`),
@@ -130,7 +130,7 @@ Two things differ from `TRIAL-0105`, and are stated rather than smoothed over:
   `payment`. Neither earlier rehearsal produced it, probably because the `DemoHighRequestLatency` alert on
   `checkout` did not fire in those windows; that was not investigated.
 
-Conditions on the day, for a reader weighing it: Prometheus counts one skipped round of rule evaluations every
+Conditions during the run, for a reader weighing it: Prometheus counts one skipped round of rule evaluations every
 6 minutes on this host, but no scrape target went without a fresh sample for more than 33 seconds in the 14
 minutes checked, so the metrics the evidence is built from were intact. The memory fault is detected from the
 Kubernetes OOM event, not a Prometheus rule.
