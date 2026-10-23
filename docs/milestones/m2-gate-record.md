@@ -33,8 +33,8 @@ One recorded run is followed through: `apps/evaluation/trials/TRIAL-0052.json` (
 
 ## Measured accuracy
 
-The repository holds 56 recorded live trial files (through `TRIAL-0105`, the second rehearsal, 2026-10-21, see
-below). **53 count** here; 3 are marked `excluded` with a stated methodological reason (listed under the
+The repository holds 57 recorded live trial files (through `TRIAL-0106`, the third rehearsal, 2026-10-23, see
+below). **54 count** here; 3 are marked `excluded` with a stated methodological reason (listed under the
 tables) and are left out, as `evaluation report` also leaves them out. From
 `python scripts/trials_by_version.py`. Cells are passed/total (rate; 95% Wilson interval).
 
@@ -42,7 +42,7 @@ tables) and are left out, as `evaluation report` also leaves them out. From
 |---|---|---|---|
 | 1.0 | 13/17 (0.765; 0.527-0.904) | 3/3 (1.000; 0.439-1.000) | - |
 | 1.1 | 8/9 (0.889; 0.565-0.980) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
-| 1.2 | 15/15 (1.000; 0.796-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
+| 1.2 | 16/16 (1.000; 0.806-1.000) | 2/2 (1.000; 0.342-1.000) | 0/1 (0.000; 0.000-0.793) |
 | unversioned | 0/2 (0.000; 0.000-0.658) | - | 0/1 (0.000; 0.000-0.793) |
 
 The three excluded trials (no trial is deleted; see `docs/experiments/evaluation-validity.md`):
@@ -59,10 +59,10 @@ Memory exhaustion only, the gate's failure class:
 |---|---|
 | 1.0 | 10/10 (1.000; 0.722-1.000) |
 | 1.1 | 2/3 (0.667; 0.208-0.939) |
-| 1.2 | 9/9 (1.000; 0.701-1.000) |
+| 1.2 | 10/10 (1.000; 0.722-1.000) |
 
-Across all versions, memory exhaustion passed 21 of 22 trials. `evaluation report` (which pools only trials
-that share a rule version, and reports the latest) gives the 1.2 row: 15/15 injected faults, 2/2 negative
+Across all versions, memory exhaustion passed 22 of 23 trials. `evaluation report` (which pools only trials
+that share a rule version, and reports the latest) gives the 1.2 row: 16/16 injected faults, 2/2 negative
 controls, 0 false positives.
 
 ### A second end-to-end run: the rehearsal of 2026-10-20
@@ -98,6 +98,42 @@ One thing happened to this incident after the trial: on 2026-10-22 the optional 
 `reasoning_shadow` event. That is outside the gate's path and outside the trial file: the diagnosis, the score
 and `pipeline.configuration` (`rules_only`) are the rules', and the shadow result is labelled as such wherever
 it is shown.
+
+### A fourth end-to-end run: the third rehearsal of 2026-10-23
+
+`TRIAL-0106` (experiment `memory-exhaustion-100MB`, rule version 1.2, `rules_only`) was run on the live
+cluster on 2026-10-23 at 18:39 UTC (14:39 EDT), the day of the demonstration, on the cluster as it stood after a
+cold boot at 13:22 EDT the same day. It is the first trial on the Core image rebuilt on 2026-10-22 (the shadow API field). It is
+recorded and counted like any other trial (no trial is deleted), and it passed: incident
+`04947b19-fbe1-4b62-bd5e-a8a438b33ec3` opened about 8 seconds after the trial started (`incidents_opened: 1`),
+top hypothesis `memory_exhaustion` (score **0.550**), `outcome: PASS`, `rca_correct: true`, no false positive, 85
+seconds in all against a 495 second budget, not stalled. The evidence window was clean (no recent fault rows
+or incidents, nothing waited for). Snapshot `EVT-04947b19-fbe1-4b62-bd5e-a8a438b33ec3-v1`, sha256
+`60e0d1cf67d29b214fc374c314d8062984af8843a3f6b4ebed91dd19d3f26b17`; the incident row in the database
+(checked) has the same snapshot id and hash prefix and scope pod `payment-569747db9f-4ljvz`, node
+`incidentgpt-worker`, deployment `payment`.
+
+Two things differ from `TRIAL-0105`, and are stated rather than smoothed over:
+
+- **The score is lower, and that is normal.** 0.550 is made of `oom_killed` (0.45) and `restart_spike` (0.10).
+  `TRIAL-0105`'s 0.771 had a third signal, `memory_pressure` (0.221), which only fires when a metric scrape lands
+  near the peak before the pod is killed; `TRIAL-0104` scored exactly 0.550 for the same reason. Both are 0.20 or
+  more above the 0.35 abstention threshold. The score for this fault is somewhere between 0.55 and 0.77
+  depending on scrape timing.
+- **A second incident opened, on `checkout`.** At 18:40:10 UTC (`demo:checkout:latency_degradation:...`, incident
+  `881a2fe3-6566-4e1a-a13b-ab4b3c160362`) the rules also ranked `memory_exhaustion` for the upstream service,
+  with a score of 0.783. `checkout` calls `payment`, and the evidence for its scope includes the downstream OOM
+  kill (`oom_killed_count` 1, `restart_delta` 1, `memory_peak_ratio` 0.88), with `memory_pressure` firing. The
+  category is right (the root cause is the downstream memory exhaustion) but the incident is on the symptom, not
+  the faulty pod. The harness selects incidents by the target's fingerprint, so it is not in the trial
+  (`incidents_opened: 1`); it appears in the console list, and the demo incident is the one whose workload is
+  `payment`. Neither earlier rehearsal produced it, probably because the `DemoHighRequestLatency` alert on
+  `checkout` did not fire in those windows; that was not investigated.
+
+Conditions on the day, for a reader weighing it: Prometheus counts one skipped round of rule evaluations every
+6 minutes on this host, but no scrape target went without a fresh sample for more than 33 seconds in the 14
+minutes checked, so the metrics the evidence is built from were intact. The memory fault is detected from the
+Kubernetes OOM event, not a Prometheus rule.
 
 ## What these numbers do and do not show
 
@@ -165,5 +201,5 @@ them with the evaluation package's own Wilson-interval code.
   `TRIAL-0002` and `TRIAL-0004`, which the project had already excluded for running on a contaminated
   baseline. The tables and caveats above are corrected (3/3 and 0/2). **The gate conclusion is unchanged**:
   none of the excluded trials is a memory-exhaustion trial, so memory exhaustion was 19 of 20 either way
-  (20 of 21 with the rehearsal, `TRIAL-0104`, added the same day, and 21 of 22 with the second rehearsal,
-  `TRIAL-0105`, added on 2026-10-22).
+  (20 of 21 with the rehearsal, `TRIAL-0104`, added the same day, 21 of 22 with the second rehearsal,
+  `TRIAL-0105`, added on 2026-10-22, and 22 of 23 with the third, `TRIAL-0106`, added on 2026-10-23).
