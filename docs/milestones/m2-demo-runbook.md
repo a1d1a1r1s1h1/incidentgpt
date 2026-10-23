@@ -64,7 +64,7 @@ the backend console on the laptop and the recorded trials (see "If something goe
 | When | What |
 |---|---|
 | **This morning, until the rehearsal** | Laptop plugged in and awake. The Ollama replays (`scripts\evaluation\replay-ollama.ps1`) may be running; they use the GPU, and a trial needs the model server idle. No fault is injected. |
-| **About 14:00: the rehearsal, on the running image** | Stop the Ollama replays if they are still running (Ctrl-C in their tab; they resume later) and check `ollama ps` lists nothing. Then the whole "Before the demo" list below, and the live run once, with the project owner's explicit go for the injection. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes. This shows the pipeline works on the current image; it does not test the campus network. Skip it only knowingly: then the newest evidence is `TRIAL-0105`, on the earlier pod. |
+| **Done 14:39: the rehearsal, on the running image: `TRIAL-0106` passed** (see "What the rehearsal on the day showed") | Kept for the next time. Stop the Ollama replays if they are still running (Ctrl-C in their tab; they resume later) and check `ollama ps` lists nothing. Then the whole "Before the demo" list below, and the live run once, with the project owner's explicit go for the injection. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes. This shows the pipeline works on the current image; it does not test the campus network. Skip it only knowingly: then the newest evidence is `TRIAL-0105`, on the earlier pod. |
 | **Before you leave for the demo location** | Shutting the laptop down to carry it is fine (nothing is public). Be at the location, with power, by 16:30. |
 | **16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Run `scripts\hosted\start-stack.ps1` (no `-Hosted` yet, so nothing is public): it starts Docker, waits for 3 `Ready` nodes and all pods `Running`, and applies the port workaround if kubectl says "connection refused" ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). This is the first real cold start of that script: allow the hour, and if it fails, the manual steps in "After a reboot" are the fallback. |
 | **17:30** (one hour before) | `scripts\hosted\start-stack.ps1 -Hosted` (it starts only what is missing and prints the tunnel address; check the connectivity pre-checks say PASS). **Decide the network fallback by 17:45**: if they do not pass, use a phone hotspot, then the console. Set the address as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
@@ -72,6 +72,30 @@ the backend console on the laptop and the recorded trials (see "If something goe
 | **18:15** | `ollama ps` lists nothing. No builds, no tests, no other heavy program. **Leave the shadow worker off** for the live run. From here the laptop is idle. |
 | **18:30** | The live run (below). The injection needs the project owner's explicit go at that moment. |
 | **After** | Optionally `scripts\hosted\run-shadow.ps1`; it lights the live incident in a few minutes (4 on a free GPU). Record the date, who attended and the decision on Trello Task 15. Close the tunnel window. |
+
+## What the rehearsal on the day showed (`TRIAL-0106`, 2026-10-23, 14:39 EDT)
+
+It passed, on the cluster after a cold boot at 13:22: one incident on `payment` about 8 seconds after the
+injection, `memory_exhaustion`, rules 1.2, `rules_only`, 85 seconds ([the gate record](m2-gate-record.md) has the
+detail). Expect the same on screen, and be ready for these, which were seen and are not faults in the demo:
+
+- **The score is 0.55, not 0.77.** `TRIAL-0104` and `0106` scored 0.550 (`oom_killed` and `restart_spike`);
+  `0105` scored 0.771 because a third signal, `memory_pressure`, happened to fire. It varies with scrape timing
+  and both are well above the 0.35 abstention threshold. Do not promise a number.
+- **A second incident can appear on `checkout`, about 40 seconds later, also `memory_exhaustion`, at a higher
+  score (0.783 in the rehearsal).** `checkout` calls `payment`, so its evidence includes `payment`'s OOM kill and
+  the rules name the same root cause for the upstream service. Say that; the faulty pod is `payment`, and the
+  incident to show is the one whose workload is `payment`. It did not appear in the earlier two rehearsals.
+- **`PrometheusMissingRuleEvaluations` fires on this laptop** (one skipped round of rule evaluations every
+  6 minutes, cause not found). Scrapes were intact in the 14 minutes checked (no target went more than 33 seconds
+  without a sample), and the memory fault is detected from the Kubernetes OOM event, not a rule, so it does not
+  stop the demo. If asked: it is a known alert on this host, not a pipeline failure.
+- **Fault-free `checkout` latency incidents open now and then** (13:50, 13:57, 14:27 EDT), scored 0.23 to 0.26 and
+  abstained. The wait for "the newest incident at least 12 minutes old" can therefore take a few minutes; the
+  harness itself waits for a quiet window on `payment` only.
+- **After a cold boot, wait.** The first stall came at 13:36, 14 minutes after the 13:22 boot (Windows Defender and
+  Windows Update were busy at the time; that is a coincidence seen, not a cause shown). `start-stack.ps1` itself worked first time: Docker started on its own and no port
+  workaround was needed. Boot at 16:30 as planned, not later.
 
 ## Before the demo (20 min ahead)
 
