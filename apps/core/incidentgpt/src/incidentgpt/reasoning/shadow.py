@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 MODE_ENV = "INCIDENTGPT_REASONING"
 CONFIGURATION = "full"
-PROVIDERS = ("ollama", "claude")
+PROVIDERS = ("ollama", "claude", "lovable")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,6 +50,8 @@ class Settings:
     provider: str = "ollama"
     model: str | None = None
     ollama_url: str = providers.DEFAULT_OLLAMA_URL
+    # The Lovable app's /api/reason proxy (ADR-009); only read when provider is "lovable".
+    lovable_url: str = providers.DEFAULT_LOVABLE_URL
     # Run from the repository root; the runbook corpus is knowledge/runbooks/<category>/runbook.md.
     knowledge_dir: pathlib.Path = pathlib.Path("knowledge/runbooks")
     poll_seconds: int = 15
@@ -68,7 +70,11 @@ class Settings:
     def model_name(self) -> str:
         if self.model:
             return self.model
-        return providers.DEFAULT_OLLAMA_MODEL if self.provider == "ollama" else providers.DEFAULT_MODEL
+        defaults = {
+            "ollama": providers.DEFAULT_OLLAMA_MODEL,
+            "lovable": providers.DEFAULT_LOVABLE_MODEL,
+        }
+        return defaults.get(self.provider, providers.DEFAULT_MODEL)
 
 
 def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
@@ -99,6 +105,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         provider=provider,
         model=(env.get("INCIDENTGPT_LLM_MODEL") or "").strip() or None,
         ollama_url=(env.get("INCIDENTGPT_OLLAMA_URL") or defaults.ollama_url).strip(),
+        lovable_url=(env.get("INCIDENTGPT_LOVABLE_URL") or defaults.lovable_url).strip(),
         knowledge_dir=pathlib.Path(env.get("INCIDENTGPT_KNOWLEDGE_DIR") or defaults.knowledge_dir),
         poll_seconds=_positive_int(env, "INCIDENTGPT_REASONING_POLL_SECONDS", defaults.poll_seconds),
         lookback_minutes=_positive_int(
@@ -116,6 +123,12 @@ def build_provider(settings: Settings) -> providers.LLMProvider:
         return providers.OllamaProvider(
             model=settings.model_name,
             base_url=settings.ollama_url,
+            timeout_seconds=float(settings.llm_timeout_seconds),
+        )
+    if settings.provider == "lovable":
+        return providers.OpenAICompatibleProvider(
+            model=settings.model_name,
+            base_url=settings.lovable_url,
             timeout_seconds=float(settings.llm_timeout_seconds),
         )
     return providers.ClaudeProvider(model=settings.model_name)
@@ -285,6 +298,13 @@ def main(argv: list[str] | None = None) -> int:
         if problem:
             print(problem, file=sys.stderr)
             return 3
+    if settings.provider == "lovable" and not os.environ.get(providers.LOVABLE_TOKEN_ENV, "").strip():
+        print(
+            f"{providers.LOVABLE_TOKEN_ENV} is not set: it is the shared secret of the Lovable app's "
+            "/api/reason route (docs/adr/009-gemini-through-the-lovable-gateway.md).",
+            file=sys.stderr,
+        )
+        return 3
 
     engine, chunk_count = build_engine(settings)
     print(

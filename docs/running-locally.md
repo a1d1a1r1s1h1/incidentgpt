@@ -321,9 +321,10 @@ the worker leaves that incident alone. Nothing else is written.
 | Variable | Default | Meaning |
 |---|---|---|
 | `INCIDENTGPT_REASONING` | off | `shadow` turns it on; anything else is off |
-| `INCIDENTGPT_LLM_PROVIDER` | `ollama` | `ollama` or `claude` (the latter reads `ANTHROPIC_API_KEY` and spends money) |
-| `INCIDENTGPT_LLM_MODEL` | `qwen2.5:7b-instruct` (`claude-opus-5` for `claude`) | model name |
+| `INCIDENTGPT_LLM_PROVIDER` | `ollama` | `ollama`, `claude` (reads `ANTHROPIC_API_KEY` and spends money) or `lovable` (Gemini Flash through the Lovable gateway, [ADR-009](adr/009-gemini-through-the-lovable-gateway.md): needs `INCIDENTGPT_REASONING_PROXY_TOKEN`, sends the evidence to Lovable and Google, spends Lovable AI credits) |
+| `INCIDENTGPT_LLM_MODEL` | `qwen2.5:7b-instruct` (`claude-opus-5` for `claude`, `google/gemini-3.8-flash` for `lovable`) | model name |
 | `INCIDENTGPT_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
+| `INCIDENTGPT_LOVABLE_URL` | `https://incidentgpt.lovable.app/api/reason` | the Lovable app's reasoning route (only for `lovable`) |
 | `INCIDENTGPT_LLM_TIMEOUT_SECONDS` | 900 | how long one model call may take before it counts as a failure (the worker is in the background, so a long wait is fine; with the GPU shared with another program, 300 s was not enough) |
 | `INCIDENTGPT_KNOWLEDGE_DIR` | `knowledge/runbooks` | runbook corpus |
 | `INCIDENTGPT_REASONING_LOOKBACK_MINUTES` | 120 | ignore incidents older than this |

@@ -12,6 +12,8 @@ spending money on every test run.
 """
 from __future__ import annotations
 
+import json
+import os
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -21,6 +23,10 @@ import httpx
 DEFAULT_MODEL = "claude-opus-5"
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b-instruct"
+# The Lovable AI gateway, reached through the Lovable app's own proxy route (ADR-009).
+DEFAULT_LOVABLE_URL = "https://incidentgpt.lovable.app/api/reason"
+DEFAULT_LOVABLE_MODEL = "google/gemini-3.8-flash"
+LOVABLE_TOKEN_ENV = "INCIDENTGPT_REASONING_PROXY_TOKEN"
 
 
 @dataclass
@@ -287,3 +293,197 @@ class OllamaProvider:
         response = self._get_client().post(f"{self.base_url}/api/chat", json=payload)
         response.raise_for_status()
         return self.from_ollama_response(response.json())
+
+
+class ProviderConfigError(RuntimeError):
+    """The provider cannot run as configured (for example, no token). Deliberately not an
+    `httpx.HTTPError`: a replay records an HTTP failure as one excluded trial and carries on, but a
+    missing token fails every trial the same way and must stop the run."""
+
+
+def _without_additional_properties(schema: Any) -> Any:
+    """A copy of a JSON schema with `additionalProperties` removed at every depth. Gemini's
+    function-schema dialect has no such keyword and the engine validates tool input itself."""
+    if isinstance(schema, dict):
+        return {
+            key: _without_additional_properties(value)
+            for key, value in schema.items()
+            if key != "additionalProperties"
+        }
+    if isinstance(schema, list):
+        return [_without_additional_properties(item) for item in schema]
+    return schema
+
+
+class OpenAICompatibleProvider:
+    """Adapter for the Lovable AI gateway (ADR-009), which serves Google's Gemini Flash models.
+
+    The gateway key belongs to the Lovable project and is only ever held by its server code, so
+    this adapter does not call the gateway: it calls the Lovable app's own `/api/reason` route with
+    a shared bearer token, and that route forwards an OpenAI chat-completions request.
+
+    Like OllamaProvider it translates between the engine's shared message shape (Anthropic content
+    blocks) and a flat role-based wire format, and never sets a content-bearing `raw`, so the
+    engine rebuilds each turn from `text` and `tool_calls`. HTTP failures are raised as
+    `httpx.HTTPStatusError` carrying the status and the start of the body (never the token); a
+    missing token is a `ProviderConfigError`.
+    """
+
+    name = "lovable-gateway"
+
+    def __init__(
+        self,
+        model: str = DEFAULT_LOVABLE_MODEL,
+        base_url: str = DEFAULT_LOVABLE_URL,
+        token: str | None = None,
+        client: httpx.Client | None = None,
+        timeout_seconds: float = 180.0,
+        max_tokens: int = 4096,
+    ) -> None:
+        self.model = model
+        self.base_url = base_url
+        self._token = token
+        self._client = client
+        self._timeout_seconds = timeout_seconds
+        self.max_tokens = max_tokens
+
+    def _get_client(self) -> httpx.Client:
+        if self._client is None:
+            self._client = httpx.Client(timeout=self._timeout_seconds)
+        return self._client
+
+    def _resolve_token(self) -> str:
+        token = self._token or os.environ.get(LOVABLE_TOKEN_ENV, "").strip()
+        if not token:
+            raise ProviderConfigError(
+                f"{LOVABLE_TOKEN_ENV} is not set. It is the shared secret of the Lovable app's "
+                "/api/reason route (docs/adr/009-gemini-through-the-lovable-gateway.md)."
+            )
+        return token
+
+    @staticmethod
+    def to_openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool["name"],
+                    "description": tool.get("description", ""),
+                    "parameters": _without_additional_properties(tool["input_schema"]),
+                },
+            }
+            for tool in tools
+        ]
+
+    @staticmethod
+    def to_openai_messages(system: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The system prompt, then Anthropic content blocks as flat role-based messages. A plain
+        string `content` (the first user turn) passes through untouched."""
+        translated: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        for message in messages:
+            content = message.get("content")
+            if isinstance(content, str):
+                translated.append({"role": message.get("role"), "content": content})
+                continue
+
+            blocks = content or []
+            if message.get("role") == "assistant":
+                text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
+                tool_calls = [
+                    {
+                        "id": b["id"],
+                        "type": "function",
+                        # The OpenAI wire format carries arguments as a JSON string, not an object.
+                        "function": {"name": b["name"], "arguments": json.dumps(b.get("input") or {})},
+                    }
+                    for b in blocks
+                    if b.get("type") == "tool_use"
+                ]
+                entry: dict[str, Any] = {"role": "assistant"}
+                if text or not tool_calls:
+                    entry["content"] = text
+                if tool_calls:
+                    entry["tool_calls"] = tool_calls
+                translated.append(entry)
+                continue
+
+            # A user turn carrying tool_result blocks: one role="tool" message per block, in the
+            # order the engine issued the lookups.
+            for block in blocks:
+                if block.get("type") != "tool_result":
+                    continue
+                text = block.get("content", "")
+                if block.get("is_error"):
+                    text = f"ERROR: {text}"
+                translated.append(
+                    {"role": "tool", "tool_call_id": block.get("tool_use_id"), "content": text}
+                )
+        return translated
+
+    @staticmethod
+    def from_openai_response(data: dict[str, Any]) -> ProviderResponse:
+        choices = data.get("choices") or []
+        if not choices:
+            raise ValueError("the reasoning proxy returned no choices")
+        choice = choices[0]
+        message = choice.get("message") or {}
+
+        tool_calls: list[ToolCall] = []
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            raw_arguments = function.get("arguments")
+            if isinstance(raw_arguments, dict):
+                arguments = raw_arguments
+            else:
+                try:
+                    parsed = json.loads(raw_arguments or "{}")
+                except (TypeError, ValueError):
+                    parsed = {}
+                arguments = parsed if isinstance(parsed, dict) else {}
+            tool_calls.append(
+                ToolCall(
+                    # ToolCall.id is required: the engine matches a tool_result back to its call by it.
+                    id=call.get("id") or f"call_{uuid.uuid4().hex[:12]}",
+                    name=function.get("name", ""),
+                    arguments=arguments,
+                )
+            )
+        usage = data.get("usage") or {}
+        return ProviderResponse(
+            tool_calls=tool_calls,
+            text=message.get("content") or "",
+            stop_reason=choice.get("finish_reason"),
+            raw=None,
+            usage={
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "completion_tokens": usage.get("completion_tokens"),
+            },
+        )
+
+    def complete(
+        self,
+        system: str,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> ProviderResponse:
+        token = self._resolve_token()
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": self.to_openai_messages(system, messages),
+            "max_tokens": self.max_tokens,
+            "temperature": 0,
+        }
+        if tools:
+            payload["tools"] = self.to_openai_tools(tools)
+        response = self._get_client().post(
+            self.base_url, json=payload, headers={"Authorization": f"Bearer {token}"}
+        )
+        if response.status_code >= 400:
+            # raise_for_status() drops the body, and the proxy's body says what went wrong (out of
+            # credits, a model that does not exist). It never contains the token.
+            raise httpx.HTTPStatusError(
+                f"{response.status_code} from the reasoning proxy: {response.text[:300]}",
+                request=response.request,
+                response=response,
+            )
+        return self.from_openai_response(response.json())
