@@ -42,9 +42,21 @@ Set-Default 'INCIDENTGPT_REASONING_LOOKBACK_MINUTES' '90'
 # DATABASE_URL yourself to use anything else.
 Set-Default 'DATABASE_URL' 'postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt'
 
-# Wakes the local Ollama server if it is not running (it does not start by itself after a reboot).
-ollama list | Out-Null
-Start-Sleep -Seconds 5
+# Wakes the local Ollama server if it is not running (it does not start by itself after a reboot). Not
+# `ollama list | Out-Null`: with the server down that CLI starts the Ollama app as a child that inherits the
+# output pipe, so the pipe never closes and the script waits for it forever. Ask the API; if it is down, start
+# the app detached and poll.
+function Wake-Ollama {
+  $url = 'http://127.0.0.1:11434/api/version'
+  try { Invoke-RestMethod -Uri $url -TimeoutSec 3 | Out-Null; return } catch { }
+  Start-Process -FilePath 'ollama' -ArgumentList 'list' -WindowStyle Hidden
+  for ($i = 0; $i -lt 30; $i++) {
+    Start-Sleep -Seconds 2
+    try { Invoke-RestMethod -Uri $url -TimeoutSec 3 | Out-Null; return } catch { }
+  }
+  throw 'Ollama did not start within a minute.'
+}
+Wake-Ollama
 
 $venv = Join-Path $repo '.venv\Scripts\python.exe'
 $python = if (Test-Path $venv) { $venv } else { 'python' }
