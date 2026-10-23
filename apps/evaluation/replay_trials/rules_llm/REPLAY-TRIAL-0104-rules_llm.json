@@ -1,0 +1,65 @@
+{
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "cpu_throttling"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": null,
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 1,
+    "grounding": {
+      "grounded": false,
+      "hallucinated_refs": [],
+      "missing_fields": [
+        "needs_more_data"
+      ],
+      "problems": [
+        "omitted required field(s): needs_more_data"
+      ],
+      "unsupported_diagnosis": false
+    },
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The high CPU throttling and usage ratio indicate that the pod is experiencing significant resource contention, which may be causing performance issues.",
+    "reasoning_confidence": 0.85,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "cpu_throttling",
+    "supporting_evidence": [
+      "prometheus:cpu_throttled_pct",
+      "prometheus:cpu_usage_ratio"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-ddaa2e9a-e0ec-4894-b605-005b4e8102ab-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0104"
+  },
+  "replayed_at": "2026-10-23T00:03:02.778683+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "FAIL",
+    "predicted_category": "cpu_throttling",
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0104-rules_llm"
+}
