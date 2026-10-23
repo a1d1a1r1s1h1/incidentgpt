@@ -34,16 +34,25 @@ evaluation harness: StressChaos memory stressor (100 MB) into `payment` (64 MiB 
 
 No model, retrieval or reasoning step is in this path: `pipeline.configuration` is `rules_only`.
 
-## Schedule: the demo is Thursday 29 October 2026, about 18:30 EDT
+## Schedule: the demo is today, Friday 23 October 2026, about 18:30 EDT
 
-The project's M2 gate date is 28 October, a day earlier. If the gate date decides the go/no-go, agree with the
-sponsor which date counts; this schedule assumes the 29th and uses the 28th as the final rehearsal.
+The deadline is today (set by the project owner on 2026-10-23); it was Thursday 29 October. The project's M2 gate
+date is 28 October, so the demonstration now comes five days ahead of it. **There is no dry boot and no separate
+rehearsal day any more**, so two things have never been tried: a cold start with `start-stack.ps1` (only its
+"everything already running" path was tested) and the tunnel on campus Wi-Fi. The schedule gives both the full
+hour.
 
-**Until demo day** the public tunnel and the shadow worker are off (stopped 2026-10-22), so nothing is
-exposed and the GPU is free. Start no game next to the stack. **Do not shut down or restart the laptop from
-two hours before the demo until it is over**: all 8 restarts between 19 and 22 October were Start-menu
-shutdowns (Windows event log: no crashes, no pending update), and each took the cluster, gateway and tunnel
-with it.
+**Until the demo** the public tunnel and the shadow worker are off (stopped 2026-10-22), so nothing is
+exposed. Start no game next to the stack. **Do not shut down or restart the laptop from two hours before the
+demo until it is over**: all 8 restarts between 19 and 22 October were Start-menu shutdowns (Windows event log:
+no crashes, no pending update), and each took the cluster, gateway and tunnel with it.
+
+**What changed since the last rehearsal.** `TRIAL-0105` ran on 2026-10-21 at 20:04 UTC. The Core pod in the
+cluster was recreated on 2026-10-22 at 18:38 UTC, from an image imported that day, so it is not the pod `0105`
+ran on. Since `0105` the only change to anything between detection and correlation is one line of wording on
+the graph's shadow card (`pipeline.py`, commit `35b4ee0`); the other two Core commits are in the shadow worker,
+which runs on the laptop and not in the cluster. Which of those commits the running image contains has not been
+checked, so the rehearsal in the schedule is what shows the current image works.
 
 **The demo is on campus Wi-Fi, and that is untested.** The hosted app reaches this laptop through a Cloudflare
 tunnel, which needs outbound connections to Cloudflare (port 7844, per Cloudflare's documentation). Some campus
@@ -54,10 +63,11 @@ the backend console on the laptop and the recorded trials (see "If something goe
 
 | When | What |
 |---|---|
-| **Mon 26 or Tue 27 Oct: a dry boot, at the demo location** | Shut the laptop down as usual, then on campus Wi-Fi run `scripts\hosted\start-stack.ps1 -Hosted` ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"): the first real test of that script and of the tunnel on that network. Check the pre-checks pass, set the address in Lovable, publish, and confirm the hosted app connects. Then shut down again. No fault is injected. |
-| **Wed 28 Oct, evening** (final rehearsal, at the demo location on the demo network) | The whole "Before the demo" list below, then the live run once. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes and leave the laptop idle. The shadow worker stays off. |
-| **Thu 29 Oct, 16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Run `scripts\hosted\start-stack.ps1` (no `-Hosted` yet, so nothing is public): it starts Docker, waits for 3 `Ready` nodes and all pods `Running`, and applies the port workaround if kubectl says "connection refused" ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). |
-| **17:30** (one hour before) | `scripts\hosted\start-stack.ps1 -Hosted` (it starts only what is missing and prints the tunnel address; check the connectivity pre-checks say PASS). Set the address as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
+| **This morning, until the rehearsal** | Laptop plugged in and awake. The Ollama replays (`scripts\evaluation\replay-ollama.ps1`) may be running; they use the GPU, and a trial needs the model server idle. No fault is injected. |
+| **About 14:00: the rehearsal, on the running image** | Stop the Ollama replays if they are still running (Ctrl-C in their tab; they resume later) and check `ollama ps` lists nothing. Then the whole "Before the demo" list below, and the live run once, with the project owner's explicit go for the injection. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes. This shows the pipeline works on the current image; it does not test the campus network. Skip it only knowingly: then the newest evidence is `TRIAL-0105`, on the earlier pod. |
+| **Before you leave for the demo location** | Shutting the laptop down to carry it is fine (nothing is public). Be at the location, with power, by 16:30. |
+| **16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Run `scripts\hosted\start-stack.ps1` (no `-Hosted` yet, so nothing is public): it starts Docker, waits for 3 `Ready` nodes and all pods `Running`, and applies the port workaround if kubectl says "connection refused" ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). This is the first real cold start of that script: allow the hour, and if it fails, the manual steps in "After a reboot" are the fallback. |
+| **17:30** (one hour before) | `scripts\hosted\start-stack.ps1 -Hosted` (it starts only what is missing and prints the tunnel address; check the connectivity pre-checks say PASS). **Decide the network fallback by 17:45**: if they do not pass, use a phone hotspot, then the console. Set the address as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
 | **18:00** | The "Before the demo" list: no chaos left over, `loadgen` alert not firing, the newest incident at least 12 minutes old. |
 | **18:15** | `ollama ps` lists nothing. No builds, no tests, no other heavy program. **Leave the shadow worker off** for the live run. From here the laptop is idle. |
 | **18:30** | The live run (below). The injection needs the project owner's explicit go at that moment. |
@@ -107,8 +117,9 @@ the backend console on the laptop and the recorded trials (see "If something goe
    `wait_for_quiet_window` and `_incidents_since`).
 
    Also seen firing on 2026-10-20: `AlertmanagerClusterCrashlooping` (cause not investigated).
-6. **Rehearse once, then wait 12 minutes, then do the live run.** Record the rehearsal (screen
-   capture): it is the fallback. A rehearsal trial is recorded like any other (see below).
+6. **Rehearse once, then wait 12 minutes, then do the live run.** Today the rehearsal is the one in the
+   schedule above (about 14:00). Record it (screen capture): it is the fallback. A rehearsal trial is
+   recorded like any other (see below).
 7. Laptop plugged in and awake; a suspend during a run invalidates it.
 8. **Keep the laptop otherwise idle, from 12 minutes before the run until it is over.** No `docker
    build` or `kind load`, no Core rollout, no model server (`ollama ps` must list nothing), no test or
