@@ -36,6 +36,10 @@ which holds the key.
   `reasoning_shadow_failed` event and a replay records an excluded trial that the next run retries. A missing
   token is a `ProviderConfigError`, which is not an HTTP error: it stops a run instead of being recorded as a
   result of every trial.
+- **A refusal stops the worker and records nothing.** A 401 or 403 (wrong token), 402 (out of credits) or 429
+  (rate limited) is `ProviderRefused`: the next incident would be refused the same way, and two
+  `reasoning_shadow_failed` events end an incident's retries for good, so a bad hour in a bulk run would strand
+  incidents permanently. `--once` exits with code 4 and says so; the polling worker pauses five minutes.
 
 ## Consequences
 - **Incident evidence leaves the laptop** for Lovable and Google: the evidence summary, the ranked hypotheses,

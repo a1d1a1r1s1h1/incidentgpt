@@ -16,7 +16,7 @@ import httpx
 import pytest
 from incidentgpt.reasoning import repository, shadow
 from incidentgpt.reasoning.engine import ReasoningEngine
-from incidentgpt.reasoning.provider import FakeProvider, ProviderResponse, ToolCall
+from incidentgpt.reasoning.provider import FakeProvider, ProviderRefused, ProviderResponse, ToolCall
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
 CORPUS = REPO_ROOT / "knowledge" / "runbooks"
@@ -320,6 +320,64 @@ def test_a_failing_model_records_a_failure_and_the_worker_carries_on(monkeypatch
     assert "ConnectError" in failure["error"] and failure["provider"] == "fake"
     assert conn.rollbacks == 2 and conn.commits == 3  # the read transaction, then one per failure
     assert conn.incident_writes() == []
+
+
+class _Counting(FakeProvider):
+    """A provider that refuses every request, and counts how many it was asked."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__([])
+        self._error = error
+        self.attempts = 0
+
+    def complete(self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]):
+        self.attempts += 1
+        raise self._error
+
+
+def _refused(status: int = 402) -> ProviderRefused:
+    request = httpx.Request("POST", "https://example.test/api/reason")
+    response = httpx.Response(status, request=request, json={"error": "out of credits"})
+    return ProviderRefused(f"{status} from the reasoning proxy: out of credits", request=request, response=response)
+
+
+def test_a_refusal_stops_the_worker_and_marks_no_incident_failed(monkeypatch):
+    """No credits, a wrong token or a rate limit will refuse the next incident too. Recording a failure
+    for each would use up every incident's two attempts in a minute, and a later run could never retry."""
+    provider = _Counting(_refused())
+    second = {**INCIDENT, "incident_id": uuid.UUID(int=2)}
+    conn = RecordingConnection()
+    monkeypatch.setattr(repository, "list_eligible", lambda conn, **kwargs: [INCIDENT, second])
+    with pytest.raises(ProviderRefused):
+        shadow.process_once(ReasoningEngine(provider), conn, shadow.Settings(mode="shadow"), emit=lambda _: None)
+    assert provider.attempts == 1  # the second incident was never tried
+    assert conn.events() == []  # and nothing, not even a failure, was recorded
+    assert conn.incident_writes() == []
+    assert conn.rollbacks >= 1
+
+
+def test_a_dry_run_stops_on_a_refusal_too(monkeypatch):
+    provider = _Counting(_refused(429))
+    conn = RecordingConnection()
+    monkeypatch.setattr(repository, "list_eligible", lambda conn, **kwargs: [INCIDENT, INCIDENT])
+    with pytest.raises(ProviderRefused):
+        shadow.process_once(
+            ReasoningEngine(provider), conn, shadow.Settings(mode="shadow"), dry_run=True, emit=lambda _: None
+        )
+    assert provider.attempts == 1
+
+
+def test_once_says_why_it_stopped_and_exits_with_4(monkeypatch, capsys):
+    monkeypatch.setenv("INCIDENTGPT_REASONING", "shadow")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
+    monkeypatch.setenv("INCIDENTGPT_LLM_PROVIDER", "lovable")
+    monkeypatch.setenv("INCIDENTGPT_REASONING_PROXY_TOKEN", "t")
+    monkeypatch.setattr(shadow.psycopg, "connect", lambda url: RecordingConnection())
+    monkeypatch.setattr(shadow, "build_engine", lambda settings: (ReasoningEngine(_Counting(_refused())), 25))
+    monkeypatch.setattr(repository, "list_eligible", lambda conn, **kwargs: [INCIDENT])
+    assert shadow.main(["--once"]) == 4
+    err = capsys.readouterr().err
+    assert "out of credits" in err and "no incident was marked failed" in err
 
 
 def test_the_read_transaction_ends_before_the_model_runs(monkeypatch):

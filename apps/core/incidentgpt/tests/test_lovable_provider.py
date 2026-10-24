@@ -22,6 +22,7 @@ from incidentgpt.reasoning.provider import (
     LOVABLE_TOKEN_ENV,
     OpenAICompatibleProvider,
     ProviderConfigError,
+    ProviderRefused,
 )
 
 TOOLS = [
@@ -278,6 +279,29 @@ def test_an_error_status_is_an_httpx_error_that_names_the_status_and_body_but_no
     message = str(caught.value)
     assert str(status) in message and "out of credits" in message
     assert "secret-token" not in message
+
+
+@pytest.mark.parametrize("status", [401, 402, 403, 429])
+def test_a_refusal_that_is_not_about_one_request_is_marked_as_such(status):
+    """A wrong token, no credits or a rate limit will refuse the next request too. The worker stops on
+    these instead of marking every incident failed (two failures end an incident's retries for good)."""
+    def handler(request):
+        return httpx.Response(status, json={"error": "refused"})
+
+    with pytest.raises(ProviderRefused) as caught:
+        _provider(handler).complete("s", [{"role": "user", "content": "go"}], [])
+    assert isinstance(caught.value, httpx.HTTPStatusError)  # a replay still records it as a failed request
+    assert caught.value.response.status_code == status
+
+
+@pytest.mark.parametrize("status", [400, 404, 500, 502])
+def test_other_errors_are_failures_of_that_request_only(status):
+    def handler(request):
+        return httpx.Response(status, json={"error": "broken"})
+
+    with pytest.raises(httpx.HTTPStatusError) as caught:
+        _provider(handler).complete("s", [{"role": "user", "content": "go"}], [])
+    assert not isinstance(caught.value, ProviderRefused)
 
 
 # --- wiring into the worker ----------------------------------------------------------------

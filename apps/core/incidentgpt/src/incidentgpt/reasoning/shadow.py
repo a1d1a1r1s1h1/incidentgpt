@@ -42,6 +42,8 @@ logger = logging.getLogger(__name__)
 MODE_ENV = "INCIDENTGPT_REASONING"
 CONFIGURATION = "full"
 PROVIDERS = ("ollama", "claude", "lovable")
+# How long the polling worker waits after the provider refuses (no credits, wrong token, rate limit).
+REFUSED_BACKOFF_SECONDS = 300
 
 
 @dataclasses.dataclass(frozen=True)
@@ -224,6 +226,12 @@ def process_once(
                 continue
             repository.record_shadow(conn, incident_id, payload)
             conn.commit()
+        except providers.ProviderRefused:
+            # A wrong token, no credits or a rate limit: the next incident will be refused the same way,
+            # and a failure event for each would use up every incident's two attempts. Record nothing and
+            # let the caller decide when to try again.
+            conn.rollback()
+            raise
         except Exception as error:  # a model server that is down must not stop the worker
             logger.exception("shadow reasoning failed for incident %s", incident_id)
             if dry_run:
@@ -257,6 +265,11 @@ def run_loop(
                 conn = connection_factory()
             process_once(engine, conn, settings)
             conn.commit()
+        except providers.ProviderRefused as refusal:
+            # Nothing was recorded; wait much longer than a poll before asking the provider again.
+            logger.error("the model provider refused (%s); pausing %d s", refusal, REFUSED_BACKOFF_SECONDS)
+            time.sleep(REFUSED_BACKOFF_SECONDS)
+            continue
         except Exception:
             logger.exception("shadow reasoning poll failed, will reconnect")
             if conn is not None:
@@ -313,8 +326,16 @@ def main(argv: list[str] | None = None) -> int:
         + (" (dry run: nothing is written)" if args.dry_run else "")
     )
     if args.once or args.dry_run:
-        with psycopg.connect(database_url) as conn:
-            attempted = process_once(engine, conn, settings, dry_run=args.dry_run)
+        try:
+            with psycopg.connect(database_url) as conn:
+                attempted = process_once(engine, conn, settings, dry_run=args.dry_run)
+        except providers.ProviderRefused as refusal:
+            print(
+                f"Stopped: the model provider refused the request ({refusal}); no incident was marked "
+                "failed, so fix that and run again.",
+                file=sys.stderr,
+            )
+            return 4
         print(f"{attempted} incident(s) attempted.")
         return 0
     run_loop(engine, lambda: psycopg.connect(database_url), settings)

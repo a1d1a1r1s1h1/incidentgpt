@@ -301,6 +301,18 @@ class ProviderConfigError(RuntimeError):
     missing token fails every trial the same way and must stop the run."""
 
 
+class ProviderRefused(httpx.HTTPStatusError):
+    """The gateway refused a request for a reason that is not about that request: a wrong token or
+    forbidden (401, 403), out of credits (402), or rate limited (429). The next request will be refused
+    the same way, so the shadow worker stops on it and records nothing, instead of marking every
+    incident failed (two failures end an incident's retries for good). It is still an HTTPStatusError, so
+    a replay records it as a failed request, which the next run retries."""
+
+
+# Statuses that mean "stop", not "this request was bad".
+REFUSED_STATUSES = frozenset({401, 402, 403, 429})
+
+
 def _without_additional_properties(schema: Any) -> Any:
     """A copy of a JSON schema with `additionalProperties` removed at every depth. Gemini's
     function-schema dialect has no such keyword and the engine validates tool input itself."""
@@ -481,7 +493,8 @@ class OpenAICompatibleProvider:
         if response.status_code >= 400:
             # raise_for_status() drops the body, and the proxy's body says what went wrong (out of
             # credits, a model that does not exist). It never contains the token.
-            raise httpx.HTTPStatusError(
+            error_type = ProviderRefused if response.status_code in REFUSED_STATUSES else httpx.HTTPStatusError
+            raise error_type(
                 f"{response.status_code} from the reasoning proxy: {response.text[:300]}",
                 request=response.request,
                 response=response,

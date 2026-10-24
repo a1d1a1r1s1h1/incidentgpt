@@ -207,6 +207,20 @@ $env:INCIDENTGPT_LLM_PROVIDER = 'lovable'
 .venv/Scripts/python -m evaluation.cli replay full --provider lovable --replay-dir apps/evaluation/replay_trials_lovable
 ```
 
+**Lighting the past incidents.** The graph's RAG and LLM cards are lit per incident: one the worker has not
+reasoned about shows "not wired". To give every converged incident without a result one, newest first (about
+200 so far; an incident that already has a result is never redone):
+
+```powershell
+$env:INCIDENTGPT_LLM_PROVIDER = 'lovable'
+$env:INCIDENTGPT_REASONING_LOOKBACK_MINUTES = '100000'   # about 70 days
+$env:INCIDENTGPT_REASONING_BATCH = '250'
+.\scripts\hosted\shadow-worker.ps1 -Once
+```
+
+Run a handful first (`BATCH` of 5) and look at the time and credits. If the credits run out or the token is
+wrong, it stops with exit code 4 and records nothing, so run it again once that is fixed.
+
 A replay needs its own `--replay-dir`: results from another model are refused, not mixed. To go back to Ollama,
 clear `INCIDENTGPT_LLM_PROVIDER`; to switch the route off, delete the Lovable secret (it then answers 503).
 
