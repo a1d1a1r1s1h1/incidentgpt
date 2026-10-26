@@ -4,6 +4,9 @@ testpaths = [
     "apps/watcher/tests",
     "apps/evaluation/tests",
 ]
+markers = [
+    "db: needs a real Postgres with pgvector (INCIDENTGPT_TEST_ADMIN_URL); skipped without it",
+]
 
 [tool.ruff]
 line-length = 100
