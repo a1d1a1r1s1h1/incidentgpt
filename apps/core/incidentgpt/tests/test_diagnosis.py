@@ -212,6 +212,12 @@ def test_from_row_matches_from_incident():
     assert diagnosis.from_row(row, mode="ai") == diagnosis.from_incident(incident, mode="ai")
 
 
+def test_from_row_falls_back_to_the_diagnosis_alias_when_rules_category_is_absent():
+    # Rows from before the raw columns existed carry only the `diagnosis` alias (the rules' category).
+    row = {"diagnosis": "memory_exhaustion", "decision": "candidate", "enrichment_ticks": 4}
+    assert diagnosis.from_row(row, mode="rules").category == "memory_exhaustion"
+
+
 def test_from_row_without_a_decision_has_no_rules_conclusion():
     row = {"ai_diagnosis": None, "rules_category": None, "decision": None, "enrichment_ticks": 1}
     assert diagnosis.from_row(row, mode="rules").state == "pending"

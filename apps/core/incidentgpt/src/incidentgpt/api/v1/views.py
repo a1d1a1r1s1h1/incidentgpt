@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from incidentgpt import diagnosis as effective
 from incidentgpt import narrative, pipeline, triage
 from incidentgpt.api.v1 import schemas
 
@@ -39,7 +40,7 @@ def _stage_for_list_row(row: dict[str, Any]) -> str:
         {
             "status": row.get("status"),
             "remediation_plan": row.get("remediation_plan"),
-            "diagnosis": None,
+            "diagnosis": row.get("ai_diagnosis"),
             "correlation_result": {"decision": row["decision"]} if row.get("decision") else None,
             "evidence_summary": None,
             "enrichment_ticks": row.get("enrichment_ticks") or 0,
@@ -51,6 +52,7 @@ def summary_from_row(row: dict[str, Any], *, state: str, aged_out: bool) -> sche
     """One entry of detector.repository.list_incidents (optionally
     collapsed by triage.deduplicate_incidents)."""
     decision = row.get("decision")
+    eff = effective.from_row(row)
     return schemas.IncidentSummary(
         incident_id=row["incident_id"],
         status=row["status"],
@@ -69,6 +71,10 @@ def summary_from_row(row: dict[str, Any], *, state: str, aged_out: bool) -> sche
         pipeline_version=row.get("pipeline_version"),
         pipeline_stage=_stage_for_list_row(row),
         enrichment_ticks=row.get("enrichment_ticks") or 0,
+        diagnosis_state=eff.state,
+        diagnosis_category=eff.category,
+        diagnosis_source=eff.source,
+        diagnosis_label=eff.label,
     )
 
 
@@ -79,6 +85,7 @@ def _summary_from_record(incident: dict[str, Any], now: datetime.datetime) -> sc
         [{"status": incident.get("status"), "detected_at": incident["detected_at"]}], now=now
     )
     decision = correlation.get("decision")
+    eff = effective.from_incident(incident)
     return schemas.IncidentSummary(
         incident_id=incident["incident_id"],
         status=incident["status"],
@@ -97,6 +104,10 @@ def _summary_from_record(incident: dict[str, Any], now: datetime.datetime) -> sc
         pipeline_version=correlation.get("correlation_version"),
         pipeline_stage=triage.pipeline_stage(incident),
         enrichment_ticks=incident.get("enrichment_ticks") or 0,
+        diagnosis_state=eff.state,
+        diagnosis_category=eff.category,
+        diagnosis_source=eff.source,
+        diagnosis_label=eff.label,
     )
 
 
@@ -188,6 +199,24 @@ def _shadow(event: dict[str, Any] | None) -> schemas.ShadowReasoning | None:
     )
 
 
+def _effective_view(eff: effective.EffectiveDiagnosis) -> schemas.EffectiveDiagnosisView:
+    return schemas.EffectiveDiagnosisView(
+        state=eff.state,
+        source=eff.source,
+        label=eff.label,
+        category=eff.category,
+        proposed_cause=eff.proposed_cause,
+        explanation=eff.explanation,
+        confidence=eff.confidence,
+        model=eff.model,
+        grounded=eff.grounded,
+        fallback_reason=eff.fallback_reason,
+        similar_cases=list(eff.similar_cases),
+        cases_unavailable=eff.cases_unavailable,
+        generated_at=_when(eff.generated_at),
+    )
+
+
 def detail_from_record(
     incident: dict[str, Any],
     *,
@@ -204,7 +233,8 @@ def detail_from_record(
     """
     scope = incident.get("scope")
     correlation = incident.get("correlation_result")
-    story = narrative.summarise(scope, incident.get("evidence_summary"), correlation)
+    eff = effective.from_incident(incident)
+    story = narrative.summarise(scope, incident.get("evidence_summary"), correlation, eff)
     snapshot_id = incident.get("evidence_snapshot_id")
     return schemas.IncidentDetail(
         summary=_summary_from_record(incident, now),
@@ -236,6 +266,7 @@ def detail_from_record(
             contradictions=story["contradictions"],
         ),
         diagnosis=incident.get("diagnosis"),
+        effective_diagnosis=_effective_view(eff),
         remediation=_remediation(incident, recent_attempts),
         shadow=_shadow(shadow),
         snapshot=schemas.Snapshot(

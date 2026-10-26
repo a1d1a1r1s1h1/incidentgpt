@@ -97,6 +97,163 @@
         "title": "DeploymentCounts",
         "type": "object"
       },
+      "EffectiveDiagnosisView": {
+        "additionalProperties": false,
+        "description": "What the diagnosis of this incident is, and who made it (ADR-010).\n\n`pending`: no conclusion yet (gathering evidence, or the AI is reasoning). `diagnosed`: `category` is a\ncause the planner can act on. `proposed`: the AI named a cause outside the taxonomy (`proposed_cause`),\nshown and never planned from. `abstained`: nobody named a cause. `source` is `ai` when the AI decided\nand `rules` otherwise; a `rules` result after the AI failed carries a `fallback_reason` and says so in\n`label`.",
+        "properties": {
+          "cases_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cases Unavailable"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai_failed",
+                  "ungrounded",
+                  "timeout"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "grounded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounded"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "proposed_cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Cause"
+          },
+          "similar_cases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Cases",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "rules",
+              "ai"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "diagnosed",
+              "proposed",
+              "abstained"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "source",
+          "label",
+          "category",
+          "proposed_cause",
+          "explanation",
+          "confidence",
+          "model",
+          "grounded",
+          "fallback_reason",
+          "similar_cases",
+          "cases_unavailable",
+          "generated_at"
+        ],
+        "title": "EffectiveDiagnosisView",
+        "type": "object"
+      },
       "EvidenceFeature": {
         "additionalProperties": false,
         "properties": {
@@ -226,6 +383,9 @@
             ],
             "title": "Diagnosis"
           },
+          "effective_diagnosis": {
+            "$ref": "#/components/schemas/EffectiveDiagnosisView"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/EvidenceFeature"
@@ -261,6 +421,15 @@
               }
             ]
           },
+          "seen_before": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Before"
+          },
           "shadow": {
             "anyOf": [
               {
@@ -293,6 +462,7 @@
           "evidence_pointers",
           "narrative",
           "diagnosis",
+          "effective_diagnosis",
           "remediation",
           "shadow",
           "snapshot"
@@ -432,6 +602,39 @@
             "title": "Detected At",
             "type": "string"
           },
+          "diagnosis_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis Category"
+          },
+          "diagnosis_label": {
+            "title": "Diagnosis Label",
+            "type": "string"
+          },
+          "diagnosis_source": {
+            "enum": [
+              "rules",
+              "ai"
+            ],
+            "title": "Diagnosis Source",
+            "type": "string"
+          },
+          "diagnosis_state": {
+            "enum": [
+              "pending",
+              "diagnosed",
+              "proposed",
+              "abstained"
+            ],
+            "title": "Diagnosis State",
+            "type": "string"
+          },
           "enrichment_ticks": {
             "title": "Enrichment Ticks",
             "type": "integer"
@@ -543,7 +746,11 @@
           "abstained",
           "pipeline_version",
           "pipeline_stage",
-          "enrichment_ticks"
+          "enrichment_ticks",
+          "diagnosis_state",
+          "diagnosis_category",
+          "diagnosis_source",
+          "diagnosis_label"
         ],
         "title": "IncidentSummary",
         "type": "object"

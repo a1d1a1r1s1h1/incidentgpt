@@ -161,9 +161,9 @@ def from_row(row: Mapping[str, Any], *, mode: str | None = None) -> EffectiveDia
     """From a list row (`detector.repository.list_incidents`), which carries the rules' conclusion as
     two columns instead of the whole `correlation_result`."""
     decision = row.get("decision")
-    correlation = (
-        {"top_category": row.get("rules_category"), "decision": decision} if decision else None
-    )
+    # Rows from before the raw columns existed carry only the `diagnosis` alias (the rules' category).
+    rules_category = row["rules_category"] if "rules_category" in row else row.get("diagnosis")
+    correlation = {"top_category": rules_category, "decision": decision} if decision else None
     return effective_diagnosis(
         mode=mode if mode is not None else diagnosis_mode(),
         ai=row.get("ai_diagnosis"),
