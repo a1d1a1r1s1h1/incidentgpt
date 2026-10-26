@@ -25,7 +25,8 @@ param(
 )
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$token = $env:INCIDENTGPT_REASONING_PROXY_TOKEN
+# This window's variable first; else the one saved for the user, so a terminal opened before it was saved works.
+$token = if ($env:INCIDENTGPT_REASONING_PROXY_TOKEN) { $env:INCIDENTGPT_REASONING_PROXY_TOKEN } else { [Environment]::GetEnvironmentVariable('INCIDENTGPT_REASONING_PROXY_TOKEN', 'User') }
 if (-not $token) {
   Write-Host 'INCIDENTGPT_REASONING_PROXY_TOKEN is not set in this window. Set it first (docs/hosted-frontend.md, "Gemini Flash through the Lovable gateway").' -ForegroundColor Red
   exit 2

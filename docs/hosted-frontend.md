@@ -174,11 +174,14 @@ first: **incident evidence leaves the laptop for Lovable and Google**, and each 
 
 Set it up once (in your own terminal; do not paste the token anywhere else, or into a chat):
 
-1. Make a token and keep it on the clipboard:
+1. Make a token (48 random hex characters from the operating system's cryptographic generator) and keep it on
+   the clipboard:
 
    ```powershell
-   -join ((48..57) + (97..122) | Get-Random -Count 40 | ForEach-Object { [char]$_ }) | Set-Clipboard
+   $b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { '{0:x2}' -f $_ }) | Set-Clipboard
    ```
+
+   (Not `Get-Random`: it is not a cryptographic generator, and over a 36-character set `-Count 40` gives only 36.)
 
 2. In Lovable, add the **server secret** `INCIDENTGPT_REASONING_PROXY_TOKEN` and paste it (the same place as
    `INCIDENTGPT_API_URL`). Not a `VITE_` variable.
