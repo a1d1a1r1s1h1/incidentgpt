@@ -37,11 +37,14 @@ import httpx
 import psycopg
 
 from incidentgpt import diagnosis
+from incidentgpt.memory import cases as case_text
+from incidentgpt.memory import recall
+from incidentgpt.rag import retrieval as rag_retrieval
 from incidentgpt.rag.corpus import load_corpus
 from incidentgpt.rag.embeddings import HashingEmbedder
 from incidentgpt.rag.retrieval import KnowledgeIndex
 from incidentgpt.reasoning import provider as providers
-from incidentgpt.reasoning import records, repository
+from incidentgpt.reasoning import prompt, records, repository
 from incidentgpt.reasoning.engine import ReasoningEngine
 
 logger = logging.getLogger(__name__)
@@ -194,11 +197,18 @@ def reason_about(
     *,
     now: datetime.datetime | None = None,
     mode: str = "shadow",
+    case_context: prompt.CaseContext | None = None,
 ) -> dict[str, Any]:
-    """Run the engine on one eligible incident and return the event payload. Writes nothing."""
+    """Run the engine on one eligible incident and return the event payload. Writes nothing.
+
+    `case_context` is what the incident memory offered the model (ADR-011); the caller reads it, because
+    it needs the database and this function does not."""
     started = time.monotonic()
     result = engine.reason(
-        incident["scope"], incident["evidence_summary"], incident["correlation_result"]
+        incident["scope"],
+        incident["evidence_summary"],
+        incident["correlation_result"],
+        case_context=case_context,
     )
     correlation = incident["correlation_result"] or {}
     return {
@@ -214,6 +224,56 @@ def reason_about(
         },
         "result": result,
     }
+
+
+_CASE_EMBEDDER = HashingEmbedder()
+
+
+def recall_case_context(conn: psycopg.Connection, incident: Mapping[str, Any]) -> prompt.CaseContext:
+    """What the incident memory offers the model for this incident (ADR-011): the pattern's record and a few
+    similar past cases, bounded by the moment the incident was detected (the as-of rule).
+
+    The rules' leading categories narrow the search, as they do the runbook retrieval. **It never raises**: if
+    the past cannot be read, the context says so (`unavailable`, and the prompt says it too) and the diagnosis
+    goes ahead without it, instead of failing or passing for an empty history. The reads run in their own
+    transaction, which has ended when this returns, so no model call ever holds it open.
+    """
+    as_of = incident["detected_at"]
+    stamp = as_of.isoformat()
+    scope = incident.get("scope") or {}
+    namespace, workload = scope.get("namespace"), scope.get("deployment")
+    correlation = incident.get("correlation_result")
+    categories = rag_retrieval.leading_categories(correlation)
+    if not namespace or not workload or not categories:
+        return prompt.CaseContext(prompt.format_case_context(None, []), (), None, stamp, 0)
+    try:
+        with conn.transaction():
+            pattern = recall.seen_before_as_of(
+                conn, namespace=namespace, workload=workload, category=categories[0], as_of=as_of
+            )
+            found = recall.similar_cases(
+                conn,
+                namespace=namespace,
+                workload=workload,
+                categories=categories,
+                as_of=as_of,
+                query_vector=_CASE_EMBEDDER.embed(
+                    rag_retrieval.build_query(incident.get("evidence_summary"), correlation)
+                ),
+            )
+    except Exception as error:
+        reason = case_text.sanitize_text(f"{type(error).__name__}: {error}")
+        logger.exception("reading the past for incident %s failed", incident.get("incident_id"))
+        return prompt.CaseContext(
+            prompt.format_case_context(None, [], unavailable=reason), (), reason, stamp, 0
+        )
+    return prompt.CaseContext(
+        section=prompt.format_case_context(pattern, found),
+        case_ids=tuple(item.case.case_id for item in found),
+        unavailable=None,
+        as_of=stamp,
+        available=pattern.attempts if pattern is not None else 0,
+    )
 
 
 def _rules_category(incident: Mapping[str, Any]) -> str | None:
@@ -251,7 +311,8 @@ def process_once(
     for incident in incidents:
         incident_id = incident["incident_id"]
         try:
-            payload = reason_about(engine, incident, mode=settings.mode)
+            case_context = recall_case_context(conn, incident)
+            payload = reason_about(engine, incident, mode=settings.mode, case_context=case_context)
             if dry_run:
                 shown: dict[str, Any] = {"incident_id": str(incident_id), **payload}
                 if settings.writes_diagnosis:

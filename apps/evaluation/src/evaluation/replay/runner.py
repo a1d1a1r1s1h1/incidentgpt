@@ -28,6 +28,7 @@ def replay_trial(
     configuration: str,
     *,
     reasoning_engine: Any | None = None,
+    case_context_for: configurations.CaseContextFor | None = None,
 ) -> dict[str, Any]:
     """Raises FileNotFoundError (propagated from the loader, or raised
     directly when the trial never had a snapshot at all -- an
@@ -44,7 +45,11 @@ def replay_trial(
     snapshot = loader.load_snapshot(loader.snapshot_path(snapshots_dir, snapshot_id))
 
     outcome = configurations.run(
-        configuration, snapshot.scope, snapshot.evidence_summary, reasoning_engine=reasoning_engine
+        configuration,
+        snapshot.scope,
+        snapshot.evidence_summary,
+        reasoning_engine=reasoning_engine,
+        case_context_for=case_context_for,
     )
 
     ground_truth = trial_record["ground_truth"]
@@ -76,12 +81,28 @@ def replay_trial(
             "configuration": configuration,
             "correlation_version": outcome["correlation_result"].get("correlation_version")
             or trial_record.get("pipeline", {}).get("correlation_version"),
+            "case_library": _case_library(configuration, outcome, case_context_for),
         },
         "correlation_result": outcome["correlation_result"],
         "diagnosis": outcome.get("diagnosis"),
         "excluded": outcome["not_run"],
         "excluded_reason": outcome.get("reason"),
         "scoring": scored,
+    }
+
+
+def _case_library(
+    configuration: str, outcome: dict[str, Any], case_context_for: configurations.CaseContextFor | None
+) -> dict[str, Any]:
+    """Whether the incident memory was in play for this record and what it offered (ADR-011), so a result
+    with memory and its ablation can never be mistaken for each other."""
+    cases = (outcome.get("diagnosis") or {}).get("cases") or {}
+    return {
+        "memory": configuration == configurations.FULL and case_context_for is not None,
+        "offered": list(cases.get("offered") or []),
+        "unavailable": cases.get("unavailable"),
+        "as_of": cases.get("as_of"),
+        "available": cases.get("available") or 0,
     }
 
 
@@ -120,6 +141,7 @@ def replay_all(
     *,
     reasoning_engine: Any | None = None,
     output_dir: pathlib.Path | None = None,
+    case_context_for: configurations.CaseContextFor | None = None,
 ) -> list[dict[str, Any]]:
     """Replays every locally recorded trial. A trial whose snapshot is
     missing locally, or whose LLM provider request fails outright (a
@@ -149,7 +171,11 @@ def replay_all(
 
         try:
             record = replay_trial(
-                trial_record, snapshots_dir, configuration, reasoning_engine=reasoning_engine
+                trial_record,
+                snapshots_dir,
+                configuration,
+                reasoning_engine=reasoning_engine,
+                case_context_for=case_context_for,
             )
         except FileNotFoundError as error:
             record = _excluded_record(trial_record, configuration, str(error))

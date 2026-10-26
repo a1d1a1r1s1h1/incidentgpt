@@ -110,7 +110,11 @@ def _knowledge_index_for(configuration: str):
     HashingEmbedder is deterministic and dependency-free -- no
     external embedding API, so this costs nothing extra whichever
     provider is doing the reasoning."""
-    if configuration not in (replay_configurations.LLM_RAG, replay_configurations.FULL):
+    if configuration not in (
+        replay_configurations.LLM_RAG,
+        replay_configurations.FULL,
+        replay_configurations.FULL_NO_MEMORY,
+    ):
         return None
     from incidentgpt.rag.corpus import load_corpus
     from incidentgpt.rag.embeddings import HashingEmbedder

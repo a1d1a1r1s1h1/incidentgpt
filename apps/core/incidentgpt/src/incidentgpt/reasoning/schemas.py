@@ -89,6 +89,15 @@ SUBMIT_DIAGNOSIS_TOOL: dict[str, Any] = {
                 "type": "string",
                 "description": "Brief explanation tying the cited evidence to the diagnosis.",
             },
+            # Optional (not in `required`): only a model that was shown past incidents has anything to say.
+            "similar_cases": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    "Ids of the past incidents, from the Past incidents section, that informed your answer. "
+                    "Leave empty if none did. A past incident is history, never evidence about this one."
+                ),
+            },
         },
     },
 }

@@ -19,6 +19,7 @@ once, rather than trusted to every caller remembering to check for it.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Any
 
 from incidentgpt.reasoning.schemas import SUBMIT_DIAGNOSIS_TOOL
@@ -43,6 +44,21 @@ def find_hallucinated_citations(
     return fabricated
 
 
+def find_unoffered_cases(
+    diagnosis: dict[str, Any], offered_case_ids: Collection[str] | None
+) -> list[str]:
+    """Past cases the model named that it was never shown (ADR-011). Checked only when the caller says what
+    was offered, and only if the model named any: `similar_cases` is optional."""
+    if offered_case_ids is None:
+        return []
+    offered = set(offered_case_ids)
+    named: list[str] = []
+    for case_id in diagnosis.get("similar_cases") or []:
+        if case_id not in offered and case_id not in named:
+            named.append(case_id)
+    return named
+
+
 def requires_supporting_evidence(diagnosis: dict[str, Any]) -> bool:
     """A non-abstaining diagnosis has to point at something.
 
@@ -54,12 +70,21 @@ def requires_supporting_evidence(diagnosis: dict[str, Any]) -> bool:
     return not (diagnosis.get("supporting_evidence") or [])
 
 
-def validate(diagnosis: dict[str, Any], allowed_refs: list[str] | set[str]) -> dict[str, Any]:
+def validate(
+    diagnosis: dict[str, Any],
+    allowed_refs: list[str] | set[str],
+    *,
+    offered_case_ids: Collection[str] | None = None,
+) -> dict[str, Any]:
     """Returns a verdict; never raises. The caller decides what to do
-    with an ungrounded answer (retry, or record it as such)."""
+    with an ungrounded answer (retry, or record it as such).
+
+    `offered_case_ids` is the past cases the model was shown (ADR-011); naming one it was not shown is a
+    problem, like citing evidence that does not exist. None means the caller does not check."""
     fabricated = find_hallucinated_citations(diagnosis, allowed_refs)
     unsupported = requires_supporting_evidence(diagnosis)
     missing = find_missing_required_fields(diagnosis)
+    unoffered = find_unoffered_cases(diagnosis, offered_case_ids)
 
     problems = []
     if missing:
@@ -70,9 +95,12 @@ def validate(diagnosis: dict[str, Any], allowed_refs: list[str] | set[str]) -> d
         )
     if unsupported:
         problems.append("gave a diagnosis without citing any supporting evidence")
+    if unoffered:
+        problems.append("named past case ids that were not offered: " + ", ".join(unoffered))
 
     return {
         "grounded": not problems,
+        "unoffered_cases": unoffered,
         "hallucinated_refs": fabricated,
         "unsupported_diagnosis": unsupported,
         "missing_fields": missing,
