@@ -41,7 +41,7 @@ def settle_unanswered(
     horizon = datetime.timedelta(minutes=lookback_minutes, seconds=deadline)
     settled = 0
     for row in rows:
-        reason = "not_run" if now - row["detected_at"] > horizon else "timeout"
+        reason: diagnosis.FallbackReason = "not_run" if now - row["detected_at"] > horizon else "timeout"
         rules_category = (row.get("correlation_result") or {}).get("top_category")
         record = records.fallback_record(reason, rules_category=rules_category, now=now)
         plan = records.plan_for(record, row.get("scope"), row.get("evidence_summary"))

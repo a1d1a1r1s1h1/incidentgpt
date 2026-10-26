@@ -229,7 +229,7 @@ class EffectiveDiagnosisView(ApiModel):
     confidence: float | None
     model: str | None
     grounded: bool | None
-    fallback_reason: Literal["ai_failed", "ungrounded", "timeout"] | None
+    fallback_reason: Literal["ai_failed", "ungrounded", "timeout", "not_run"] | None
     similar_cases: list[str]
     cases_unavailable: str | None
     generated_at: datetime.datetime | None

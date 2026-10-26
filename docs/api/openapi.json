@@ -151,7 +151,8 @@
                 "enum": [
                   "ai_failed",
                   "ungrounded",
-                  "timeout"
+                  "timeout",
+                  "not_run"
                 ],
                 "type": "string"
               },
