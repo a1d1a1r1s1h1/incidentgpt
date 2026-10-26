@@ -75,6 +75,21 @@ def chaos_resource_name(experiment_id: str, suffix: str) -> str:
     return f"{slug}-{suffix}"
 
 
+def case_library_record(eff: diagnosis.EffectiveDiagnosis) -> dict[str, Any]:
+    """Whether the incident memory was in front of the model for this trial, and what it was shown (ADR-011),
+    in the same shape as a replay record's, so a result with memory and one without cannot be mistaken for
+    each other. The rules never read the memory, so a rules diagnosis (including a fallback to the rules
+    after the AI failed) says it was not in play."""
+    cases = eff.cases or {}
+    return {
+        "memory": eff.source == "ai",
+        "offered": list(cases.get("offered") or []),
+        "unavailable": cases.get("unavailable"),
+        "as_of": cases.get("as_of"),
+        "available": int(cases.get("available") or 0),
+    }
+
+
 def pipeline_record(
     eff: diagnosis.EffectiveDiagnosis, *, mode: str, correlation_result: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -96,6 +111,7 @@ def pipeline_record(
         "model": model or None,
         "correlation_version": correlation.get("correlation_version"),
         "abstain_threshold": correlation.get("abstain_threshold"),
+        "case_library": case_library_record(eff),
     }
 
 

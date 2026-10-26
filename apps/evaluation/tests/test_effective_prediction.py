@@ -116,6 +116,8 @@ def test_rules_mode_trial_record_is_rules_only_and_unchanged(monkeypatch, tmp_pa
         "model": None,
         "correlation_version": "1.2",
         "abstain_threshold": 0.35,
+        # The rules never read the incident memory, so the gate's rules_only trials say it was not in play.
+        "case_library": {"memory": False, "offered": [], "unavailable": None, "as_of": None, "available": 0},
     }
     assert record["scoring"]["outcome"] == "PASS"
     assert record["correlation_result"] == RULES
@@ -143,6 +145,40 @@ def test_ai_mode_trial_record_says_full_with_model(monkeypatch, tmp_path):
     assert pipeline["diagnosis_label"] == "AI diagnosis" and pipeline["fallback_reason"] is None
     assert record["scoring"]["outcome"] == "PASS"
     assert record["correlation_result"] == RULES  # the rules' own conclusion is still recorded
+
+
+def test_trial_record_states_case_library_in_ai_mode(monkeypatch, tmp_path):
+    """A trial the AI diagnosed with the incident memory in front of it says so, and which cases it was shown,
+    so a result with memory is never mistaken for one without (ADR-011)."""
+    cases = {"offered": ["a:1", "b:2"], "unavailable": None, "as_of": "2026-10-26T19:00:00+00:00", "available": 8}
+    record = trial(monkeypatch, tmp_path, [incident(ai_record(cases=cases))], mode="ai")
+    assert record["pipeline"]["case_library"] == {
+        "memory": True,
+        "offered": ["a:1", "b:2"],
+        "unavailable": None,
+        "as_of": "2026-10-26T19:00:00+00:00",
+        "available": 8,
+    }
+
+
+def test_trial_record_says_when_the_past_could_not_be_read(monkeypatch, tmp_path):
+    cases = {"offered": [], "unavailable": "OperationalError: connection lost", "as_of": "2026-10-26T19:00:00+00:00", "available": 0}
+    record = trial(monkeypatch, tmp_path, [incident(ai_record(cases=cases))], mode="ai")
+    library = record["pipeline"]["case_library"]
+    assert library["memory"] is True and library["unavailable"] == "OperationalError: connection lost"
+
+
+def test_trial_record_case_library_empty_in_rules_mode(monkeypatch, tmp_path):
+    record = trial(monkeypatch, tmp_path, [incident()])
+    assert record["pipeline"]["case_library"] == {
+        "memory": False, "offered": [], "unavailable": None, "as_of": None, "available": 0,
+    }
+
+
+def test_a_fallback_to_the_rules_did_not_use_the_memory(monkeypatch, tmp_path):
+    fallback = ai_record(status="fallback", fallback_reason="timeout", grounded=False)
+    record = trial(monkeypatch, tmp_path, [incident(fallback)], mode="ai")
+    assert record["pipeline"]["case_library"]["memory"] is False
 
 
 def test_ai_fallback_is_recorded_as_rules_source_with_reason(monkeypatch, tmp_path):

@@ -61,6 +61,9 @@ class EffectiveDiagnosis:
     similar_cases: tuple[str, ...] = ()
     cases_unavailable: str | None = None
     generated_at: str | None = None
+    # What the incident memory offered the model (ADR-011): `offered` case ids, `unavailable`, `as_of`,
+    # `available`. None for the rules' diagnosis and for a record from before the memory existed.
+    cases: dict[str, Any] | None = None
 
 
 def diagnosis_mode(env: Mapping[str, str] | None = None) -> Literal["rules", "ai"]:
@@ -124,6 +127,7 @@ def _from_ai_record(ai: Any, correlation: Mapping[str, Any] | None) -> Effective
         "similar_cases": tuple(str(case) for case in record.get("similar_cases") or ()),
         "cases_unavailable": _text(record.get("cases_unavailable")),
         "generated_at": _text(record.get("generated_at")),
+        "cases": dict(record["cases"]) if isinstance(record.get("cases"), Mapping) else None,
     }
     if status == "diagnosed" and category:
         return EffectiveDiagnosis("diagnosed", "ai", LABEL_AI, category=category, **shared)

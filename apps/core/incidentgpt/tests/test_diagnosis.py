@@ -132,6 +132,13 @@ def test_ai_record_carries_case_provenance():
     assert result.cases_unavailable == "recall failed: boom"
 
 
+def test_ai_record_carries_what_the_memory_offered():
+    cases = {"offered": ["a:1"], "unavailable": None, "as_of": "2026-10-26T19:00:00+00:00", "available": 8}
+    assert decide(ai=ai_record(cases=cases)).cases == cases
+    assert decide(ai=ai_record()).cases is None  # a record from before the memory has no such section
+    assert decide(ai=ai_record(cases="not a mapping")).cases is None
+
+
 # --- fallbacks --------------------------------------------------------------------------------
 
 
