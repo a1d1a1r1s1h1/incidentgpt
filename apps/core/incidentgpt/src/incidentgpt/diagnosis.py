@@ -31,13 +31,17 @@ LABEL_AI_PROPOSES = "AI proposes"
 LABEL_AI_ABSTAINED = "AI abstained"
 LABEL_FALLBACK_UNAVAILABLE = "rules (AI unavailable)"
 LABEL_FALLBACK_UNGROUNDED = "rules (AI answer ungrounded)"
+LABEL_FALLBACK_NOT_RUN = "rules (AI did not run)"
 LABEL_PENDING_AI = "the AI is reasoning"
 LABEL_PENDING_EVIDENCE = "gathering evidence"
 
 State = Literal["pending", "diagnosed", "proposed", "abstained"]
 Source = Literal["rules", "ai"]
-FallbackReason = Literal["ai_failed", "ungrounded", "timeout"]
-_FALLBACK_REASONS: tuple[FallbackReason, ...] = ("ai_failed", "ungrounded", "timeout")
+# ai_failed: the model errored twice. ungrounded: its answer failed the grounding check. timeout: nobody
+# answered in time. not_run: the incident predates the AI being switched on (or its lookback), so no AI
+# was ever going to look at it.
+FallbackReason = Literal["ai_failed", "ungrounded", "timeout", "not_run"]
+_FALLBACK_REASONS: tuple[FallbackReason, ...] = ("ai_failed", "ungrounded", "timeout", "not_run")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -87,7 +91,9 @@ def _from_rules(
 
 
 def _fallback_label(reason: FallbackReason) -> str:
-    return LABEL_FALLBACK_UNGROUNDED if reason == "ungrounded" else LABEL_FALLBACK_UNAVAILABLE
+    if reason == "ungrounded":
+        return LABEL_FALLBACK_UNGROUNDED
+    return LABEL_FALLBACK_NOT_RUN if reason == "not_run" else LABEL_FALLBACK_UNAVAILABLE
 
 
 def _from_ai_record(ai: Any, correlation: Mapping[str, Any] | None) -> EffectiveDiagnosis:

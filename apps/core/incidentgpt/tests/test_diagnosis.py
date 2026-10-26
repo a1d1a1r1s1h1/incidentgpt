@@ -160,6 +160,15 @@ def test_fallback_ungrounded_is_rules_ungrounded_label():
     )
 
 
+def test_fallback_not_run_says_the_ai_did_not_run():
+    # History from before the AI was switched on: never "still reasoning", never "unavailable".
+    result = decide(ai=fallback("not_run"))
+    assert (result.source, result.label, result.fallback_reason, result.category) == (
+        "rules", diagnosis.LABEL_FALLBACK_NOT_RUN, "not_run", "memory_exhaustion"
+    )
+    assert diagnosis.LABEL_FALLBACK_NOT_RUN == "rules (AI did not run)"
+
+
 def test_fallback_with_rules_abstained_is_abstained():
     result = decide(ai=fallback("timeout", category=None), correlation=RULES_ABSTAINED)
     assert (result.state, result.source, result.category) == ("abstained", "rules", None)

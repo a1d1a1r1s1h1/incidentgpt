@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 import psycopg
 
-from incidentgpt import diagnosis
+from incidentgpt import diagnosis, diagnosis_settle
 from incidentgpt.context import builder, repository
 from incidentgpt.context.builder import ContextClients
 from incidentgpt.correlation import engine as correlation_engine
@@ -160,6 +160,13 @@ def worker_loop(
                 conn = connection_factory()
 
             process_due_enrichments(clients, conn)
+            # In ai mode, settle incidents the AI never answered to the rules (ADR-010). Its own handler:
+            # a failure here must not cost the enrichment ticks above, nor kill the worker.
+            try:
+                diagnosis_settle.settle_unanswered(conn, now=datetime.datetime.now(datetime.UTC))
+            except Exception:
+                logger.exception("settling unanswered diagnoses failed")
+                conn.rollback()
             # End the transaction each cycle so the connection doesn't
             # sit idle-in-transaction between polls (which pins a
             # snapshot and holds back vacuum).
