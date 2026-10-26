@@ -589,6 +589,10 @@ def with_effective_diagnosis(
                 "diagnosis_state": eff.state,
                 "diagnosis_source": eff.source,
                 "diagnosis_label": eff.label,
+                # The model's own confidence, only when the model made the diagnosis; never the rules' score.
+                "reasoning_confidence": (
+                    eff.confidence if eff.source == "ai" else row.get("reasoning_confidence")
+                ),
             }
         )
     return out
