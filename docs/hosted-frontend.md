@@ -165,6 +165,68 @@ If the app still says "not connected", the tunnel's own counters tell you whethe
 `curl.exe http://127.0.0.1:20241/metrics | findstr total_requests` stays at 0 until the hosted app reaches it,
 which means the address in Lovable is not the live one or it has not been published since.
 
+## Gemini Flash through the Lovable gateway (optional, ADR-009)
+
+The shadow worker and the replay harness can use Lovable's Gemini Flash instead of a local Ollama model: no GPU,
+no model to keep running, and it works over ordinary HTTPS. The laptop calls the Lovable app's `/api/reason`
+route with a shared token, and that route holds the gateway key. Read [ADR-009](adr/009-gemini-through-the-lovable-gateway.md)
+first: **incident evidence leaves the laptop for Lovable and Google**, and each call spends Lovable AI credits.
+
+Set it up once (in your own terminal; do not paste the token anywhere else, or into a chat):
+
+1. Make a token (48 random hex characters from the operating system's cryptographic generator) and keep it on
+   the clipboard:
+
+   ```powershell
+   $b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { '{0:x2}' -f $_ }) | Set-Clipboard
+   ```
+
+   (Not `Get-Random`: it is not a cryptographic generator, and over a 36-character set `-Count 40` gives only 36.)
+
+2. In Lovable, add the **server secret** `INCIDENTGPT_REASONING_PROXY_TOKEN` and paste it (the same place as
+   `INCIDENTGPT_API_URL`). Not a `VITE_` variable.
+3. Merge the frontend pull request that adds `/api/reason` (`feat/reasoning-proxy` in `incident-helper-ai`) and
+   **publish**.
+4. Put the same token in your terminal's environment. For this window only:
+   `$env:INCIDENTGPT_REASONING_PROXY_TOKEN = (Get-Clipboard)`. To keep it for new windows:
+   `[Environment]::SetEnvironmentVariable('INCIDENTGPT_REASONING_PROXY_TOKEN', (Get-Clipboard), 'User')`.
+5. Check it. This sends only a fixed test prompt, nothing about an incident:
+
+   ```powershell
+   .\scripts\hosted\check-reasoning-proxy.ps1
+   ```
+
+   All three lines should say PASS. The first lists the Gemini models the gateway really has; if
+   `google/gemini-3.8-flash` is not among them, use one that is (`INCIDENTGPT_LLM_MODEL`, or `--lovable-model`).
+
+Then use it:
+
+```powershell
+$env:INCIDENTGPT_LLM_PROVIDER = 'lovable'
+.\scripts\hosted\shadow-worker.ps1 -Once          # reason about the newest eligible incidents, then exit
+```
+
+```bash
+.venv/Scripts/python -m evaluation.cli replay full --provider lovable --replay-dir apps/evaluation/replay_trials_lovable
+```
+
+**Lighting the past incidents.** The graph's RAG and LLM cards are lit per incident: one the worker has not
+reasoned about shows "not wired". To give every converged incident without a result one, newest first (about
+200 so far; an incident that already has a result is never redone):
+
+```powershell
+$env:INCIDENTGPT_LLM_PROVIDER = 'lovable'
+$env:INCIDENTGPT_REASONING_LOOKBACK_MINUTES = '100000'   # about 70 days
+$env:INCIDENTGPT_REASONING_BATCH = '250'
+.\scripts\hosted\shadow-worker.ps1 -Once
+```
+
+Run a handful first (`BATCH` of 5) and look at the time and credits. If the credits run out or the token is
+wrong, it stops with exit code 4 and records nothing, so run it again once that is fixed.
+
+A replay needs its own `--replay-dir`: results from another model are refused, not mixed. To go back to Ollama,
+clear `INCIDENTGPT_LLM_PROVIDER`; to switch the route off, delete the Lovable secret (it then answers 503).
+
 ## When something is off
 
 The hosted app shows a state, never demo data:

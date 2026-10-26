@@ -41,7 +41,9 @@ logger = logging.getLogger(__name__)
 
 MODE_ENV = "INCIDENTGPT_REASONING"
 CONFIGURATION = "full"
-PROVIDERS = ("ollama", "claude")
+PROVIDERS = ("ollama", "claude", "lovable")
+# How long the polling worker waits after the provider refuses (no credits, wrong token, rate limit).
+REFUSED_BACKOFF_SECONDS = 300
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,6 +52,8 @@ class Settings:
     provider: str = "ollama"
     model: str | None = None
     ollama_url: str = providers.DEFAULT_OLLAMA_URL
+    # The Lovable app's /api/reason proxy (ADR-009); only read when provider is "lovable".
+    lovable_url: str = providers.DEFAULT_LOVABLE_URL
     # Run from the repository root; the runbook corpus is knowledge/runbooks/<category>/runbook.md.
     knowledge_dir: pathlib.Path = pathlib.Path("knowledge/runbooks")
     poll_seconds: int = 15
@@ -68,7 +72,11 @@ class Settings:
     def model_name(self) -> str:
         if self.model:
             return self.model
-        return providers.DEFAULT_OLLAMA_MODEL if self.provider == "ollama" else providers.DEFAULT_MODEL
+        defaults = {
+            "ollama": providers.DEFAULT_OLLAMA_MODEL,
+            "lovable": providers.DEFAULT_LOVABLE_MODEL,
+        }
+        return defaults.get(self.provider, providers.DEFAULT_MODEL)
 
 
 def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
@@ -99,6 +107,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         provider=provider,
         model=(env.get("INCIDENTGPT_LLM_MODEL") or "").strip() or None,
         ollama_url=(env.get("INCIDENTGPT_OLLAMA_URL") or defaults.ollama_url).strip(),
+        lovable_url=(env.get("INCIDENTGPT_LOVABLE_URL") or defaults.lovable_url).strip(),
         knowledge_dir=pathlib.Path(env.get("INCIDENTGPT_KNOWLEDGE_DIR") or defaults.knowledge_dir),
         poll_seconds=_positive_int(env, "INCIDENTGPT_REASONING_POLL_SECONDS", defaults.poll_seconds),
         lookback_minutes=_positive_int(
@@ -116,6 +125,12 @@ def build_provider(settings: Settings) -> providers.LLMProvider:
         return providers.OllamaProvider(
             model=settings.model_name,
             base_url=settings.ollama_url,
+            timeout_seconds=float(settings.llm_timeout_seconds),
+        )
+    if settings.provider == "lovable":
+        return providers.OpenAICompatibleProvider(
+            model=settings.model_name,
+            base_url=settings.lovable_url,
             timeout_seconds=float(settings.llm_timeout_seconds),
         )
     return providers.ClaudeProvider(model=settings.model_name)
@@ -211,6 +226,12 @@ def process_once(
                 continue
             repository.record_shadow(conn, incident_id, payload)
             conn.commit()
+        except providers.ProviderRefused:
+            # A wrong token, no credits or a rate limit: the next incident will be refused the same way,
+            # and a failure event for each would use up every incident's two attempts. Record nothing and
+            # let the caller decide when to try again.
+            conn.rollback()
+            raise
         except Exception as error:  # a model server that is down must not stop the worker
             logger.exception("shadow reasoning failed for incident %s", incident_id)
             if dry_run:
@@ -244,6 +265,11 @@ def run_loop(
                 conn = connection_factory()
             process_once(engine, conn, settings)
             conn.commit()
+        except providers.ProviderRefused as refusal:
+            # Nothing was recorded; wait much longer than a poll before asking the provider again.
+            logger.error("the model provider refused (%s); pausing %d s", refusal, REFUSED_BACKOFF_SECONDS)
+            time.sleep(REFUSED_BACKOFF_SECONDS)
+            continue
         except Exception:
             logger.exception("shadow reasoning poll failed, will reconnect")
             if conn is not None:
@@ -285,6 +311,13 @@ def main(argv: list[str] | None = None) -> int:
         if problem:
             print(problem, file=sys.stderr)
             return 3
+    if settings.provider == "lovable" and not os.environ.get(providers.LOVABLE_TOKEN_ENV, "").strip():
+        print(
+            f"{providers.LOVABLE_TOKEN_ENV} is not set: it is the shared secret of the Lovable app's "
+            "/api/reason route (docs/adr/009-gemini-through-the-lovable-gateway.md).",
+            file=sys.stderr,
+        )
+        return 3
 
     engine, chunk_count = build_engine(settings)
     print(
@@ -293,8 +326,16 @@ def main(argv: list[str] | None = None) -> int:
         + (" (dry run: nothing is written)" if args.dry_run else "")
     )
     if args.once or args.dry_run:
-        with psycopg.connect(database_url) as conn:
-            attempted = process_once(engine, conn, settings, dry_run=args.dry_run)
+        try:
+            with psycopg.connect(database_url) as conn:
+                attempted = process_once(engine, conn, settings, dry_run=args.dry_run)
+        except providers.ProviderRefused as refusal:
+            print(
+                f"Stopped: the model provider refused the request ({refusal}); no incident was marked "
+                "failed, so fix that and run again.",
+                file=sys.stderr,
+            )
+            return 4
         print(f"{attempted} incident(s) attempted.")
         return 0
     run_loop(engine, lambda: psycopg.connect(database_url), settings)

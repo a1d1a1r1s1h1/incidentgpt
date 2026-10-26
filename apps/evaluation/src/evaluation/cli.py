@@ -169,19 +169,27 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("--replay-dir", type=pathlib.Path, default=DEFAULT_REPLAY_DIR)
     replay.add_argument(
         "--provider",
-        choices=("none", "claude", "ollama"),
+        choices=("none", "claude", "ollama", "lovable"),
         default="none",
         help="'claude' constructs a real Anthropic provider for the LLM-based "
         "configurations -- requires credentials and will make live API calls, "
         "one per replayed trial. 'ollama' talks to a locally running Ollama "
         "server -- free, no credentials, needs `ollama serve` up and the model "
-        "already pulled. 'none' (default) runs rules_only for real and records "
+        "already pulled. 'lovable' calls Gemini Flash through the Lovable app's "
+        "/api/reason route (ADR-009): needs INCIDENTGPT_REASONING_PROXY_TOKEN, sends "
+        "each trial's evidence to Lovable and Google, and uses Lovable AI credits. "
+        "'none' (default) runs rules_only for real and records "
         "every LLM-based configuration as excluded rather than guessing.",
     )
     replay.add_argument(
         "--ollama-model",
         default="qwen2.5:7b-instruct",
         help="model tag to use when --provider ollama (default: qwen2.5:7b-instruct)",
+    )
+    replay.add_argument(
+        "--lovable-model",
+        default="google/gemini-3.8-flash",
+        help="model to pin when --provider lovable (default: google/gemini-3.8-flash)",
     )
 
     compare = subparsers.add_parser(
@@ -247,6 +255,18 @@ def main(argv: list[str] | None = None) -> int:
                 # has been observed to time out mid-run on this hardware
                 # once a turn's context gets long enough.
                 OllamaProvider(model=args.ollama_model, timeout_seconds=900.0),
+                knowledge_index=_knowledge_index_for(args.configuration),
+            )
+        elif args.provider == "lovable":
+            # Fast (seconds a trial, no GPU), but each trial's evidence leaves the machine for
+            # Lovable and Google, and each call spends Lovable AI credits. The shared token is read
+            # when the first call is made, so a missing one stops the run before any trial is
+            # recorded (ProviderConfigError is not an httpx error, so it is not swallowed as one).
+            from incidentgpt.reasoning.engine import ReasoningEngine
+            from incidentgpt.reasoning.provider import OpenAICompatibleProvider
+
+            reasoning_engine = ReasoningEngine(
+                OpenAICompatibleProvider(model=args.lovable_model),
                 knowledge_index=_knowledge_index_for(args.configuration),
             )
 
