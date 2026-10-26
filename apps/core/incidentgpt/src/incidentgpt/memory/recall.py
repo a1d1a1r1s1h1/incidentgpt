@@ -175,7 +175,11 @@ def seen_before_as_of(
     return _build(total["occurrences"], total["last_seen"], action_rows, recent)
 
 
-def _recalled(row: Mapping[str, Any], workload: str, query_vector: Sequence[float]) -> RecalledCase:
+def recalled_from_row(
+    row: Mapping[str, Any], workload: str = "", query_vector: Sequence[float] = ()
+) -> RecalledCase:
+    """A row of `repository.CASE_SELECT` as a RecalledCase. `workload` and `query_vector` only matter for
+    ranking (the same-workload flag and the similarity); an export passes neither."""
     embedding = json.loads(row["embedding"])
     record = cases.CaseRecord(
         case_id=row["case_id"],
@@ -242,7 +246,7 @@ def similar_cases(
             """,
             (namespace, list(categories), as_of, workload, CANDIDATE_LIMIT),
         )
-        found = [_recalled(row, workload, query_vector) for row in cursor.fetchall()]
+        found = [recalled_from_row(row, workload, query_vector) for row in cursor.fetchall()]
     found.sort(
         key=lambda item: (
             not item.same_workload,

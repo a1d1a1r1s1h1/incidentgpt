@@ -8,7 +8,7 @@ attempts.
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import psycopg
@@ -61,6 +61,25 @@ def insert_case(conn: psycopg.Connection, record: CaseRecord) -> bool:
         ),
     )
     return cursor.rowcount == 1
+
+
+CASE_SELECT = """
+    SELECT case_id, incident_id, source_event_id, namespace, workload, diagnosed_as, diagnosis_source,
+           model, outcome, action, detected_at, concluded_at, time_to_first_diagnosis_s,
+           time_to_resolution_s, evidence_digest, timeline, summary, embedding::text AS embedding,
+           embedder, schema_version, confirmation, confirmed_as, reviewed, lesson, disputed, dispute_reason
+    FROM incident_cases
+"""
+EXPORT_BATCH = 200
+
+
+def all_cases(conn: psycopg.Connection) -> Iterator[dict[str, Any]]:
+    """Every case, oldest first, streamed from the database in batches (a server-side cursor), so an export
+    of a large history never holds it all in memory."""
+    with conn.cursor(name="export_cases", row_factory=dict_row) as cursor:
+        cursor.itersize = EXPORT_BATCH
+        cursor.execute(CASE_SELECT + " ORDER BY concluded_at, case_id")
+        yield from cursor
 
 
 def first_case_for_incident(conn: psycopg.Connection, incident_id: str, case_id: str) -> bool:
