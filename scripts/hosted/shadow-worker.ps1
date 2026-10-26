@@ -57,6 +57,12 @@ function Wake-Ollama {
   }
   throw 'Ollama did not start within a minute.'
 }
+# The Lovable proxy token: this window's variable, else the one saved for the user (a terminal opened before it
+# was saved does not have it).
+if ($env:INCIDENTGPT_LLM_PROVIDER -eq 'lovable' -and -not $env:INCIDENTGPT_REASONING_PROXY_TOKEN) {
+  $saved = [Environment]::GetEnvironmentVariable('INCIDENTGPT_REASONING_PROXY_TOKEN', 'User')
+  if ($saved) { $env:INCIDENTGPT_REASONING_PROXY_TOKEN = $saved }
+}
 # Only when Ollama is the provider (the default). With INCIDENTGPT_LLM_PROVIDER=lovable (ADR-009) the model
 # runs in the cloud and nothing local needs waking.
 if (-not $env:INCIDENTGPT_LLM_PROVIDER -or $env:INCIDENTGPT_LLM_PROVIDER -eq 'ollama') { Wake-Ollama }
