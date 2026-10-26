@@ -194,6 +194,8 @@ Retrieval and an LLM can run beside the pipeline
 API field and the worker was started for the first time, so on the hosted graph the **RAG Retrieval** and
 **LLM Reasoning** cards show the model's run for the incidents the worker has processed.
 
+- **What to say about it, where the code is, and what the numbers show:**
+  [m2-demo-ai-layer-talking-points.md](m2-demo-ai-layer-talking-points.md).
 - **It does not change the gate.** The worker only appends a `reasoning_shadow` event. The diagnosis, the
   status and the plan are the rules'; `pipeline.configuration` is still `rules_only`, and the trial files
   do not contain it.
