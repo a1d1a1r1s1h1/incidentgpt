@@ -1,8 +1,39 @@
 {
-  "correlation_result": null,
-  "diagnosis": null,
-  "excluded": true,
-  "excluded_reason": "no evidence_summary.json in Z:\\IncidentGPT\\datasets\\snapshots\\EVT-86ecd767-6837-43b8-b2c1-a21598ab4cdf-v1",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_category": "memory_exhaustion"
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "dependency_outage",
+    "contradictory_evidence": [],
+    "decision": "confirm_candidate",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": false,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The OOM kill event and restart spike strongly indicate memory exhaustion as the primary cause of the issue.",
+    "reasoning_confidence": 0.8,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": "memory_exhaustion",
+    "supporting_evidence": [
+      "k8s_resource_event:2088",
+      "k8s_resource_event:2087"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
   "ground_truth": {
     "acceptable_labels": [
       "memory_exhaustion"
@@ -11,14 +42,21 @@
     "taxonomy_status": "known"
   },
   "pipeline": {
-    "configuration": "rules_llm"
+    "configuration": "rules_llm",
+    "correlation_version": "1.2"
   },
   "replay_of": {
     "evidence_snapshot_id": "EVT-86ecd767-6837-43b8-b2c1-a21598ab4cdf-v1",
     "original_configuration": "rules_only",
     "trial_id": "TRIAL-0103"
   },
-  "replayed_at": "2026-10-01T23:23:01.328454+00:00",
-  "scoring": null,
+  "replayed_at": "2026-10-22T23:59:34.616998+00:00",
+  "scoring": {
+    "abstained": false,
+    "false_positive": false,
+    "outcome": "PASS",
+    "predicted_category": "memory_exhaustion",
+    "rca_correct": true
+  },
   "trial_id": "REPLAY-TRIAL-0103-rules_llm"
 }

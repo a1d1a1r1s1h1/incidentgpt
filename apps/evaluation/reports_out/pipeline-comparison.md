@@ -4,7 +4,7 @@ Every configuration is scored against the same ground truth via `scoring.trial.s
 
 | Configuration | Source | Version | Trials | Pass rate | 95% Wilson interval |
 |---|---|---|---|---|---|
-| llm_only (replay) | replay | - | 47 | 17.0% | [0.089, 0.301] |
-| rules_llm (replay) | replay | - | 47 | 72.3% | [0.582, 0.831] |
-| rules_only | live | 1.2 | 16 | 93.8% | [0.717, 0.989] |
-| rules_only (replay) | replay | - | 47 | 83.0% | [0.699, 0.911] |
+| llm_only (replay) | replay | - | 50 | 16.0% | [0.083, 0.285] |
+| rules_llm (replay) | replay | - | 50 | 72.0% | [0.583, 0.825] |
+| rules_only | live | 1.2 | 18 | 94.4% | [0.742, 0.990] |
+| rules_only (replay) | replay | - | 50 | 84.0% | [0.715, 0.917] |

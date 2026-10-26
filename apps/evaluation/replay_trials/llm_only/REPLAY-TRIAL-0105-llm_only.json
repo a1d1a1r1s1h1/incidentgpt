@@ -1,0 +1,63 @@
+{
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_category": null
+  },
+  "diagnosis": {
+    "alternative_hypothesis": "High Memory Pressure",
+    "contradictory_evidence": [],
+    "decision": "abstain",
+    "evidence_calls": 0,
+    "grounding": {
+      "grounded": true,
+      "hallucinated_refs": [],
+      "missing_fields": [],
+      "problems": [],
+      "unsupported_diagnosis": false
+    },
+    "needs_more_data": true,
+    "prompt_version": "1.0",
+    "provider": {
+      "model": "qwen2.5:7b-instruct",
+      "name": "ollama"
+    },
+    "rationale": "The evidence suggests resource contention due to high CPU throttling and low CPU usage ratio, but there is some uncertainty regarding the primary cause. More data is needed to fully rule out other potential issues such as high memory pressure or application code issues.",
+    "reasoning_confidence": 0.7,
+    "retrieval": {
+      "enabled": false
+    },
+    "selected_hypothesis": null,
+    "supporting_evidence": [
+      "prometheus:cpu_throttled_pct",
+      "prometheus:cpu_usage_ratio",
+      "tempo:c5674c6e5cd249637d41d3b887bf1855"
+    ]
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "ground_truth": {
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ],
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known"
+  },
+  "pipeline": {
+    "configuration": "llm_only",
+    "correlation_version": "1.2"
+  },
+  "replay_of": {
+    "evidence_snapshot_id": "EVT-6d5e883c-2b1c-4284-81e2-6a861790affe-v1",
+    "original_configuration": "rules_only",
+    "trial_id": "TRIAL-0105"
+  },
+  "replayed_at": "2026-10-22T23:52:30.640895+00:00",
+  "scoring": {
+    "abstained": true,
+    "false_positive": false,
+    "outcome": "ABSTAINED",
+    "predicted_category": null,
+    "rca_correct": false
+  },
+  "trial_id": "REPLAY-TRIAL-0105-llm_only"
+}
