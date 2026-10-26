@@ -51,6 +51,9 @@ See the Build Order in the design spec for what remains.
   experiments, replay, scoring, reports)
 - `knowledge/runbooks/` — hand-authored, versioned runbooks per
   failure category (RAG corpus source)
+- `knowledge/incidents/` — a generated, read-only export of the incident cases (what happened, the fix, how it
+  turned out), written from the database by `scripts/export_cases.py`; the cases themselves live in Postgres
+  (ADR-011) and are not edited here
 - `faults/` — Chaos Mesh experiment definitions and scripted faults
 - `infra/` — Kubernetes/Helm manifests and observability stack config
 - `docs/adr/` — architecture decision records

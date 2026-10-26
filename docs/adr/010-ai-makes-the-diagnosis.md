@@ -112,3 +112,23 @@ rehearsed (rules diagnose, the AI beside them).
 - Gemini's tool-calling and the grounding check on live incidents are proven on 201 backfilled incidents (200
   grounded) but not yet inside a live run.
 - Credit exhaustion mid-demo: falls back to the rules, labelled.
+
+## Amendments
+Found while building it (2026-10-26). The decisions above stand.
+
+### Amendment 1: history is `rules (AI did not run)`, never "the AI is reasoning"
+Switching to `ai` mode would otherwise show every incident from before it as pending for ever, or label it
+"unavailable", which would be untrue. Core's settle sweep writes a fallback with reason `not_run`, labelled
+**rules (AI did not run)**, for any incident, of any status, detected longer ago than the worker's lookback plus
+the deadline. It never changes a stored plan that a person has acted on (the plan is rewritten only while
+`remediation_outcome IS NULL AND status = 'open'`).
+
+### Amendment 2: events and the stored record
+A diagnosis the AI decided is appended as a `diagnosed` event and a fallback as `diagnosis_fallback`; the shadow
+event is still appended in `ai` mode, because the graph's cards read it. The stored record is schema 1 (see
+`reasoning/records.py`) and also carries the incident memory's provenance (`cases`, `similar_cases`, ADR-011).
+
+### Amendment 3: both settings must agree
+`INCIDENTGPT_DIAGNOSIS_MODE=ai` is read by Core and by the worker, and the worker also needs
+`INCIDENTGPT_REASONING=ai`. It refuses to start unless both are set, because a worker that writes diagnoses Core
+ignores would look like a working AI and be nothing of the kind.

@@ -416,6 +416,37 @@ What an incident shows, and what the label means:
 The first write of `incidents.diagnosis` wins, so a late answer never changes a diagnosis a person may be looking
 at. The stored plan follows the diagnosis only while nobody has approved, rejected or executed anything.
 
+### Incident memory (ADR-011)
+
+Every approval that fails or is verified, and every rejection, becomes a **case** in Postgres, and recurrences are
+recalled: the incident page says how many times a problem like it was seen before, what was tried, and how it
+turned out ([ADR-011](adr/011-incident-memory.md)). It is **always on: there is no switch**, because a switch
+could be used to leave an incident out. Apply the tables once with `python infra/postgres/migrate.py` (the
+migration is additive; nothing existing is altered), then roll Core out (section 7).
+
+- A case is written in the same transaction as the outcome. If writing it fails, the outcome still commits, a
+  `case_write_failed` event says so, and Core's loop writes the case on a later pass.
+- The **as-of** rule: an incident only ever recalls cases that concluded before it was detected, so a replay of an
+  old trial sees what the system knew then. An active incident reads a rollup (one key lookup); a concluded one
+  reads an indexed aggregate bounded by its detection time.
+- Facts are immutable (a database trigger refuses to change them) and a case is never deleted. A person can only
+  add judgement, and each act is logged with who did it. A disputed case stays visible and counted, labelled.
+  (Someone who owns the database can still alter rows directly; the guards stop the application and casual
+  paths, they are not tamper-proofing.)
+
+```bash
+python scripts/backfill_cases.py                      # write any missing case; prints how many still have none (expected 0)
+python scripts/cases.py confirm CASE_ID memory_exhaustion --ground-truth --actor NAME
+python scripts/cases.py review CASE_ID --actor NAME   # mark reviewed (a lesson reaches the AI only once reviewed)
+python scripts/cases.py lesson CASE_ID "TEXT" --actor NAME
+python scripts/cases.py dispute CASE_ID "REASON" --actor NAME
+python scripts/export_cases.py --out knowledge/incidents   # a generated, read-only copy as Markdown
+```
+
+All need `DATABASE_URL` (the Postgres forward). The exported files are regenerated from the database, marked "do
+not edit", and never read back. Evaluation records state whether the memory was in play (`pipeline.case_library`),
+and the offline replay has a `full_no_memory` configuration as the baseline for measuring what the memory adds.
+
 ## Tearing down
 
 ```bash

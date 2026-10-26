@@ -244,6 +244,26 @@ and close the worker window. Incidents the AI already diagnosed keep their label
 rules' diagnosis exactly as before. (`kubectl apply -f apps/core/incidentgpt/k8s/` also resets Core to rules,
 because the manifest does not set the variable.)
 
+## Incident memory ([ADR-011](../adr/011-incident-memory.md)): the "Seen before" line
+
+Once an incident is scoped, its page (and `GET /api/v1/incidents/{id}`) can say how often a problem like it was
+seen before, what was tried and how it turned out, for example "Seen before: 3 times, restart_pod verified 3 of
+3, usually resolved in about 3 minutes". It needs no AI, so it appears before any model has answered and in rules
+mode too. It is always on; there is no switch.
+
+**It will often say "No similar past incident", and that is true.** A case is written when an operator approves,
+rejects or verifies a plan through the console. The 54 recorded trials were never worked that way, and most of the
+incidents in the database aged out untouched, so the library starts nearly empty. The Wednesday rehearsal is what
+fills it with real history: inject, **approve and verify** (each incident approved and verified becomes a case), and a
+second injection of the same fault then shows "Seen before". To record that the cause was the injected one, run
+`python scripts/cases.py confirm CASE_ID memory_exhaustion --ground-truth --actor NAME`. Before the demo run
+`python scripts/backfill_cases.py` and check it ends "0 concluding event(s) still have none".
+
+Say plainly what it is: a record of what happened before, not proof that this incident is the same. A past fix that
+worked does not confirm that its diagnosis was right (a restart clears many unrelated conditions), which is why a
+case says how its diagnosis was confirmed. The AI is shown the same history inside a section that calls it history,
+and a case it names but was not shown is treated like a citation that does not exist.
+
 ## If something goes wrong
 
 - **No incident after about 60 s:** `kubectl -n incidentgpt get pods`, then `curl localhost:8000/health`.

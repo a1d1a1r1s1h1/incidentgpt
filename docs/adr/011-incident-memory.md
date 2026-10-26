@@ -126,3 +126,43 @@ Tuesday midday, this moves to after the demonstration; nothing is redone.
 - The first live runs have few cases, so the seen-before line will mostly say there is no past incident until
   the backfill has run.
 - Lexical retrieval misses paraphrases; structured matching limits the damage.
+
+## Amendments
+Found while building it (2026-10-26). The decisions above stand. These say what the system does where it
+differs from, or adds to, the text as approved.
+
+### Amendment 1: one case per concluding attempt, not per incident
+`approve` is not gated on the incident's status, so an incident can fail and later be fixed, and a case's facts
+are immutable. Each concluding event (a rejection, a verification that passed or failed, an execution that did
+not apply) is therefore its own case, keyed `<incident_id>:<event_id>`. A pattern's `occurrences` counts
+incidents; its per-action counters count attempts. A case is written for a concluding event and for nothing
+else: an incident that nobody approved, rejected or verified has no case, which is why the library fills from
+incidents an operator actually works (see the runbook).
+
+### Amendment 2: the seen-before line is read with the page
+It is looked up when the incident is read, not stored on each enrichment tick: the same behaviour with no extra
+write path. It appears as soon as the incident is scoped and has a leading category, before any model answers,
+and in `rules` mode. An active incident reads the rollup; a concluded one counts only what concluded before it
+was detected (the as-of rule), so its own outcome is never "before". A failure to read the past is returned as
+`unavailable`, never as an empty history.
+
+### Amendment 3: the average time to resolve, not the median
+The average is exact and incremental over verified attempts (a running sum and count), where a median is neither.
+The example cases come from an indexed query, not a stored list. The harness does not auto-confirm trials
+(trials never conclude a remediation); a rehearsal incident's cause is confirmed as `ground_truth` with
+`scripts/cases.py confirm`. A verified fix does not confirm a diagnosis, because a restart clears many unrelated
+conditions, so confirmation is a separate, named act.
+
+### Amendment 4: reconciling, and how a failing write is retried
+Core's enrichment loop reconciles every pass, in its own error handler so it cannot cost the enrichment ticks.
+A partial index on the concluding event types keeps that query a short scan however many other events
+accumulate. A concluding event whose case failed to write is retried after 10 minutes, not every pass, so a
+permanent fault cannot append `case_write_failed` events for ever; `missing_concluding_events(include_backed_off=True)`
+is the honest count for a health check, and `scripts/backfill_cases.py` prints it (expected: 0).
+
+### Amendment 5: trial and replay records state the case library
+Both carry `pipeline.case_library` (`memory`, `offered`, `unavailable`, `as_of`, `available`). In a live trial
+`memory` is true exactly when the AI made the diagnosis; a `rules_only` trial, and a fallback to the rules,
+say false. The offline ablation `full_no_memory` exists, but the replay command is not yet wired to a live case
+source, so until it is, `full` replayed from the command line has no memory either. Wiring it needs a mapping
+from a trial to the moment it was detected, and is a small follow-up, not part of this change.
