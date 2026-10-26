@@ -251,10 +251,13 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         output_dir = args.replay_dir / args.configuration
-        records = replay_runner.replay_all(
-            args.trials_dir, args.snapshots_dir, args.configuration,
-            reasoning_engine=reasoning_engine, output_dir=output_dir,
-        )
+        try:
+            records = replay_runner.replay_all(
+                args.trials_dir, args.snapshots_dir, args.configuration,
+                reasoning_engine=reasoning_engine, output_dir=output_dir,
+            )
+        except replay_runner.ProviderMismatch as error:
+            raise SystemExit(f"refusing to continue: {error}")
         for record in records:
             if record["excluded"]:
                 print(f"{record['trial_id']}: EXCLUDED ({record['excluded_reason']})")

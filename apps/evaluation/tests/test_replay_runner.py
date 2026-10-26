@@ -200,6 +200,218 @@ def test_a_provider_timeout_excludes_that_trial_without_aborting_the_run(tmp_pat
         assert record["scoring"] is None
 
 
+# --- resume: which stored records may be reused --------------------------
+
+
+class _Provider:
+    def __init__(self, name, model):
+        self.name, self.model = name, model
+
+
+class _Engine:
+    """A working engine that says which provider produced its diagnosis,
+    as the real ReasoningEngine does."""
+
+    def __init__(self, name="ollama", model="qwen2.5:7b-instruct"):
+        self.provider = _Provider(name, model)
+        self.calls = 0
+
+    def reason(self, scope, evidence_summary, correlation_result):
+        self.calls += 1
+        return {
+            "decision": "confirm_candidate",
+            "selected_hypothesis": "memory_exhaustion",
+            "provider": {"name": self.provider.name, "model": self.provider.model},
+        }
+
+
+def _one_trial(tmp_path, trial=MEMORY_TRIAL):
+    (tmp_path / "trials").mkdir(exist_ok=True)
+    (tmp_path / "trials" / f"{trial['trial_id']}.json").write_text(
+        json.dumps(trial), encoding="utf-8"
+    )
+    output_dir = tmp_path / "out"
+    output_dir.mkdir(exist_ok=True)
+    return output_dir
+
+
+def _seed(output_dir, configuration, record):
+    name = f"REPLAY-TRIAL-0001-{configuration}.json"
+    (output_dir / name).write_text(json.dumps(record), encoding="utf-8")
+
+
+def test_a_trial_excluded_for_a_missing_snapshot_is_replayed_once_the_snapshot_exists(tmp_path):
+    """TRIAL-0103 was recorded as excluded while its snapshot was still
+    inside the cluster. Copying the snapshot over did not help: resume
+    reused the stale exclusion, so the trial stayed out of the numbers
+    with nothing to say why."""
+    output_dir = _one_trial(tmp_path)
+    _seed(output_dir, "rules_only", {
+        "trial_id": "REPLAY-TRIAL-0001-rules_only", "replay_of": {"trial_id": "TRIAL-0001"},
+        "excluded": True, "excluded_reason": "no evidence_summary.json in somewhere",
+        "scoring": None,
+    })
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+
+    (record,) = runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.RULES_ONLY, output_dir=output_dir
+    )
+
+    assert record["excluded"] is False
+    assert record["scoring"]["outcome"] == "PASS"
+
+
+def test_a_trial_that_failed_on_the_provider_is_tried_again_on_resume(tmp_path):
+    """A request failing is not a result. A laptop that slept mid-call
+    recorded 'timed out' for a trial, and every later run kept it."""
+    output_dir = _one_trial(tmp_path)
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+        reasoning_engine=_TimingOutEngine(), output_dir=output_dir,
+    )
+
+    engine = _Engine()
+    (record,) = runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+        reasoning_engine=engine, output_dir=output_dir,
+    )
+
+    assert engine.calls == 1
+    assert record["excluded"] is False
+
+
+def test_a_trial_that_never_had_a_snapshot_stays_excluded_without_being_retried(tmp_path):
+    """Six live trials abstained and so never froze a snapshot. That is
+    permanent, and re-deciding it on every run would only repeat it."""
+    abstained = {**MEMORY_TRIAL, "evidence_snapshot_id": None}
+    output_dir = _one_trial(tmp_path, abstained)
+    marker = {
+        "trial_id": "REPLAY-TRIAL-0001-llm_only", "replay_of": {"trial_id": "TRIAL-0001"},
+        "excluded": True, "excluded_reason": "TRIAL-0001 has no evidence_snapshot_id -- marker",
+        "diagnosis": None, "scoring": None,
+    }
+    _seed(output_dir, "llm_only", marker)
+
+    (record,) = runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+        reasoning_engine=_Engine("anthropic", "claude-opus-5"), output_dir=output_dir,
+    )
+
+    assert record["excluded_reason"].endswith("marker")
+
+
+def _scored_by(name, model):
+    return {
+        "trial_id": "REPLAY-TRIAL-0001-llm_only", "replay_of": {"trial_id": "TRIAL-0001"},
+        "excluded": False, "scoring": {"outcome": "PASS"},
+        "diagnosis": {"provider": {"name": name, "model": model}},
+    }
+
+
+def test_a_result_from_another_provider_is_never_reused_as_this_providers(tmp_path):
+    """Records are named by trial and configuration alone. Without this,
+    replaying with Claude into the folder holding the local model's
+    results would load those and report them as Claude's -- the whole
+    ablation quietly describing the wrong model."""
+    output_dir = _one_trial(tmp_path)
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    _seed(output_dir, "llm_only", _scored_by("ollama", "qwen2.5:7b-instruct"))
+
+    try:
+        runner.replay_all(
+            tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+            reasoning_engine=_Engine("anthropic", "claude-opus-5"), output_dir=output_dir,
+        )
+        assert False, "expected ProviderMismatch"
+    except runner.ProviderMismatch as error:
+        message = str(error)
+    assert "ollama" in message and "qwen2.5:7b-instruct" in message
+    assert "anthropic" in message and "claude-opus-5" in message
+    assert "--replay-dir" in message
+
+
+def test_a_different_model_from_the_same_provider_is_also_not_reused(tmp_path):
+    output_dir = _one_trial(tmp_path)
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    _seed(output_dir, "llm_only", _scored_by("ollama", "qwen2.5:7b-instruct"))
+
+    try:
+        runner.replay_all(
+            tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+            reasoning_engine=_Engine("ollama", "llama3.2:1b"), output_dir=output_dir,
+        )
+        assert False, "expected ProviderMismatch"
+    except runner.ProviderMismatch:
+        pass
+
+
+def test_a_result_from_the_same_provider_and_model_is_reused(tmp_path):
+    output_dir = _one_trial(tmp_path)
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    _seed(output_dir, "llm_only", _scored_by("ollama", "qwen2.5:7b-instruct"))
+    engine = _Engine("ollama", "qwen2.5:7b-instruct")
+
+    (record,) = runner.replay_all(
+        tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+        reasoning_engine=engine, output_dir=output_dir,
+    )
+
+    assert engine.calls == 0
+    assert record["scoring"]["outcome"] == "PASS"
+
+
+def test_a_stored_result_that_does_not_say_who_produced_it_is_not_trusted_by_an_llm_run(tmp_path):
+    output_dir = _one_trial(tmp_path)
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    unsigned = _scored_by("ollama", "x")
+    unsigned["diagnosis"] = {}
+    _seed(output_dir, "llm_only", unsigned)
+
+    try:
+        runner.replay_all(
+            tmp_path / "trials", tmp_path, configurations.LLM_ONLY,
+            reasoning_engine=_Engine(), output_dir=output_dir,
+        )
+        assert False, "expected ProviderMismatch"
+    except runner.ProviderMismatch as error:
+        assert "does not record" in str(error)
+
+
+def test_a_write_that_fails_part_way_leaves_the_earlier_record_whole(tmp_path, monkeypatch):
+    """The laptop this runs on is shut down daily. A record cut off
+    mid-write cannot be parsed, and resume would then fail on it rather
+    than carry on from the trials that were done."""
+    import pathlib
+
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    record = runner.replay_trial(MEMORY_TRIAL, tmp_path, configurations.RULES_ONLY)
+    out = tmp_path / "out"
+    path = runner.write_replay_record(record, out)
+    before = path.read_text(encoding="utf-8")
+
+    def _power_cut(self, target):
+        raise OSError("power cut")
+
+    monkeypatch.setattr(pathlib.Path, "replace", _power_cut)
+    changed = {**record, "scoring": {"outcome": "FAIL"}}
+    try:
+        runner.write_replay_record(changed, out)
+        assert False, "expected the interrupted write to raise"
+    except OSError:
+        pass
+
+    assert path.read_text(encoding="utf-8") == before
+    json.loads(before)
+
+
+def test_a_finished_write_leaves_no_temporary_file_behind(tmp_path):
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    record = runner.replay_trial(MEMORY_TRIAL, tmp_path, configurations.RULES_ONLY)
+    runner.write_replay_record(record, tmp_path / "out")
+    assert [p.name for p in (tmp_path / "out").iterdir()] == ["REPLAY-TRIAL-0001-rules_only.json"]
+
+
 def test_write_replay_record_round_trips_through_json(tmp_path):
     _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
     record = runner.replay_trial(MEMORY_TRIAL, tmp_path, configurations.RULES_ONLY)

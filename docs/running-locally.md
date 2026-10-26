@@ -258,6 +258,40 @@ The report lands in `apps/evaluation/reports_out/`.
 and writes `reports_out/threshold-sweep.md` (the evidence behind
 [the threshold freeze](experiments/threshold-freeze.md)).
 
+## Replaying the stored trials against a model
+
+`evaluation replay <configuration>` re-runs every stored trial's frozen evidence through one pipeline
+configuration (`rules_only`, `llm_only`, `llm_rag`, `rules_llm`, `full`) with no cluster and no fault injected.
+Records land in `apps/evaluation/replay_trials/<configuration>/`; `evaluation compare` puts the rows side by side.
+
+**The snapshots are not in git.** `datasets/snapshots/` is ignored, and the originals live on the cluster's
+`incidentgpt-snapshots` volume, which disappears if the kind cluster is recreated. After new trials, copy them
+out (PowerShell, from the repo root; copy into a new folder, then move the `EVT-*` folders in):
+
+```powershell
+kubectl -n incidentgpt get pods                      # the incidentgpt-core pod name
+kubectl cp incidentgpt/<that pod>:/data/snapshots .\snapshots-from-cluster
+Copy-Item .\snapshots-from-cluster\* .\datasets\snapshots -Recurse
+```
+
+**Ollama until the demo, Claude at the end.** The local model (`qwen2.5:7b-instruct`) is the provider for the
+language-model rows now; the Claude run comes last. Each record says which model produced it
+(`diagnosis.provider`), and a replay **refuses to reuse a record from another model**, so Claude results need
+their own folder:
+
+```bash
+.venv/Scripts/python -m evaluation.cli replay full --provider ollama      # now
+.venv/Scripts/python -m evaluation.cli replay full --provider claude --replay-dir apps/evaluation/replay_trials_claude   # at the end
+```
+
+Resuming keeps finished trials, and tries again any trial that was excluded because a snapshot had not been
+copied yet or because the model request failed (a laptop that slept mid-call). A trial that abstained live has no
+snapshot and stays excluded.
+
+`scripts/evaluation/replay-ollama.ps1` runs the Ollama rows in turn: it waits for AC power, keeps the laptop
+awake, and retries failed trials. About two hours a row (about two minutes a trial), so leave it plugged in and do
+not run a trial or the demo at the same time.
+
 ## Reading incidents directly
 
 Until the UI exists:

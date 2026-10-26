@@ -135,9 +135,14 @@ def replay_all(
     partway through -- a driver hiccup, the host app restarting --
     discards every trial already paid for in GPU time, not just the one
     in flight."""
+    # rules_only never calls a model, whatever engine was handed in, so
+    # its stored records carry no provider to compare.
+    producer = None if configuration == configurations.RULES_ONLY else _producer(reasoning_engine)
     records = []
     for trial_record in load_local_trials(trials_dir):
-        existing = _load_existing_record(output_dir, trial_record["trial_id"], configuration)
+        existing = _load_existing_record(
+            output_dir, trial_record["trial_id"], configuration, producer
+        )
         if existing is not None:
             records.append(existing)
             continue
@@ -159,20 +164,69 @@ def replay_all(
     return records
 
 
+class ProviderMismatch(RuntimeError):
+    """A stored result came from a different model than the one now replaying."""
+
+
+# An abstained live trial never froze a snapshot, so its exclusion is
+# permanent and stands. Every other exclusion (snapshot not copied over
+# yet, provider unreachable, no provider supplied) means nothing was
+# measured, and the trial is tried again.
+_PERMANENT_EXCLUSION = "no evidence_snapshot_id"
+
+
+def _producer(reasoning_engine: Any | None) -> dict[str, str] | None:
+    provider = getattr(reasoning_engine, "provider", None)
+    if provider is None:
+        return None
+    return {"name": provider.name, "model": provider.model}
+
+
 def _load_existing_record(
-    output_dir: pathlib.Path | None, trial_id: str, configuration: str
+    output_dir: pathlib.Path | None,
+    trial_id: str,
+    configuration: str,
+    producer: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
+    """The stored record to reuse, or None when the trial must be run.
+
+    Records are named by trial and configuration alone, so a record
+    from another model would be loaded as if this run had produced it.
+    That raises instead, naming both, and leaves the file untouched.
+    """
     if output_dir is None:
         return None
     path = pathlib.Path(output_dir) / f"REPLAY-{trial_id}-{configuration}.json"
     if not path.exists():
         return None
-    return json.loads(path.read_text(encoding="utf-8"))
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if record.get("excluded"):
+        return record if _PERMANENT_EXCLUSION in (record.get("excluded_reason") or "") else None
+    if producer is not None:
+        stored = (record.get("diagnosis") or {}).get("provider") or {}
+        if (stored.get("name"), stored.get("model")) != (producer["name"], producer["model"]):
+            now = f"{producer['name']}/{producer['model']}"
+            if not stored:
+                raise ProviderMismatch(
+                    f"{path.name} does not record which model produced it, so a {now} run "
+                    "cannot reuse it. Move it aside, or replay into another folder with "
+                    "--replay-dir."
+                )
+            raise ProviderMismatch(
+                f"{path.name} was produced by {stored.get('name')}/{stored.get('model')}, but "
+                f"this run uses {now}. Reusing it would report one model's result as the "
+                "other's. Replay into a separate folder per model with --replay-dir."
+            )
+    return record
 
 
 def write_replay_record(record: dict[str, Any], output_dir: pathlib.Path) -> pathlib.Path:
     output_dir = pathlib.Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{record['trial_id']}.json"
-    path.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
+    # Written under a temporary name, then renamed: a cut mid-write must
+    # not leave a truncated record for the next resume to choke on.
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(path)
     return path
