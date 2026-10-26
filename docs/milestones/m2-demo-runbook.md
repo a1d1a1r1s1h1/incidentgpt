@@ -208,6 +208,42 @@ API field and the worker was started for the first time, so on the hosted graph 
 - **What the LLM is worth so far:** on 47 replayed trials with the same model, rules only 83.0%, rules plus
   LLM 72.3%, LLM only 17.0%. It is shown for comparison, not as a better diagnosis.
 
+## AI-diagnosis mode ([ADR-010](../adr/010-ai-makes-the-diagnosis.md)): rehearsal and the kill switch
+
+In this mode the AI's decision is the diagnosis and the rules are its input and its labelled fallback. It is
+**off by default** and nothing above changes unless you switch it on. If you do, the "no AI" row of the table
+above no longer applies: `pipeline.configuration` is `full`, the Diagnosis card says **AI diagnosis** with the
+model, and the RAG and LLM cards feed it (their wire lights). The M2 gate evidence is the earlier `rules_only`
+runs and is not affected. Say so plainly: this is the AI diagnosing, comparable to the rules on the development
+trials, and not a held-out accuracy.
+
+**Switch on** (both halves must agree, or the worker refuses to start):
+
+```bash
+kubectl -n incidentgpt set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=ai
+kubectl -n incidentgpt rollout status deploy/incidentgpt-core
+```
+
+then, in its own window, `scripts\hosted\shadow-worker.ps1 -Mode ai` (with `INCIDENTGPT_LLM_PROVIDER=lovable` and
+the proxy token set, as for the shadow worker). Check first: `scripts\hosted\check-reasoning-proxy.ps1` passes.
+
+**What to expect on one injected fault:** the incident opens with the Diagnosis card **pending** ("gathering
+evidence", then "the AI is reasoning"); about two minutes after detection the evidence has converged and the AI
+answers in a few seconds; the card becomes **AI diagnosis**, the plan appears from the AI's category, and the
+approve and verify steps work as ever. If the AI does not answer within 120 s of convergence, Core settles the
+incident to the rules and the card says **rules (AI unavailable)**: that is the safety net working, not a fault.
+An AI abstention stays **AI abstained**, with no plan.
+
+**Kill switch (any time, including mid-demo):**
+
+```bash
+kubectl -n incidentgpt set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=rules
+```
+
+and close the worker window. Incidents the AI already diagnosed keep their label; every other incident shows the
+rules' diagnosis exactly as before. (`kubectl apply -f apps/core/incidentgpt/k8s/` also resets Core to rules,
+because the manifest does not set the variable.)
+
 ## If something goes wrong
 
 - **No incident after about 60 s:** `kubectl -n incidentgpt get pods`, then `curl localhost:8000/health`.

@@ -227,6 +227,15 @@ wrong, it stops with exit code 4 and records nothing, so run it again once that 
 A replay needs its own `--replay-dir`: results from another model are refused, not mixed. To go back to Ollama,
 clear `INCIDENTGPT_LLM_PROVIDER`; to switch the route off, delete the Lovable secret (it then answers 503).
 
+## AI diagnosis mode (ADR-010)
+
+When Core runs with `INCIDENTGPT_DIAGNOSIS_MODE=ai` and the worker with `-Mode ai` (see
+[running-locally.md](running-locally.md) and the demo runbook), the incident API reports the diagnosis the
+incident actually has in `effective_diagnosis` (and `diagnosis_state`, `diagnosis_category`, `diagnosis_source`,
+`diagnosis_label` on each summary): the AI's, a labelled fallback to the rules, or the rules'. `top_category`
+stays the rules' own conclusion. The hosted app shows it once the frontend that reads those fields is
+published; until then it keeps showing the rules' diagnosis.
+
 ## When something is off
 
 The hosted app shows a state, never demo data:
