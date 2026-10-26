@@ -1,6 +1,83 @@
 {
   "components": {
     "schemas": {
+      "ActionStat": {
+        "additionalProperties": false,
+        "description": "How an action fared on this pattern: attempts that were verified, and those that were not.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "not_verified": {
+            "title": "Not Verified",
+            "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "verified",
+          "not_verified"
+        ],
+        "title": "ActionStat",
+        "type": "object"
+      },
+      "CaseRef": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "concluded_at": {
+            "format": "date-time",
+            "title": "Concluded At",
+            "type": "string"
+          },
+          "confirmation": {
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "disputed": {
+            "title": "Disputed",
+            "type": "boolean"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "workload": {
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "concluded_at",
+          "outcome",
+          "action",
+          "workload",
+          "confirmation",
+          "disputed"
+        ],
+        "title": "CaseRef",
+        "type": "object"
+      },
       "Correlation": {
         "additionalProperties": false,
         "properties": {
@@ -424,12 +501,13 @@
           },
           "seen_before": {
             "anyOf": [
-              {},
+              {
+                "$ref": "#/components/schemas/SeenBefore"
+              },
               {
                 "type": "null"
               }
-            ],
-            "title": "Seen Before"
+            ]
           },
           "shadow": {
             "anyOf": [
@@ -1234,6 +1312,79 @@
           }
         },
         "title": "Scope",
+        "type": "object"
+      },
+      "SeenBefore": {
+        "additionalProperties": false,
+        "description": "What the incident memory recalls for an incident like this one (ADR-011).\n\nLooked up when the page is read, so it appears as soon as the incident is scoped, before any model has\nanswered, and in rules mode. `occurrences` counts incidents; `attempts` counts approvals and rejections\nthat concluded. `unavailable` is set when the past could not be read: that is shown, never an empty\nhistory. An active incident reads the rollup; a concluded one counts only what came before it.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionStat"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "average_seconds_to_resolve": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Seconds To Resolve"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "recent_cases": {
+            "items": {
+              "$ref": "#/components/schemas/CaseRef"
+            },
+            "title": "Recent Cases",
+            "type": "array"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "occurrences",
+          "attempts",
+          "last_seen",
+          "actions",
+          "average_seconds_to_resolve",
+          "recent_cases",
+          "unavailable"
+        ],
+        "title": "SeenBefore",
         "type": "object"
       },
       "ServiceStatus": {

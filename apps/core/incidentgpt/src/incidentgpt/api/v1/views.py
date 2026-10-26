@@ -15,6 +15,7 @@ from typing import Any
 from incidentgpt import diagnosis as effective
 from incidentgpt import narrative, pipeline, triage
 from incidentgpt.api.v1 import schemas
+from incidentgpt.memory import recall
 
 
 def _number(value: Any) -> float | None:
@@ -217,19 +218,49 @@ def _effective_view(eff: effective.EffectiveDiagnosis) -> schemas.EffectiveDiagn
     )
 
 
+def _seen_before_view(seen: recall.SeenBefore | None) -> schemas.SeenBefore | None:
+    if seen is None:
+        return None
+    return schemas.SeenBefore(
+        occurrences=seen.occurrences,
+        attempts=seen.attempts,
+        last_seen=seen.last_seen,
+        actions=[
+            schemas.ActionStat(action=a.action, verified=a.verified, not_verified=a.not_verified)
+            for a in seen.actions
+        ],
+        average_seconds_to_resolve=seen.average_seconds_to_resolve,
+        recent_cases=[
+            schemas.CaseRef(
+                case_id=c.case_id,
+                concluded_at=c.concluded_at,
+                outcome=c.outcome,
+                action=c.action,
+                workload=c.workload,
+                confirmation=c.confirmation,
+                disputed=c.disputed,
+            )
+            for c in seen.recent_cases
+        ],
+        unavailable=seen.unavailable,
+    )
+
+
 def detail_from_record(
     incident: dict[str, Any],
     *,
     now: datetime.datetime,
     recent_attempts: int = 0,
     shadow: dict[str, Any] | None = None,
+    seen_before: recall.SeenBefore | None = None,
 ) -> schemas.IncidentDetail:
     """The full record detector.repository.get_incident returns.
 
     `recent_attempts` is how many remediation attempts were already recorded for
-    this incident (the policy engine's rate limit reads it), and `shadow` is the
-    newest `reasoning_shadow` event row, if any; the caller holds the database
-    connection, so it supplies both.
+    this incident (the policy engine's rate limit reads it), `shadow` is the
+    newest `reasoning_shadow` event row, if any, and `seen_before` is what the
+    incident memory recalls for it (ADR-011); the caller holds the database
+    connection, so it supplies all three.
     """
     scope = incident.get("scope")
     correlation = incident.get("correlation_result")
@@ -274,6 +305,7 @@ def detail_from_record(
         )
         if snapshot_id
         else None,
+        seen_before=_seen_before_view(seen_before),
     )
 
 

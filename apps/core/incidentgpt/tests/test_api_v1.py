@@ -17,6 +17,7 @@ from incidentgpt import pipeline
 from incidentgpt.api.v1 import openapi
 from incidentgpt.api.v1 import router as v1
 from incidentgpt.detector import repository
+from incidentgpt.memory import recall
 from incidentgpt.policy import engine as policy_engine
 from incidentgpt.reasoning import repository as reasoning_repository
 from incidentgpt.remediation import repository as remediation_repository
@@ -1014,3 +1015,52 @@ def test_openapi_includes_new_fields():
     for name in ("effective_diagnosis", "seen_before"):
         assert name in schemas["IncidentDetail"]["properties"], name
     assert "EffectiveDiagnosisView" in schemas
+    assert "SeenBefore" in schemas
+
+
+# --- seen before (ADR-011) -------------------------------------------------------------------------
+# The memory is looked up when the page is read: it appears as soon as the incident is scoped, before any
+# model has answered, and in rules mode. The lookup is stubbed here (conftest installs an inert one); its own
+# behaviour is tested against Postgres in test_memory_recall.py.
+
+
+def _seen(unavailable=None):
+    return recall.SeenBefore(
+        occurrences=7,
+        attempts=8,
+        last_seen=NOW,
+        actions=[recall.ActionStat("restart_pod", 7, 1)],
+        average_seconds_to_resolve=190.0,
+        recent_cases=[recall.CaseRef("c1", NOW, "verified", "restart_pod", "payment", "ground_truth", False)],
+        unavailable=unavailable,
+    )
+
+
+def test_detail_includes_seen_before(client, fake, monkeypatch):
+    monkeypatch.setattr(v1.memory_recall, "seen_before_for_incident", lambda conn, incident: _seen())
+    seen = detail(client, fake).json()["seen_before"]
+    assert (seen["occurrences"], seen["attempts"], seen["average_seconds_to_resolve"]) == (7, 8, 190.0)
+    assert seen["actions"] == [{"action": "restart_pod", "verified": 7, "not_verified": 1}]
+    assert seen["recent_cases"][0]["case_id"] == "c1"
+    assert seen["recent_cases"][0]["confirmation"] == "ground_truth"
+    assert seen["unavailable"] is None
+
+
+def test_detail_reports_when_the_past_could_not_be_read(client, fake, monkeypatch):
+    unreadable = recall.SeenBefore(0, 0, None, [], None, [], unavailable="OperationalError: connection lost")
+    monkeypatch.setattr(v1.memory_recall, "seen_before_for_incident", lambda conn, incident: unreadable)
+    seen = detail(client, fake).json()["seen_before"]
+    assert seen["unavailable"] == "OperationalError: connection lost" and seen["occurrences"] == 0
+
+
+def test_detail_seen_before_null_without_history(client, fake):
+    assert detail(client, fake).json()["seen_before"] is None
+
+
+def test_the_lookup_is_given_the_incident_being_read(client, fake, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        v1.memory_recall, "seen_before_for_incident", lambda conn, incident: asked.append(incident["incident_id"])
+    )
+    detail(client, fake)
+    assert asked == [REAL_INCIDENT["incident_id"]]

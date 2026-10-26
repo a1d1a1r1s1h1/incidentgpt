@@ -16,6 +16,7 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from incidentgpt.api.v1 import router as v1_router
 from incidentgpt.context import enrichment
 from incidentgpt.remediation import repository as remediation_repository
 from psycopg.conninfo import make_conninfo
@@ -33,6 +34,10 @@ def incident_memory_stand_in(monkeypatch):
     inert = types.SimpleNamespace(conclude_attempt=lambda *a, **k: False, reconcile=lambda *a, **k: 0)
     monkeypatch.setattr(remediation_repository, "memory_service", inert)
     monkeypatch.setattr(enrichment, "memory_service", inert)
+    # The incident-detail route recalls the past with its connection (a test double there): inert, too.
+    monkeypatch.setattr(
+        v1_router, "memory_recall", types.SimpleNamespace(seen_before_for_incident=lambda conn, incident: None)
+    )
 
 
 @pytest.fixture

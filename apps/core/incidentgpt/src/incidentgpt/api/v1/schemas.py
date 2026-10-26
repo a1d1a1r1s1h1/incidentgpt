@@ -235,6 +235,44 @@ class EffectiveDiagnosisView(ApiModel):
     generated_at: datetime.datetime | None
 
 
+class ActionStat(ApiModel):
+    """How an action fared on this pattern: attempts that were verified, and those that were not."""
+
+    action: str
+    verified: int
+    not_verified: int
+
+
+class CaseRef(ApiModel):
+    case_id: str
+    concluded_at: datetime.datetime
+    outcome: str
+    action: str | None
+    workload: str
+    # unconfirmed | ground_truth | human: how sure anyone is that the diagnosis recorded was right. A
+    # verified fix does not confirm a diagnosis (a restart clears many unrelated conditions).
+    confirmation: str
+    disputed: bool
+
+
+class SeenBefore(ApiModel):
+    """What the incident memory recalls for an incident like this one (ADR-011).
+
+    Looked up when the page is read, so it appears as soon as the incident is scoped, before any model has
+    answered, and in rules mode. `occurrences` counts incidents; `attempts` counts approvals and rejections
+    that concluded. `unavailable` is set when the past could not be read: that is shown, never an empty
+    history. An active incident reads the rollup; a concluded one counts only what came before it.
+    """
+
+    occurrences: int
+    attempts: int
+    last_seen: datetime.datetime | None
+    actions: list[ActionStat]
+    average_seconds_to_resolve: float | None
+    recent_cases: list[CaseRef]
+    unavailable: str | None
+
+
 class IncidentDetail(ApiModel):
     summary: IncidentSummary
     scope: Scope | None
@@ -249,8 +287,8 @@ class IncidentDetail(ApiModel):
     remediation: Remediation
     shadow: ShadowReasoning | None
     snapshot: Snapshot | None
-    # Past incidents like this one (ADR-011). Null until the incident memory is wired in.
-    seen_before: Any | None = None
+    # Past incidents like this one (ADR-011). Null when there is nothing to say.
+    seen_before: SeenBefore | None = None
 
 
 class IncidentEvent(ApiModel):
