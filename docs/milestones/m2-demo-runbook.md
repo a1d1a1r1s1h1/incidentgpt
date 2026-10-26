@@ -15,7 +15,9 @@ that was fixed on 2026-10-21 (step 5 below), and was not affected. That was a re
 written, not a rehearsal for the sponsor's date: do another before it (step 6). That second rehearsal was
 run on 2026-10-21: **`TRIAL-0105` passed** (89 seconds, one incident, `memory_exhaustion` 0.771, rules 1.2,
 `rules_only`), the first trial on the fixed load generator, whose background traffic is about 5% busier than
-in the 55 trials before it.
+in the 55 trials before it. A third was run on 2026-10-23, on the Core image rebuilt on 22 October, after a cold
+boot of the stack: **`TRIAL-0106` passed** (85 seconds, one incident, `memory_exhaustion` 0.550). What it showed,
+and what to say about it, is in "What the rehearsal of 23 October showed" below.
 
 It builds on [the Sprint 2 runbook](../sprints/sprint-2-demo-runbook.md), which shows the first half
 of the chain by hand (inject, detect, scope, evidence, freeze). M2 adds the last two steps,
@@ -52,9 +54,15 @@ starts it prints a "CONNECTIVITY PRE-CHECKS" table (DNS, UDP and TCP to Cloudfla
 Sign in to any Wi-Fi portal first. If they do not pass, use a phone hotspot; if that is not possible, demo from
 the backend console on the laptop and the recorded trials (see "If something goes wrong").
 
+**What has and has not been tried (2026-10-23).** A cold start of the stack with `scripts\hosted\start-stack.ps1`
+(no `-Hosted`) was run for the first time after a Start-menu shutdown and passed: Docker started on its own, no
+port workaround was needed, and 3 nodes were `Ready` with all pods `Running` three minutes after the boot. It was
+done at home, not on campus Wi-Fi. **Not yet tried: `-Hosted` after a cold boot, and the tunnel on the campus
+network.** That is what the dry boot below is for.
+
 | When | What |
 |---|---|
-| **Mon 26 or Tue 27 Oct: a dry boot, at the demo location** | Shut the laptop down as usual, then on campus Wi-Fi run `scripts\hosted\start-stack.ps1 -Hosted` ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"): the first real test of that script and of the tunnel on that network. Check the pre-checks pass, set the address in Lovable, publish, and confirm the hosted app connects. Then shut down again. No fault is injected. |
+| **Mon 26 or Tue 27 Oct: a dry boot, at the demo location** | Shut the laptop down as usual, then on campus Wi-Fi run `scripts\hosted\start-stack.ps1 -Hosted` ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"): the first test of `-Hosted` and of the tunnel on that network (the cold start without `-Hosted` passed on 23 Oct). Check the pre-checks pass, set the address in Lovable, publish, and confirm the hosted app connects. Then shut down again. No fault is injected. |
 | **Wed 28 Oct, evening** (final rehearsal, at the demo location on the demo network) | The whole "Before the demo" list below, then the live run once. It is recorded like any trial (no trial is deleted): add it to the gate record the way `TRIAL-0105` was, run `scripts/trials_by_version.py` and check the `excluded` flag. Then wait 12 minutes and leave the laptop idle. The shadow worker stays off. |
 | **Thu 29 Oct, 16:30** (two hours before) | Plug in. Close games and anything GPU-heavy. Run `scripts\hosted\start-stack.ps1` (no `-Hosted` yet, so nothing is public): it starts Docker, waits for 3 `Ready` nodes and all pods `Running`, and applies the port workaround if kubectl says "connection refused" ([hosted-frontend.md](../hosted-frontend.md), "After a reboot"). |
 | **17:30** (one hour before) | `scripts\hosted\start-stack.ps1 -Hosted` (it starts only what is missing and prints the tunnel address; check the connectivity pre-checks say PASS). Set the address as `INCIDENTGPT_API_URL` in Lovable, publish, and open the hosted app signed in as the operator. The graph must load; the RAG and LLM cards show "shadow" only for incidents the worker processed (the rehearsal incidents), which is fine. |
@@ -62,6 +70,34 @@ the backend console on the laptop and the recorded trials (see "If something goe
 | **18:15** | `ollama ps` lists nothing. No builds, no tests, no other heavy program. **Leave the shadow worker off** for the live run. From here the laptop is idle. |
 | **18:30** | The live run (below). The injection needs the project owner's explicit go at that moment. |
 | **After** | Optionally `scripts\hosted\run-shadow.ps1`; it lights the live incident in a few minutes (4 on a free GPU). Record the date, who attended and the decision on Trello Task 15. Close the tunnel window. |
+
+## What the rehearsal of 23 October showed (`TRIAL-0106`, 14:39 EDT)
+
+It passed, on the cluster after a cold boot at 13:22: one incident on `payment` about 8 seconds after the
+injection, `memory_exhaustion`, rules 1.2, `rules_only`, 85 seconds ([the gate record](m2-gate-record.md) has the
+detail). Expect the same on screen, and be ready for these, which were seen and are not faults in the demo:
+
+- **The score is 0.55, not 0.77.** `TRIAL-0104` and `0106` scored 0.550 (`oom_killed` and `restart_spike`);
+  `0105` scored 0.771 because a third signal, `memory_pressure`, happened to fire. It varies with scrape timing
+  and both are well above the 0.35 abstention threshold. Do not promise a number.
+- **A second incident can appear on `checkout`, about 40 seconds later, also `memory_exhaustion`, at a higher
+  score (0.783 in the rehearsal).** `checkout` calls `payment`, so its evidence includes `payment`'s OOM kill and
+  the rules name the same root cause for the upstream service. Say that; the faulty pod is `payment`, and the
+  incident to show is the one whose workload is `payment`. It did not appear in the earlier two rehearsals.
+- **`PrometheusMissingRuleEvaluations` fires on this laptop** (one skipped round of rule evaluations every
+  6 minutes, cause not found). Scrapes were intact in the 14 minutes checked (no target went more than 33 seconds
+  without a sample), and the memory fault is detected from the Kubernetes OOM event, not a rule, so it does not
+  stop the demo. If asked: it is a known alert on this host, not a pipeline failure.
+- **Fault-free `checkout` latency incidents open now and then** (13:50, 13:57, 14:27 EDT), scored 0.23 to 0.26 and
+  abstained. The wait for "the newest incident at least 12 minutes old" can therefore take a few minutes; the
+  harness itself waits for a quiet window on `payment` only.
+- **After a cold boot, wait.** The first stall came at 13:36, 14 minutes after the 13:22 boot (Windows Defender and
+  Windows Update were busy at the time; that is a coincidence seen, not a cause shown). Do not run a trial in the
+  first 15 minutes after a boot.
+- **Keep games closed next to the stack.** With Delta Force running (4.4 cores, 85% of the GPU, 4.8 of its 8 GB)
+  the model server has little GPU memory left and the Docker VM competes for CPU. Be careful not to read more into
+  it than that: Prometheus's skipped rounds also continued with the game closed, so they are not evidence of the
+  game's effect.
 
 ## Before the demo (20 min ahead)
 
