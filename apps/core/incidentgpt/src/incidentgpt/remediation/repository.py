@@ -49,6 +49,34 @@ def update_remediation_plan(
     )
 
 
+def sync_plan_to_diagnosis(
+    conn: psycopg.Connection,
+    incident_id: uuid.UUID | str,
+    plan: dict[str, Any],
+) -> bool:
+    """Makes the stored plan the one the effective diagnosis calls for (ADR-010), or clears it.
+
+    Used when the AI decides, or when an unanswered incident settles to the rules: the enrichment tick no
+    longer writes the plan in ai mode, so this does. A plan with an action is stored; a plan without one
+    (an abstention, a cause outside the catalogue) clears any stored plan, because `triage.pipeline_stage`
+    reads the column's presence as "awaiting approval". Only while nobody has acted: once an outcome is
+    recorded or the status has moved on, the plan belongs to what a person did and is not touched.
+    Returns whether a row changed."""
+    if plan.get("action"):
+        cursor = conn.execute(
+            "UPDATE incidents SET remediation_plan = %s, updated_at = now() "
+            "WHERE incident_id = %s AND remediation_outcome IS NULL AND status = 'open'",
+            (json.dumps(plan), incident_id),
+        )
+    else:
+        cursor = conn.execute(
+            "UPDATE incidents SET remediation_plan = NULL, updated_at = now() "
+            "WHERE incident_id = %s AND remediation_outcome IS NULL AND status = 'open'",
+            (incident_id,),
+        )
+    return cursor.rowcount > 0
+
+
 def count_remediation_attempts(conn: psycopg.Connection, incident_id: uuid.UUID | str) -> int:
     row = conn.execute(
         "SELECT count(*) FROM incident_events WHERE incident_id = %s AND event_type = %s",

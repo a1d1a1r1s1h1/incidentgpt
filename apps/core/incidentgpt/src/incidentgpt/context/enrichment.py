@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 import psycopg
 
+from incidentgpt import diagnosis
 from incidentgpt.context import builder, repository
 from incidentgpt.context.builder import ContextClients
 from incidentgpt.correlation import engine as correlation_engine
@@ -101,11 +102,16 @@ def run_enrichment_tick(
     # stored here -- it is cheap and pure, and is recomputed fresh
     # wherever it is shown or acted on, against live cluster state
     # rather than a snapshot that could go stale between ticks.
-    plan = remediation_planner.plan_remediation(
-        correlation_result.get("top_category"), scope or {}, summary
-    )
-    if plan.get("action"):
-        remediation_repository.update_remediation_plan(conn, incident_id, plan)
+    #
+    # In ai mode the plan comes from the AI's diagnosis, which the worker writes once it has decided
+    # (ADR-010): storing the rules' plan here would show an incident as awaiting approval for a cause the
+    # AI may be about to overrule.
+    if diagnosis.diagnosis_mode() == "rules":
+        plan = remediation_planner.plan_remediation(
+            correlation_result.get("top_category"), scope or {}, summary
+        )
+        if plan.get("action"):
+            remediation_repository.update_remediation_plan(conn, incident_id, plan)
 
     conn.commit()
     return summary
