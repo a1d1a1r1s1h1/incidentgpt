@@ -185,6 +185,13 @@ def test_truncate_is_rejected(scratch_db):
     assert scratch_db.execute("SELECT count(*) FROM incident_cases").fetchone()[0] == 1
 
 
+def test_concluding_events_have_a_partial_index(scratch_db):
+    definition = scratch_db.execute(
+        "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_incident_events_concluding'"
+    ).fetchone()
+    assert definition is not None and "WHERE" in definition[0]
+
+
 # --- no switch --------------------------------------------------------------------------------------
 
 

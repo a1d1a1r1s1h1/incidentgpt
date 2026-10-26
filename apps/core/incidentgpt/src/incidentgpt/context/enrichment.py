@@ -24,6 +24,7 @@ from incidentgpt.context.builder import ContextClients
 from incidentgpt.correlation import engine as correlation_engine
 from incidentgpt.correlation import repository as correlation_repository
 from incidentgpt.detector import repository as detector_repository
+from incidentgpt.memory import service as memory_service
 from incidentgpt.remediation import planner as remediation_planner
 from incidentgpt.remediation import repository as remediation_repository
 
@@ -166,6 +167,13 @@ def worker_loop(
                 diagnosis_settle.settle_unanswered(conn, now=datetime.datetime.now(datetime.UTC))
             except Exception:
                 logger.exception("settling unanswered diagnoses failed")
+                conn.rollback()
+            # Write any case that was missed (ADR-011): the outcome writers do it in their own transaction,
+            # this catches whatever slipped through. Its own handler for the same reason as above.
+            try:
+                memory_service.reconcile(conn)
+            except Exception:
+                logger.exception("reconciling incident cases failed")
                 conn.rollback()
             # End the transaction each cycle so the connection doesn't
             # sit idle-in-transaction between polls (which pins a

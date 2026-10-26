@@ -10,15 +10,29 @@ from __future__ import annotations
 
 import os
 import pathlib
+import types
 import uuid
 from collections.abc import Iterator
 
 import psycopg
 import pytest
+from incidentgpt.context import enrichment
+from incidentgpt.remediation import repository as remediation_repository
 from psycopg.conninfo import make_conninfo
 
 ADMIN_URL_ENV = "INCIDENTGPT_TEST_ADMIN_URL"
 MIGRATIONS = pathlib.Path(__file__).resolve().parents[4] / "infra" / "postgres" / "migrations"
+
+
+@pytest.fixture(autouse=True)
+def incident_memory_stand_in(monkeypatch):
+    """The outcome writers and the enrichment loop hand their work to the incident memory (ADR-011), which
+    needs a real database. The many tests that drive them with a recording stand-in for the connection would
+    otherwise see the memory's own statements and events. They get this inert stand-in instead; a test of the
+    real thing says so (`monkeypatch.setattr(remediation_repository, "memory_service", service)`)."""
+    inert = types.SimpleNamespace(conclude_attempt=lambda *a, **k: False, reconcile=lambda *a, **k: 0)
+    monkeypatch.setattr(remediation_repository, "memory_service", inert)
+    monkeypatch.setattr(enrichment, "memory_service", inert)
 
 
 @pytest.fixture

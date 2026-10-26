@@ -51,6 +51,12 @@ CREATE INDEX idx_incident_cases_pattern
 CREATE INDEX idx_incident_cases_category
     ON incident_cases (diagnosed_as, concluded_at DESC);
 
+-- Reconcile asks "which concluding events have no case?" on every enrichment pass. A partial index keeps that a
+-- short scan of just those events, however many other events (every tick, every shadow result) accumulate.
+CREATE INDEX idx_incident_events_concluding
+    ON incident_events (event_id)
+    WHERE event_type IN ('rejected', 'verified', 'remediation_executed');
+
 -- The rollup, updated as each case is written. `occurrences` counts incidents; the per-action counters count
 -- attempts. Category 'undiagnosed' stands for a case nobody named a cause for.
 CREATE TABLE incident_patterns (

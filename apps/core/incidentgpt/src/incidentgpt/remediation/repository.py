@@ -23,6 +23,7 @@ from typing import Any
 import psycopg
 
 from incidentgpt.detector.repository import append_event
+from incidentgpt.memory import service as memory_service
 
 # What counts as "an attempt" for the Policy Engine's rate limit --
 # every time Execution was actually invoked, regardless of whether it
@@ -107,6 +108,8 @@ def record_rejection(
         conn, incident_id, "rejected", actor_type="human", actor_id=actor_id,
         payload={"plan": plan, "policy_decision": policy_decision},
     )
+    # A rejection concludes an attempt: it becomes a case, in this same transaction (ADR-011).
+    memory_service.conclude_attempt(conn, incident_id)
 
 
 def record_execution(
@@ -142,6 +145,10 @@ def record_execution(
         payload={"plan": plan, "policy_decision": policy_decision},
     )
     append_event(conn, incident_id, ATTEMPT_EVENT_TYPE, actor_type="system", payload=outcome)
+    if not outcome.get("applied"):
+        # An execution that did not apply concludes the attempt. One that applied is concluded by its
+        # verification, which is recorded by record_verification below.
+        memory_service.conclude_attempt(conn, incident_id)
 
 
 def record_verification(
@@ -157,3 +164,4 @@ def record_verification(
         (status, json.dumps({"verification": verification}), incident_id),
     )
     append_event(conn, incident_id, "verified", actor_type="system", payload=verification)
+    memory_service.conclude_attempt(conn, incident_id)
