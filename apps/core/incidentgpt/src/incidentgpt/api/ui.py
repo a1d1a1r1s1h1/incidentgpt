@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from kubernetes import client as k8s_client
 
 from incidentgpt import db, narrative, pipeline, triage
+from incidentgpt import diagnosis as effective
 from incidentgpt.api import theme
 from incidentgpt.context import builder as context_builder
 from incidentgpt.context.builder import ContextClients
@@ -89,7 +90,41 @@ def _when(value: Any) -> str:
     return _esc(value)
 
 
-def _verdict(score: Any, diagnosis: Any) -> str:
+def _row_score(item: dict[str, Any]) -> Any:
+    """The number beside a diagnosis: the AI's own confidence when the AI made it, otherwise the rules'
+    score. The rules' score next to the AI's category would read as the AI's certainty."""
+    if item.get("diagnosis_source") == "ai" and item.get("reasoning_confidence") is not None:
+        return item["reasoning_confidence"]
+    return item["top_score"]
+
+
+def _list_blurb() -> str:
+    if effective.diagnosis_mode() == "ai":
+        return (
+            "The AI makes the diagnosis from the rules' ranked hypotheses, the runbooks and past "
+            "incidents; the label says when the rules answered instead."
+        )
+    return (
+        "Deterministic correlation only &mdash; no LLM and no "
+        "retrieval are involved in these diagnoses yet."
+    )
+
+
+_NO_CAUSE_TEXT: dict[tuple[Any, Any], str] = {
+    ("ai", "pending"): "the AI is still reasoning",
+    ("ai", "abstained"): "the AI chose not to name a cause",
+    ("ai", "proposed"): "the AI proposes a cause this system has no remediation for",
+}
+
+
+def _no_cause_text(incident: dict[str, Any]) -> str:
+    return _NO_CAUSE_TEXT.get(
+        (incident.get("diagnosis_source"), incident.get("diagnosis_state")),
+        "not yet established &mdash; the evidence has not named a cause",
+    )
+
+
+def _verdict(score: Any, diagnosis: Any, label: str | None = None) -> str:
     """Abstention is shown as its own state, never as a low score.
 
     Declining under weak evidence and naming a wrong cause are
@@ -101,6 +136,8 @@ def _verdict(score: Any, diagnosis: Any) -> str:
         if diagnosis
         else "<span class='pill abstain'>abstained</span>"
     )
+    if label and label != effective.LABEL_RULES:
+        pill += f"<div class='sig'>{_esc(label)}</div>"
     try:
         value = float(score)
     except (TypeError, ValueError):
@@ -117,7 +154,7 @@ def _verdict(score: Any, diagnosis: Any) -> str:
 @router.get("/ui", response_class=HTMLResponse)
 def incident_list(limit: int = 100) -> HTMLResponse:
     with db.get_connection() as conn:
-        incidents = repository.list_incidents(conn, limit=limit)
+        incidents = triage.with_effective_diagnosis(repository.list_incidents(conn, limit=limit))
 
     if not incidents:
         rows = "<tr><td colspan='6' class='empty'>No incidents recorded yet.</td></tr>"
@@ -128,7 +165,7 @@ def incident_list(limit: int = 100) -> HTMLResponse:
             f"<td><a href='/ui/incidents/{_esc(item['incident_id'])}/workspace'>"
             f"{_esc(item['workload'] or '-')}</a>"
             f"<div class='sig'>{_esc(item['fingerprint'])}</div></td>"
-            f"<td>{_verdict(item['top_score'], item['diagnosis'])}</td>"
+            f"<td>{_verdict(_row_score(item), item['diagnosis'], item['diagnosis_label'])}</td>"
             f"<td class='mono'>{_esc(item['enrichment_ticks'])}</td>"
             f"<td class='mono'>{_esc(item['pipeline_version'] or '-')}</td>"
             f"<td class='mono muted'>{_esc(item['status'])}</td>"
@@ -138,8 +175,7 @@ def incident_list(limit: int = 100) -> HTMLResponse:
 
     body = (
         "<h1>Incidents</h1>"
-        "<p class='sub'>Deterministic correlation only &mdash; no LLM and no "
-        "retrieval are involved in these diagnoses yet.</p>"
+        f"<p class='sub'>{_list_blurb()}</p>"
         "<table><thead><tr>"
         "<th>Detected</th><th>Workload</th><th>Diagnosis</th>"
         "<th>Ticks</th><th>Pipeline</th><th>Status</th>"
@@ -230,8 +266,7 @@ def _plan_and_policy(
     the Deployment as it is right now rather than a stale enrichment
     tick's snapshot (or the Planner's conservative default of 1)."""
     scope = dict(incident.get("scope") or {})
-    correlation = incident.get("correlation_result") or {}
-    category = correlation.get("top_category")
+    category = effective.from_incident(incident).category
 
     if category == "cpu_throttling" and scope.get("deployment"):
         try:
@@ -362,7 +397,7 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
             raise HTTPException(status_code=409, detail="nothing has been successfully executed yet")
 
         scope = incident.get("scope") or {}
-        category = (incident.get("correlation_result") or {}).get("top_category")
+        category = effective.from_incident(incident).category
         executed_at = datetime.datetime.fromisoformat(execution_outcome["executed_at"])
         now = datetime.datetime.now(datetime.timezone.utc)
 
@@ -397,6 +432,7 @@ def incident_detail(incident_id: str) -> HTMLResponse:
 
     scope = incident.get("scope") or {}
     correlation = incident.get("correlation_result") or {}
+    eff = effective.from_incident(incident)
 
     facts = {
         "Detected": _when(incident["detected_at"]),
@@ -421,7 +457,7 @@ def incident_detail(incident_id: str) -> HTMLResponse:
         f"<h1>{_esc(title)}</h1>"
         f"<p class='sub'><a href='/ui/incidents/{_esc(incident_id)}/workspace'>"
         "Open investigation workspace &rarr;</a></p>"
-        f"<p class='sub'>{_verdict(correlation.get('top_score'), correlation.get('top_category'))}</p>"
+        f"<p class='sub'>{_verdict(eff.confidence if eff.source == 'ai' and eff.confidence is not None else correlation.get('top_score'), eff.category, eff.label)}</p>"
         f"<div class='card'><dl class='kv'>{facts_html}</dl></div>"
         "<h2>Ranked hypotheses</h2>"
         f"{_hypotheses_table(correlation)}"
@@ -718,7 +754,7 @@ def _dashboard_incident_card(incident: dict[str, Any]) -> str:
     cause = (
         narrative.CATEGORY_PLAIN.get(diagnosis, (diagnosis, ""))[0]
         if diagnosis
-        else "not yet established &mdash; the evidence has not named a cause"
+        else _no_cause_text(incident)
     )
     remediation = narrative.CATEGORY_PLAIN.get(diagnosis, ("", ""))[1] if diagnosis else ""
     # reasoning_confidence comes from the LLM Reasoning Engine, which is
@@ -915,7 +951,7 @@ def home() -> HTMLResponse:
         recent = repository.list_incidents(conn, limit=60)
         activity_rows = repository.list_recent_activity(conn, NAMESPACE, limit=12)
 
-    grouped = triage.deduplicate_incidents(recent)
+    grouped = triage.with_effective_diagnosis(triage.deduplicate_incidents(recent))
     active, past = triage.partition_incidents(grouped)
 
     state = triage.overall_state(health, pods, nodes, raw_alerts)
@@ -1030,15 +1066,17 @@ def _panel(incident: dict[str, Any], story: dict[str, Any], plan: dict[str, Any]
     scope = incident.get("scope") or {}
     correlation = incident.get("correlation_result") or {}
     verdict = story["verdict"]
+    eff = effective.from_incident(incident)
     workload = scope.get("deployment") or incident["fingerprint"]
     detected = incident["detected_at"]
     pods = [scope["pod"]] if scope.get("pod") else []
 
-    chip = (
-        "<span class='chip ok'>diagnosed</span>"
-        if verdict["decided"]
-        else "<span class='chip warn'>abstained</span>"
-    )
+    if verdict["decided"]:
+        chip = "<span class='chip ok'>diagnosed</span>"
+    elif eff.source == "ai" and eff.state == "pending":
+        chip = "<span class='chip warn'>pending</span>"
+    else:
+        chip = "<span class='chip warn'>abstained</span>"
     findings = "".join(f"<li>{_esc(line)}</li>" for line in story["findings"][:6])
     against = "".join(
         f"<li class='against'>{_esc(line)}</li>" for line in story["contradictions"]
@@ -1053,11 +1091,16 @@ def _panel(incident: dict[str, Any], story: dict[str, Any], plan: dict[str, Any]
         "Score": f"{float(correlation.get('top_score') or 0):.4f}",
         "Threshold": str(correlation.get("abstain_threshold") or "-"),
         "Pipeline": f"v{correlation.get('correlation_version') or '-'}",
-        # Not a placeholder for a number we have. The Reasoning Engine is
-        # built and unit-tested but not wired in, so there is no
-        # confidence to report and inventing one is not an option.
-        "reasoning_confidence": "n/a - LLM not enabled",
+        # Not a placeholder for a number we have: the confidence is the model's own, reported only when
+        # the AI made the diagnosis; otherwise there is none to report and inventing one is not an option.
+        "reasoning_confidence": (
+            f"{eff.confidence:.2f}"
+            if eff.source == "ai" and eff.confidence is not None
+            else "n/a - LLM not enabled"
+        ),
     }
+    if eff.label != effective.LABEL_RULES:
+        facts["Diagnosis source"] = f"{eff.label} ({eff.model})" if eff.model else eff.label
     facts_html = "".join(
         f"<dt>{_esc(key)}</dt><dd>{_esc(value)}</dd>" for key, value in facts.items()
     )
@@ -1102,6 +1145,7 @@ def investigation_workspace(incident_id: str) -> HTMLResponse:
         incident.get("scope"),
         incident.get("evidence_summary"),
         incident.get("correlation_result"),
+        effective.from_incident(incident),
     )
     workload = (incident.get("scope") or {}).get("deployment") or incident["fingerprint"]
 

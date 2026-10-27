@@ -12,8 +12,10 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from incidentgpt import diagnosis as effective
 from incidentgpt import narrative, pipeline, triage
 from incidentgpt.api.v1 import schemas
+from incidentgpt.memory import recall
 
 
 def _number(value: Any) -> float | None:
@@ -39,7 +41,7 @@ def _stage_for_list_row(row: dict[str, Any]) -> str:
         {
             "status": row.get("status"),
             "remediation_plan": row.get("remediation_plan"),
-            "diagnosis": None,
+            "diagnosis": row.get("ai_diagnosis"),
             "correlation_result": {"decision": row["decision"]} if row.get("decision") else None,
             "evidence_summary": None,
             "enrichment_ticks": row.get("enrichment_ticks") or 0,
@@ -51,6 +53,7 @@ def summary_from_row(row: dict[str, Any], *, state: str, aged_out: bool) -> sche
     """One entry of detector.repository.list_incidents (optionally
     collapsed by triage.deduplicate_incidents)."""
     decision = row.get("decision")
+    eff = effective.from_row(row)
     return schemas.IncidentSummary(
         incident_id=row["incident_id"],
         status=row["status"],
@@ -69,6 +72,10 @@ def summary_from_row(row: dict[str, Any], *, state: str, aged_out: bool) -> sche
         pipeline_version=row.get("pipeline_version"),
         pipeline_stage=_stage_for_list_row(row),
         enrichment_ticks=row.get("enrichment_ticks") or 0,
+        diagnosis_state=eff.state,
+        diagnosis_category=eff.category,
+        diagnosis_source=eff.source,
+        diagnosis_label=eff.label,
     )
 
 
@@ -79,6 +86,7 @@ def _summary_from_record(incident: dict[str, Any], now: datetime.datetime) -> sc
         [{"status": incident.get("status"), "detected_at": incident["detected_at"]}], now=now
     )
     decision = correlation.get("decision")
+    eff = effective.from_incident(incident)
     return schemas.IncidentSummary(
         incident_id=incident["incident_id"],
         status=incident["status"],
@@ -97,6 +105,10 @@ def _summary_from_record(incident: dict[str, Any], now: datetime.datetime) -> sc
         pipeline_version=correlation.get("correlation_version"),
         pipeline_stage=triage.pipeline_stage(incident),
         enrichment_ticks=incident.get("enrichment_ticks") or 0,
+        diagnosis_state=eff.state,
+        diagnosis_category=eff.category,
+        diagnosis_source=eff.source,
+        diagnosis_label=eff.label,
     )
 
 
@@ -188,23 +200,72 @@ def _shadow(event: dict[str, Any] | None) -> schemas.ShadowReasoning | None:
     )
 
 
+def _effective_view(eff: effective.EffectiveDiagnosis) -> schemas.EffectiveDiagnosisView:
+    return schemas.EffectiveDiagnosisView(
+        state=eff.state,
+        source=eff.source,
+        label=eff.label,
+        category=eff.category,
+        proposed_cause=eff.proposed_cause,
+        explanation=eff.explanation,
+        confidence=eff.confidence,
+        model=eff.model,
+        grounded=eff.grounded,
+        fallback_reason=eff.fallback_reason,
+        similar_cases=list(eff.similar_cases),
+        cases_unavailable=eff.cases_unavailable,
+        generated_at=_when(eff.generated_at),
+    )
+
+
+def _seen_before_view(seen: recall.SeenBefore | None) -> schemas.SeenBefore | None:
+    if seen is None:
+        return None
+    return schemas.SeenBefore(
+        occurrences=seen.occurrences,
+        attempts=seen.attempts,
+        last_seen=seen.last_seen,
+        actions=[
+            schemas.ActionStat(action=a.action, verified=a.verified, not_verified=a.not_verified)
+            for a in seen.actions
+        ],
+        average_seconds_to_resolve=seen.average_seconds_to_resolve,
+        recent_cases=[
+            schemas.CaseRef(
+                case_id=c.case_id,
+                concluded_at=c.concluded_at,
+                outcome=c.outcome,
+                action=c.action,
+                workload=c.workload,
+                confirmation=c.confirmation,
+                disputed=c.disputed,
+            )
+            for c in seen.recent_cases
+        ],
+        unavailable=seen.unavailable,
+    )
+
+
 def detail_from_record(
     incident: dict[str, Any],
     *,
     now: datetime.datetime,
     recent_attempts: int = 0,
     shadow: dict[str, Any] | None = None,
+    seen_before: recall.SeenBefore | None = None,
 ) -> schemas.IncidentDetail:
     """The full record detector.repository.get_incident returns.
 
     `recent_attempts` is how many remediation attempts were already recorded for
-    this incident (the policy engine's rate limit reads it), and `shadow` is the
-    newest `reasoning_shadow` event row, if any; the caller holds the database
-    connection, so it supplies both.
+    this incident (the policy engine's rate limit reads it), `shadow` is the
+    newest `reasoning_shadow` event row, if any, and `seen_before` is what the
+    incident memory recalls for it (ADR-011); the caller holds the database
+    connection, so it supplies all three.
     """
     scope = incident.get("scope")
     correlation = incident.get("correlation_result")
-    story = narrative.summarise(scope, incident.get("evidence_summary"), correlation)
+    eff = effective.from_incident(incident)
+    story = narrative.summarise(scope, incident.get("evidence_summary"), correlation, eff)
     snapshot_id = incident.get("evidence_snapshot_id")
     return schemas.IncidentDetail(
         summary=_summary_from_record(incident, now),
@@ -236,6 +297,7 @@ def detail_from_record(
             contradictions=story["contradictions"],
         ),
         diagnosis=incident.get("diagnosis"),
+        effective_diagnosis=_effective_view(eff),
         remediation=_remediation(incident, recent_attempts),
         shadow=_shadow(shadow),
         snapshot=schemas.Snapshot(
@@ -243,6 +305,7 @@ def detail_from_record(
         )
         if snapshot_id
         else None,
+        seen_before=_seen_before_view(seen_before),
     )
 
 

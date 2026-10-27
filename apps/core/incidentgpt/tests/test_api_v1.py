@@ -14,11 +14,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from incidentgpt import pipeline
+from incidentgpt.api.v1 import openapi
 from incidentgpt.api.v1 import router as v1
 from incidentgpt.detector import repository
+from incidentgpt.memory import recall
 from incidentgpt.policy import engine as policy_engine
 from incidentgpt.reasoning import repository as reasoning_repository
 from incidentgpt.remediation import repository as remediation_repository
+from test_diagnosis import ai_record, fallback
 
 UTC = datetime.UTC
 NOW = datetime.datetime(2026, 10, 15, 20, 0, 0, tzinfo=UTC)
@@ -927,3 +930,137 @@ def test_a_read_token_cannot_change_anything_because_nothing_can_be_changed():
     # Phase 1 is read-only: no route accepts a write method.
     methods = {m for r in v1.router.routes for m in r.methods}
     assert methods <= {"GET", "HEAD"}
+
+
+# --- the effective diagnosis (ADR-010) -------------------------------------------------------
+# `top_category` and `abstained` stay the rules' own correlation facts; the diagnosis the incident actually
+# has (the AI's, a labelled fallback, or the rules') is reported in new fields, so an older consumer keeps
+# reading what it always read.
+
+
+def _diagnosis_fields(summary):
+    return (
+        summary["diagnosis_state"],
+        summary["diagnosis_category"],
+        summary["diagnosis_source"],
+        summary["diagnosis_label"],
+    )
+
+
+def test_summary_has_diagnosis_fields_in_rules_mode(client, fake):
+    fake.rows = [row(1)]
+    first = client.get("/api/v1/incidents?dedupe=false", headers=AUTH).json()["items"][0]
+    assert _diagnosis_fields(first) == ("diagnosed", "memory_exhaustion", "rules", "rules")
+
+
+def test_summary_ai_abstained_overrides_rules_category(client, fake):
+    abstained = ai_record(status="abstained", category=None)
+    fake.rows = [{**row(1), "rules_category": "memory_exhaustion", "ai_diagnosis": abstained}]
+    first = client.get("/api/v1/incidents?dedupe=false", headers=AUTH).json()["items"][0]
+    assert first["top_category"] == "memory_exhaustion"  # the rules' own fact, unchanged
+    assert _diagnosis_fields(first) == ("abstained", None, "ai", "AI abstained")
+
+
+def test_summary_of_a_detail_record_carries_the_diagnosis_fields(client, fake):
+    body = detail(client, fake, {**REAL_INCIDENT, "diagnosis": ai_record()}).json()
+    assert _diagnosis_fields(body["summary"]) == ("diagnosed", "cpu_throttling", "ai", "AI diagnosis")
+    assert body["summary"]["top_category"] == "memory_exhaustion"
+
+
+def test_detail_effective_diagnosis_ai_diagnosed(client, fake):
+    body = detail(client, fake, {**REAL_INCIDENT, "diagnosis": ai_record()}).json()
+    eff = body["effective_diagnosis"]
+    assert (eff["state"], eff["source"], eff["label"], eff["category"]) == (
+        "diagnosed", "ai", "AI diagnosis", "cpu_throttling"
+    )
+    assert eff["model"] == "lovable-gateway:google/gemini-3.8-flash"
+    assert eff["explanation"] == "Throttling is at 90 percent."
+    assert eff["confidence"] == pytest.approx(0.85) and eff["grounded"] is True
+    assert eff["generated_at"].startswith("2026-10-26T20:00:00")
+    # The plan and the story follow the effective category, not the rules'.
+    assert body["remediation"]["plan"]["lines"][0] == "scale_replicas -> payment"
+    assert body["narrative"]["verdict"]["category"] == "cpu_throttling"
+    # The raw stored record is still reported as it is.
+    assert body["diagnosis"]["category"] == "cpu_throttling"
+
+
+def test_detail_effective_diagnosis_pending(client, fake, monkeypatch):
+    monkeypatch.setenv("INCIDENTGPT_DIAGNOSIS_MODE", "ai")
+    body = detail(client, fake).json()
+    eff = body["effective_diagnosis"]
+    assert (eff["state"], eff["label"], eff["category"]) == ("pending", "the AI is reasoning", None)
+    assert body["remediation"]["plan"]["lines"] == ["waiting for a diagnosis"]
+
+
+def test_detail_fallback_reports_its_reason(client, fake):
+    body = detail(client, fake, {**REAL_INCIDENT, "diagnosis": fallback("timeout")}).json()
+    eff = body["effective_diagnosis"]
+    assert (eff["source"], eff["label"], eff["category"], eff["fallback_reason"]) == (
+        "rules", "rules (AI unavailable)", "memory_exhaustion", "timeout"
+    )
+
+
+def test_old_fields_unchanged_in_rules_mode(client, fake):
+    body = detail(client, fake).json()
+    assert body["summary"]["top_category"] == "memory_exhaustion"
+    assert body["diagnosis"] is None
+    assert (body["effective_diagnosis"]["source"], body["effective_diagnosis"]["label"]) == ("rules", "rules")
+    assert body["seen_before"] is None
+
+
+def test_openapi_includes_new_fields():
+    schemas = openapi.build_schema()["components"]["schemas"]
+    for name in ("diagnosis_state", "diagnosis_category", "diagnosis_source", "diagnosis_label"):
+        assert name in schemas["IncidentSummary"]["properties"], name
+    for name in ("effective_diagnosis", "seen_before"):
+        assert name in schemas["IncidentDetail"]["properties"], name
+    assert "EffectiveDiagnosisView" in schemas
+    assert "SeenBefore" in schemas
+
+
+# --- seen before (ADR-011) -------------------------------------------------------------------------
+# The memory is looked up when the page is read: it appears as soon as the incident is scoped, before any
+# model has answered, and in rules mode. The lookup is stubbed here (conftest installs an inert one); its own
+# behaviour is tested against Postgres in test_memory_recall.py.
+
+
+def _seen(unavailable=None):
+    return recall.SeenBefore(
+        occurrences=7,
+        attempts=8,
+        last_seen=NOW,
+        actions=[recall.ActionStat("restart_pod", 7, 1)],
+        average_seconds_to_resolve=190.0,
+        recent_cases=[recall.CaseRef("c1", NOW, "verified", "restart_pod", "payment", "ground_truth", False)],
+        unavailable=unavailable,
+    )
+
+
+def test_detail_includes_seen_before(client, fake, monkeypatch):
+    monkeypatch.setattr(v1.memory_recall, "seen_before_for_incident", lambda conn, incident: _seen())
+    seen = detail(client, fake).json()["seen_before"]
+    assert (seen["occurrences"], seen["attempts"], seen["average_seconds_to_resolve"]) == (7, 8, 190.0)
+    assert seen["actions"] == [{"action": "restart_pod", "verified": 7, "not_verified": 1}]
+    assert seen["recent_cases"][0]["case_id"] == "c1"
+    assert seen["recent_cases"][0]["confirmation"] == "ground_truth"
+    assert seen["unavailable"] is None
+
+
+def test_detail_reports_when_the_past_could_not_be_read(client, fake, monkeypatch):
+    unreadable = recall.SeenBefore(0, 0, None, [], None, [], unavailable="OperationalError: connection lost")
+    monkeypatch.setattr(v1.memory_recall, "seen_before_for_incident", lambda conn, incident: unreadable)
+    seen = detail(client, fake).json()["seen_before"]
+    assert seen["unavailable"] == "OperationalError: connection lost" and seen["occurrences"] == 0
+
+
+def test_detail_seen_before_null_without_history(client, fake):
+    assert detail(client, fake).json()["seen_before"] is None
+
+
+def test_the_lookup_is_given_the_incident_being_read(client, fake, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        v1.memory_recall, "seen_before_for_incident", lambda conn, incident: asked.append(incident["incident_id"])
+    )
+    detail(client, fake)
+    assert asked == [REAL_INCIDENT["incident_id"]]

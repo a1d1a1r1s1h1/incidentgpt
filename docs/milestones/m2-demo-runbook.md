@@ -208,6 +208,63 @@ API field and the worker was started for the first time, so on the hosted graph 
 - **What the LLM is worth so far:** on 47 replayed trials with the same model, rules only 83.0%, rules plus
   LLM 72.3%, LLM only 17.0%. It is shown for comparison, not as a better diagnosis.
 
+## AI-diagnosis mode ([ADR-010](../adr/010-ai-makes-the-diagnosis.md)): rehearsal and the kill switch
+
+In this mode the AI's decision is the diagnosis and the rules are its input and its labelled fallback. It is
+**off by default** and nothing above changes unless you switch it on. If you do, the "no AI" row of the table
+above no longer applies: `pipeline.configuration` is `full`, the Diagnosis card says **AI diagnosis** with the
+model, and the RAG and LLM cards feed it (their wire lights). The M2 gate evidence is the earlier `rules_only`
+runs and is not affected. Say so plainly: this is the AI diagnosing, comparable to the rules on the development
+trials, and not a held-out accuracy.
+
+**Switch on** (both halves must agree, or the worker refuses to start):
+
+```bash
+kubectl -n incidentgpt set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=ai
+kubectl -n incidentgpt rollout status deploy/incidentgpt-core
+```
+
+then, in its own window, `scripts\hosted\shadow-worker.ps1 -Mode ai` (with `INCIDENTGPT_LLM_PROVIDER=lovable` and
+the proxy token set, as for the shadow worker). Check first: `scripts\hosted\check-reasoning-proxy.ps1` passes.
+
+**What to expect on one injected fault:** the incident opens with the Diagnosis card **pending** ("gathering
+evidence", then "the AI is reasoning"); about two minutes after detection the evidence has converged and the AI
+answers in a few seconds; the card becomes **AI diagnosis**, the plan appears from the AI's category, and the
+approve and verify steps work as ever. If the AI does not answer within 120 s of convergence, Core settles the
+incident to the rules and the card says **rules (AI unavailable)**: that is the safety net working, not a fault.
+An AI abstention stays **AI abstained**, with no plan.
+
+**Kill switch (any time, including mid-demo):**
+
+```bash
+kubectl -n incidentgpt set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=rules
+```
+
+and close the worker window. Incidents the AI already diagnosed keep their label; every other incident shows the
+rules' diagnosis exactly as before. (`kubectl apply -f apps/core/incidentgpt/k8s/` also resets Core to rules,
+because the manifest does not set the variable.)
+
+## Incident memory ([ADR-011](../adr/011-incident-memory.md)): the "Seen before" line
+
+Once an incident is scoped, `GET /api/v1/incidents/{id}` carries `seen_before`, and the hosted app's incident
+page shows it as a "Seen before" panel: how often a problem like it was seen before, what was tried and how it
+turned out, for example "7 times - last fix restart_pod - worked 7 of 7 - about 3 min". Core's own server-rendered
+console does not show it (only the API and the hosted app do). It needs no AI, so it appears before any model has
+answered and in rules mode too. It is always on; there is no switch.
+
+**It will often say "No similar past incident", and that is true.** A case is written when an operator approves,
+rejects or verifies a plan through the console. The 54 recorded trials were never worked that way, and most of the
+incidents in the database aged out untouched, so the library starts nearly empty. The Wednesday rehearsal is what
+fills it with real history: inject, **approve and verify** (each incident approved and verified becomes a case), and a
+second injection of the same fault then shows "Seen before". To record that the cause was the injected one, run
+`python scripts/cases.py confirm CASE_ID memory_exhaustion --ground-truth --actor NAME`. Before the demo run
+`python scripts/backfill_cases.py` and check it ends "0 concluding event(s) still have none".
+
+Say plainly what it is: a record of what happened before, not proof that this incident is the same. A past fix that
+worked does not confirm that its diagnosis was right (a restart clears many unrelated conditions), which is why a
+case says how its diagnosis was confirmed. The AI is shown the same history inside a section that calls it history,
+and a case it names but was not shown is treated like a citation that does not exist.
+
 ## If something goes wrong
 
 - **No incident after about 60 s:** `kubectl -n incidentgpt get pods`, then `curl localhost:8000/health`.

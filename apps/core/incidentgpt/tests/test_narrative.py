@@ -302,3 +302,29 @@ def test_contradictions_cover_the_remaining_categories():
     assert narrative.contradictions(
         _summary(cpu_throttled_pct=0.3), {"top_category": "cpu_throttling"}
     )
+
+
+def test_rules_mode_narrative_unchanged():
+    """Pins the verdict text as it was before the effective-diagnosis seam (ADR-010): in rules mode, the
+    default, nothing about it may change."""
+    correlation = {"top_category": "memory_exhaustion", "top_score": 0.76, "abstain_threshold": 0.35}
+    assert narrative.verdict(correlation) == {
+        "decided": True,
+        "category": "memory_exhaustion",
+        "score": 0.76,
+        "summary": (
+            "Most likely the service is using more memory than it is allowed. "
+            "The evidence scored 0.76, against a 0.35 bar for naming a cause at all."
+        ),
+        "next_step": "Raise the container's memory limit, or find what is holding memory it should have released.",
+    }
+    assert narrative.verdict(None) == {
+        "decided": False,
+        "category": None,
+        "score": None,
+        "summary": "The evidence was not strong enough to name a cause, so the system did not guess.",
+        "next_step": "Read the evidence below and decide by hand.",
+    }
+    story = narrative.summarise(SCOPE, _summary(oom_killed_count=5), correlation)
+    assert list(story) == ["headline", "findings", "verdict", "contradictions"]
+    assert story["verdict"] == narrative.verdict(correlation)

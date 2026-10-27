@@ -17,6 +17,13 @@
   pulled (`ollama pull qwen2.5:7b-instruct`). To use Gemini Flash through the Lovable gateway instead, set
   INCIDENTGPT_LLM_PROVIDER=lovable and INCIDENTGPT_REASONING_PROXY_TOKEN (docs/adr/009-*.md): no local model.
 
+.PARAMETER Mode
+  shadow (the default): the worker runs beside the pipeline and only appends events, as described above.
+  ai (ADR-010): the worker makes the diagnosis. It writes incidents.diagnosis (first write wins) and the stored
+  plan follows it; a grounded answer is the diagnosis, an abstention stays an abstention, and a failed or
+  ungrounded answer falls back to the rules, labelled. Core must be running with INCIDENTGPT_DIAGNOSIS_MODE=ai
+  (docs/running-locally.md); this script sets the same variable for the worker, which refuses to start without it.
+
 .PARAMETER DryRun
   Reason about each eligible incident and print the result as JSON, write nothing.
 
@@ -26,7 +33,7 @@
   open fault-free incidents, which a polling worker would then pick up in turn.
 #>
 [CmdletBinding()]
-param([switch]$DryRun, [switch]$Once)
+param([ValidateSet('shadow', 'ai')][string]$Mode = 'shadow', [switch]$DryRun, [switch]$Once)
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repo
@@ -34,7 +41,10 @@ Set-Location $repo
 function Set-Default([string]$Name, [string]$Value) {
   if (-not (Test-Path "Env:$Name")) { Set-Item -Path "Env:$Name" -Value $Value }
 }
-Set-Default 'INCIDENTGPT_REASONING' 'shadow'
+# -Mode is what was asked for, so it wins over an INCIDENTGPT_REASONING left in this window. ai mode also needs
+# the setting Core reads (the worker refuses to start unless the two agree); shadow mode must not carry it.
+$env:INCIDENTGPT_REASONING = $Mode
+if ($Mode -eq 'ai') { $env:INCIDENTGPT_DIAGNOSIS_MODE = 'ai' } else { Remove-Item Env:INCIDENTGPT_DIAGNOSIS_MODE -ErrorAction SilentlyContinue }
 Set-Default 'INCIDENTGPT_REASONING_BATCH' '1'
 Set-Default 'INCIDENTGPT_REASONING_POLL_SECONDS' '30'
 Set-Default 'INCIDENTGPT_REASONING_LOOKBACK_MINUTES' '90'

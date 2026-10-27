@@ -27,6 +27,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from incidentgpt.diagnosis import LABEL_PENDING_EVIDENCE, EffectiveDiagnosis
+
 # What each failure class means in plain terms, and what to do first.
 # Kept beside the wording rather than in the rules, because these are
 # statements to a person, not inputs to a score.
@@ -231,7 +233,64 @@ def findings(scope: dict[str, Any] | None, summary: dict[str, Any] | None) -> li
     return lines
 
 
-def verdict(correlation: dict[str, Any] | None) -> dict[str, Any]:
+def _ai_verdict(effective: EffectiveDiagnosis) -> dict[str, Any]:
+    """The verdict when the AI made the diagnosis (ADR-010): its category and its own reasoning, in the same
+    shape as the rules' verdict. An abstention or a cause outside the catalogue is never presented as a
+    finding to act on."""
+    reasoning = f" The AI's reasoning: {effective.explanation}" if effective.explanation else ""
+    by_hand = "Read the evidence below and decide by hand."
+
+    if effective.state == "pending":
+        gathering = effective.label == LABEL_PENDING_EVIDENCE
+        return {
+            "decided": False,
+            "category": None,
+            "score": None,
+            "summary": (
+                "The evidence is still being gathered, so there is no diagnosis yet."
+                if gathering
+                else "The AI is still reasoning about the evidence."
+            ),
+            "next_step": "Wait for the diagnosis, or read the evidence below.",
+        }
+    if effective.state == "diagnosed" and effective.category:
+        plain, action = CATEGORY_PLAIN.get(
+            effective.category, (effective.category.replace("_", " "), "")
+        )
+        return {
+            "decided": True,
+            "category": effective.category,
+            "score": effective.confidence,
+            "summary": f"Most likely {plain}.{reasoning}",
+            "next_step": action,
+        }
+    if effective.state == "proposed":
+        cause = (effective.proposed_cause or "a cause").replace("_", " ")
+        return {
+            "decided": False,
+            "category": None,
+            "score": effective.confidence,
+            "summary": (
+                f"The AI suggests {cause}, which is outside the causes this system has a "
+                f"remediation for.{reasoning}"
+            ),
+            "next_step": by_hand,
+        }
+    return {
+        "decided": False,
+        "category": None,
+        "score": effective.confidence,
+        "summary": (
+            "The AI looked at the evidence and chose not to name a cause, so the system did not "
+            f"guess.{reasoning}"
+        ),
+        "next_step": by_hand,
+    }
+
+
+def verdict(
+    correlation: dict[str, Any] | None, effective: EffectiveDiagnosis | None = None
+) -> dict[str, Any]:
     """What the system concluded, and how firmly.
 
     An abstention is reported as an abstention. Presenting the
@@ -239,6 +298,9 @@ def verdict(correlation: dict[str, Any] | None) -> dict[str, Any]:
     one would be the most misleading thing this module could do: a
     responder would act on a guess believing it was a finding.
     """
+    if effective is not None and effective.source == "ai":
+        return _ai_verdict(effective)
+
     correlation = correlation or {}
     category = correlation.get("top_category")
     score = correlation.get("top_score")
@@ -283,7 +345,9 @@ def verdict(correlation: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def contradictions(
-    summary: dict[str, Any] | None, correlation: dict[str, Any] | None
+    summary: dict[str, Any] | None,
+    correlation: dict[str, Any] | None,
+    effective: EffectiveDiagnosis | None = None,
 ) -> list[str]:
     """Evidence that argues against the conclusion.
 
@@ -298,7 +362,9 @@ def contradictions(
     only the verdict cannot. This is also how a scoring bug becomes
     visible from the outside rather than from the trial records.
     """
-    category = (correlation or {}).get("top_category")
+    category = (
+        effective.category if effective is not None else (correlation or {}).get("top_category")
+    )
     if not category:
         return []
 
@@ -354,12 +420,13 @@ def summarise(
     scope: dict[str, Any] | None,
     evidence_summary: dict[str, Any] | None,
     correlation_result: dict[str, Any] | None,
+    effective: EffectiveDiagnosis | None = None,
 ) -> dict[str, Any]:
     return {
         "headline": headline(scope, evidence_summary),
         "findings": findings(scope, evidence_summary),
-        "verdict": verdict(correlation_result),
-        "contradictions": contradictions(evidence_summary, correlation_result),
+        "verdict": verdict(correlation_result, effective),
+        "contradictions": contradictions(evidence_summary, correlation_result, effective),
     }
 
 

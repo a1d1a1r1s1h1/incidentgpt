@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from incidentgpt import diagnosis as effective
 from incidentgpt.policy import engine as policy_engine
 from incidentgpt.remediation import planner as remediation_planner
 
@@ -87,12 +88,23 @@ NOT_WIRED = {
 }
 
 
-def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+FEEDS_NOTE = "feeds the diagnosis"
+SHADOW_NOTE = "shadow - not the diagnosis"
+NOT_IN_CATALOG = "not in the remediation catalog"
+AI_ABSTAINED_NO_PLAN = "the AI abstained - nothing to plan"
+
+
+def _reasoning_nodes(
+    shadow: dict[str, Any] | None, *, feeds_diagnosis: bool = False
+) -> dict[str, dict[str, Any]]:
     """RAG Retrieval and LLM Reasoning: the newest shadow result, or "not wired".
 
     A shadow result is what the LLM said beside the pipeline (ADR-007). It is shown, labelled, and
     it never feeds the diagnosis: both nodes carry `shadow: True`, so the wire from the LLM into
     Diagnosis stays dark. `shadow` is the newest `reasoning_shadow` event row, or None.
+
+    When the AI made the diagnosis (`feeds_diagnosis`, ADR-010) the same result is no longer beside the
+    pipeline but in it: the nodes drop the shadow flag and say they feed the diagnosis, so the wire lights.
     """
     if not shadow:
         return {
@@ -107,7 +119,7 @@ def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]
     result = mapping(mapping(shadow.get("payload")).get("result"))
     retrieval = mapping(result.get("retrieval"))
     provider = mapping(result.get("provider"))
-    note = "shadow - not the diagnosis"
+    note = FEEDS_NOTE if feeds_diagnosis else SHADOW_NOTE
 
     if retrieval.get("error"):
         rag: dict[str, Any] = {"status": "failed", "lines": ["retrieval failed", note]}
@@ -151,7 +163,47 @@ def _reasoning_nodes(shadow: dict[str, Any] | None) -> dict[str, dict[str, Any]]
                 note,
             ],
         }
+    if feeds_diagnosis:
+        return {"rag": rag, "llm_reasoning": llm}
     return {"rag": {**rag, "shadow": True}, "llm_reasoning": {**llm, "shadow": True}}
+
+
+def _diagnosis_node(eff: effective.EffectiveDiagnosis, correlation: dict[str, Any]) -> dict[str, Any]:
+    """The Diagnosis Output node. In rules mode this is exactly what it always was; when the AI made the
+    diagnosis it says so, with the model and its confidence, and a fallback says which rules answered and
+    why. An abstention is its own outcome: rendering it as a failed diagnosis, or as the top-ranked
+    guess, would each misreport the one decision the threshold exists to make."""
+    score = float(correlation.get("top_score") or 0)
+    label = [] if eff.label == effective.LABEL_RULES else [eff.label]
+
+    if eff.state == "pending":
+        if eff.source == "rules":
+            return {"status": "pending", "lines": ["no conclusion yet", *label]}
+        return {"status": "pending", "lines": [eff.label]}
+
+    if eff.source == "rules":
+        if eff.state == "diagnosed":
+            return {
+                "status": "complete",
+                "lines": [eff.category, f"score {score:.4f}", *(label or ["rules only - no LLM involved"])],
+            }
+        return {
+            "status": "abstained",
+            "lines": ["abstained - evidence below threshold", f"top score {score:.4f}", *label],
+        }
+
+    who = eff.model or "unknown model"
+    if eff.state == "diagnosed":
+        confidence = (
+            f"confidence {eff.confidence:.2f}" if eff.confidence is not None else "confidence not reported"
+        )
+        return {"status": "complete", "lines": [eff.category, confidence, f"{eff.label} - {who}"]}
+    if eff.state == "proposed":
+        return {
+            "status": "complete",
+            "lines": [f"proposed: {eff.proposed_cause}", NOT_IN_CATALOG, eff.label],
+        }
+    return {"status": "abstained", "lines": [eff.label, who]}
 
 
 def _failure_family(fingerprint: str | None) -> str:
@@ -214,6 +266,8 @@ def _remediation_nodes(
     top_category: str | None,
     remediation_outcome: dict[str, Any] | None,
     recent_attempts: int,
+    *,
+    no_plan_reason: str | None = None,
 ) -> dict[str, dict[str, Any]]:
     """The five Phase 12 stages, each a real function of the incident's
     own state rather than a stub. remediation_plan and policy_check are
@@ -224,14 +278,17 @@ def _remediation_nodes(
     plan = remediation_planner.plan_remediation(top_category, scope, summary)
 
     if plan.get("action") is None:
-        remediation_plan = (
-            {"status": "pending", "lines": ["waiting for a diagnosis"]}
-            if top_category is None
-            else {
+        if top_category is None and no_plan_reason:
+            # The AI abstained, or proposed a cause the catalogue has no entry for: say which, rather
+            # than "waiting", which would promise a plan that is not coming.
+            remediation_plan = {"status": "abstained", "lines": [no_plan_reason]}
+        elif top_category is None:
+            remediation_plan = {"status": "pending", "lines": ["waiting for a diagnosis"]}
+        else:
+            remediation_plan = {
                 "status": "abstained",
                 "lines": [plan.get("no_action_reason") or "no automated action for this category"],
             }
-        )
         policy_check = {"status": "pending", "lines": ["nothing to check yet"]}
     else:
         remediation_plan = {
@@ -291,7 +348,7 @@ def _remediation_nodes(
 
 
 def remediation_stages(
-    incident: dict[str, Any], *, recent_attempts: int = 0
+    incident: dict[str, Any], *, recent_attempts: int = 0, mode: str | None = None
 ) -> dict[str, dict[str, Any]]:
     """The five remediation stages for one incident, as `build_graph` shows them.
 
@@ -300,13 +357,19 @@ def remediation_stages(
     executed or verified. Keys: remediation_plan, policy_check, approval,
     execute, verify. Nothing here can approve or run anything.
     """
-    correlation = incident.get("correlation_result") or {}
+    eff = effective.from_incident(incident, mode=mode)
+    no_plan_reason = None
+    if eff.state == "proposed":
+        no_plan_reason = NOT_IN_CATALOG
+    elif eff.source == "ai" and eff.state == "abstained":
+        no_plan_reason = AI_ABSTAINED_NO_PLAN
     return _remediation_nodes(
         incident.get("scope") or {},
         incident.get("evidence_summary") or {},
-        correlation.get("top_category"),
+        eff.category,
         incident.get("remediation_outcome"),
         recent_attempts,
+        no_plan_reason=no_plan_reason,
     )
 
 
@@ -315,6 +378,7 @@ def build_graph(
     *,
     recent_attempts: int = 0,
     shadow: dict[str, Any] | None = None,
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """Nodes and edges for one incident, each carrying its real state.
 
@@ -331,7 +395,7 @@ def build_graph(
 
     has_context = bool(summary)
     has_correlation = bool(correlation)
-    top = correlation.get("top_category")
+    eff = effective.from_incident(incident, mode=mode)
     hypotheses = correlation.get("hypotheses") or []
 
     detail: dict[str, dict[str, Any]] = {
@@ -391,31 +455,12 @@ def build_graph(
 
     detail.update(_telemetry_nodes(pointers, has_context))
 
-    if not has_correlation:
-        detail["diagnosis"] = {"status": "pending", "lines": ["no conclusion yet"]}
-    elif top:
-        detail["diagnosis"] = {
-            "status": "complete",
-            "lines": [
-                top,
-                f"score {float(correlation.get('top_score') or 0):.4f}",
-                "rules only - no LLM involved",
-            ],
-        }
-    else:
-        # An abstention is its own outcome. Rendering it as a failed
-        # diagnosis, or as the top-ranked guess, would each misreport the
-        # one decision the threshold exists to make.
-        detail["diagnosis"] = {
-            "status": "abstained",
-            "lines": [
-                "abstained - evidence below threshold",
-                f"top score {float(correlation.get('top_score') or 0):.4f}",
-            ],
-        }
+    detail["diagnosis"] = _diagnosis_node(eff, correlation)
 
-    detail.update(_reasoning_nodes(shadow))
-    detail.update(remediation_stages(incident, recent_attempts=recent_attempts))
+    detail.update(
+        _reasoning_nodes(shadow, feeds_diagnosis=eff.source == "ai" and eff.state != "pending")
+    )
+    detail.update(remediation_stages(incident, recent_attempts=recent_attempts, mode=mode))
 
     nodes = []
     for node_id, title, group, (x, y) in STAGES:

@@ -320,7 +320,8 @@ Runbook retrieval and the LLM can run **beside** the pipeline, never inside it
 ([ADR-007](adr/007-shadow-reasoning-as-a-separate-worker.md)). Nothing it does changes a diagnosis,
 an incident's status or a remediation plan, and Core stays `rules_only`. It is a separate process, so
 "off" means it is not running; and it refuses to do anything unless `INCIDENTGPT_REASONING=shadow`
-is set (a typo is off). It is not part of the M2 evidence: do not turn it on before the 28 Oct gate.
+is set (a typo is off; `ai` is the diagnosis mode described below). It is not part of the M2 evidence: do not
+turn it on before the 28 Oct gate.
 
 You need the Postgres port-forward from "Running trials" and a model server. For local Ollama (no
 key, no spend), install it once and pull the model (about 4.7 GB):
@@ -354,7 +355,8 @@ the worker leaves that incident alone. Nothing else is written.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INCIDENTGPT_REASONING` | off | `shadow` turns it on; anything else is off |
+| `INCIDENTGPT_REASONING` | off | `shadow` runs the worker beside the pipeline; `ai` makes its answer the diagnosis ([ADR-010](adr/010-ai-makes-the-diagnosis.md), needs `INCIDENTGPT_DIAGNOSIS_MODE=ai` too, see below); anything else is off |
+| `INCIDENTGPT_DIAGNOSIS_MODE` | `rules` | read by **Core and the worker**: `rules` is the diagnosis as it always was; `ai` makes the AI's decision the diagnosis, with the rules as its input and its labelled fallback. Only exactly `ai` counts; a typo is `rules` |
 | `INCIDENTGPT_LLM_PROVIDER` | `ollama` | `ollama`, `claude` (reads `ANTHROPIC_API_KEY` and spends money) or `lovable` (Gemini Flash through the Lovable gateway, [ADR-009](adr/009-gemini-through-the-lovable-gateway.md): needs `INCIDENTGPT_REASONING_PROXY_TOKEN`, sends the evidence to Lovable and Google, spends Lovable AI credits) |
 | `INCIDENTGPT_LLM_MODEL` | `qwen2.5:7b-instruct` (`claude-opus-5` for `claude`, `google/gemini-3.8-flash` for `lovable`) | model name |
 | `INCIDENTGPT_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
@@ -373,6 +375,77 @@ To see a result: `GET /api/v1/incidents/{id}` has a `shadow` section (null when 
 labelled "shadow - not the diagnosis", with the wire from the LLM into Diagnosis left dark.
 Core must be rebuilt and rolled out (section 7) for the API and the console to read these events; the
 worker itself runs on your machine, not in the cluster.
+
+### AI diagnosis mode (ADR-010)
+
+The same worker can make the diagnosis: with `INCIDENTGPT_REASONING=ai` the AI's decision, not the rules', is
+the incident's diagnosis, and the rules are its input and its labelled fallback
+([ADR-010](adr/010-ai-makes-the-diagnosis.md)). It is **off by default**, and the M2 gate evidence (`rules_only`)
+is not affected. Two places must agree, and the worker refuses to start if they do not:
+
+- **Core** reads `INCIDENTGPT_DIAGNOSIS_MODE` (the console, the API, the plan and the verification follow it).
+- **The worker** needs `INCIDENTGPT_REASONING=ai` and `INCIDENTGPT_DIAGNOSIS_MODE=ai` in its own environment;
+  `scripts\hosted\shadow-worker.ps1 -Mode ai` sets both.
+
+```bash
+kubectl -n incidentgpt set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=ai
+kubectl -n incidentgpt rollout status deploy/incidentgpt-core
+```
+
+Back to rules at any time (the kill switch), then stop the worker window:
+
+```bash
+kubectl -n incidentgpt set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=rules
+```
+
+`kubectl apply -f apps/core/incidentgpt/k8s/` also resets Core to `rules`: the manifest does not set the variable.
+An AI diagnosis already written keeps its label whichever mode Core is in.
+
+What an incident shows, and what the label means:
+
+| Label | Meaning | Plan |
+|---|---|---|
+| gathering evidence / the AI is reasoning | no conclusion yet (until 120 s after the last enrichment tick) | none yet |
+| AI diagnosis | the AI's category, grounded against this incident's own evidence | from that category |
+| AI proposes | a cause outside the taxonomy; shown, never planned from | none |
+| AI abstained | the AI declined to conclude; **not** a fallback | none |
+| rules (AI unavailable) | the AI failed twice, or did not answer within 120 s of convergence | from the rules' category |
+| rules (AI answer ungrounded) | the AI's answer cited evidence that does not exist, or left out required fields | from the rules' category |
+| rules (AI did not run) | an incident from before the AI was switched on | as the rules had it |
+
+The first write of `incidents.diagnosis` wins, so a late answer never changes a diagnosis a person may be looking
+at. The stored plan follows the diagnosis only while nobody has approved, rejected or executed anything.
+
+### Incident memory (ADR-011)
+
+Every approval that fails or is verified, and every rejection, becomes a **case** in Postgres, and recurrences are
+recalled: the incident page says how many times a problem like it was seen before, what was tried, and how it
+turned out ([ADR-011](adr/011-incident-memory.md)). It is **always on: there is no switch**, because a switch
+could be used to leave an incident out. Apply the tables once with `python infra/postgres/migrate.py` (the
+migration is additive; nothing existing is altered), then roll Core out (section 7).
+
+- A case is written in the same transaction as the outcome. If writing it fails, the outcome still commits, a
+  `case_write_failed` event says so, and Core's loop writes the case on a later pass.
+- The **as-of** rule: an incident only ever recalls cases that concluded before it was detected, so a replay of an
+  old trial sees what the system knew then. An active incident reads a rollup (one key lookup); a concluded one
+  reads an indexed aggregate bounded by its detection time.
+- Facts are immutable (a database trigger refuses to change them) and a case is never deleted. A person can only
+  add judgement, and each act is logged with who did it. A disputed case stays visible and counted, labelled.
+  (Someone who owns the database can still alter rows directly; the guards stop the application and casual
+  paths, they are not tamper-proofing.)
+
+```bash
+python scripts/backfill_cases.py                      # write any missing case; prints how many still have none (expected 0)
+python scripts/cases.py confirm CASE_ID memory_exhaustion --ground-truth --actor NAME
+python scripts/cases.py review CASE_ID --actor NAME   # mark reviewed (a lesson reaches the AI only once reviewed)
+python scripts/cases.py lesson CASE_ID "TEXT" --actor NAME
+python scripts/cases.py dispute CASE_ID "REASON" --actor NAME
+python scripts/export_cases.py --out knowledge/incidents   # a generated, read-only copy as Markdown
+```
+
+All need `DATABASE_URL` (the Postgres forward). The exported files are regenerated from the database, marked "do
+not edit", and never read back. Evaluation records state whether the memory was in play (`pipeline.case_library`),
+and the offline replay has a `full_no_memory` configuration as the baseline for measuring what the memory adds.
 
 ## Tearing down
 

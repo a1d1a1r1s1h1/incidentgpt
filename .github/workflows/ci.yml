@@ -22,6 +22,20 @@ jobs:
     # changes under us would fail for reasons unrelated to the code. Move this on purpose.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # The same image the cluster runs (infra/postgres/k8s/postgres.yaml), so the tests marked `db` run
+    # against real Postgres + pgvector instead of being skipped. Throwaway: it lives for this job only.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
 
@@ -50,4 +64,6 @@ jobs:
         run: mypy
 
       - name: Tests (pytest)
+        env:
+          INCIDENTGPT_TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: pytest -q

@@ -508,3 +508,50 @@ def test_missing_keys_never_raise():
     ):
         graph = pipeline.build_graph(incident)
         assert len(graph["nodes"]) == len(pipeline.STAGES)
+
+
+# --- rules-mode characterization (ADR-010) ----------------------------------------------------------
+# Pins the diagnosis display exactly as it was before the effective-diagnosis seam was wired in. In rules
+# mode (the default) none of this may change.
+
+
+def test_rules_mode_graph_diagnosis_node_unchanged():
+    node = _by_id(pipeline.build_graph(_incident()))["diagnosis"]
+    assert node["status"] == "complete"
+    assert node["lines"] == ["memory_exhaustion", "score 0.7600", "rules only - no LLM involved"]
+
+    abstained = _incident(
+        correlation_result={
+            "top_category": None,
+            "top_score": 0.28,
+            "decision": "no_diagnosis",
+            "abstain_threshold": 0.35,
+            "hypotheses": [{"category": "cpu_throttling", "hypothesis_score": 0.28, "signals": []}],
+        }
+    )
+    node = _by_id(pipeline.build_graph(abstained))["diagnosis"]
+    assert node["status"] == "abstained"
+    assert node["lines"] == ["abstained - evidence below threshold", "top score 0.2800"]
+
+    pending = _incident(enrichment_ticks=1, correlation_result=None)
+    node = _by_id(pipeline.build_graph(pending))["diagnosis"]
+    assert node["status"] == "pending"
+    assert node["lines"] == ["no conclusion yet"]
+
+
+def test_rules_mode_remediation_stages_unchanged():
+    assert pipeline.remediation_stages(_incident()) == {
+        "remediation_plan": {"status": "complete", "lines": ["restart_pod -> payment", "risk LOW"]},
+        "policy_check": {
+            "status": "complete",
+            "lines": ["allowed - awaiting human approval", "risk LOW"],
+        },
+        "approval": {"status": "pending", "lines": ["awaiting a human decision"]},
+        "execute": {"status": "pending", "lines": ["nothing approved yet"]},
+        "verify": {"status": "pending", "lines": ["nothing executed yet"]},
+    }
+    abstained = pipeline.remediation_stages(
+        _incident(correlation_result={"top_category": None, "decision": "no_diagnosis", "hypotheses": []})
+    )
+    assert abstained["remediation_plan"] == {"status": "pending", "lines": ["waiting for a diagnosis"]}
+    assert abstained["policy_check"] == {"status": "pending", "lines": ["nothing to check yet"]}

@@ -1,6 +1,83 @@
 {
   "components": {
     "schemas": {
+      "ActionStat": {
+        "additionalProperties": false,
+        "description": "How an action fared on this pattern: attempts that were verified, and those that were not.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "not_verified": {
+            "title": "Not Verified",
+            "type": "integer"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "verified",
+          "not_verified"
+        ],
+        "title": "ActionStat",
+        "type": "object"
+      },
+      "CaseRef": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "case_id": {
+            "title": "Case Id",
+            "type": "string"
+          },
+          "concluded_at": {
+            "format": "date-time",
+            "title": "Concluded At",
+            "type": "string"
+          },
+          "confirmation": {
+            "title": "Confirmation",
+            "type": "string"
+          },
+          "disputed": {
+            "title": "Disputed",
+            "type": "boolean"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "workload": {
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "case_id",
+          "concluded_at",
+          "outcome",
+          "action",
+          "workload",
+          "confirmation",
+          "disputed"
+        ],
+        "title": "CaseRef",
+        "type": "object"
+      },
       "Correlation": {
         "additionalProperties": false,
         "properties": {
@@ -95,6 +172,164 @@
           "degraded"
         ],
         "title": "DeploymentCounts",
+        "type": "object"
+      },
+      "EffectiveDiagnosisView": {
+        "additionalProperties": false,
+        "description": "What the diagnosis of this incident is, and who made it (ADR-010).\n\n`pending`: no conclusion yet (gathering evidence, or the AI is reasoning). `diagnosed`: `category` is a\ncause the planner can act on. `proposed`: the AI named a cause outside the taxonomy (`proposed_cause`),\nshown and never planned from. `abstained`: nobody named a cause. `source` is `ai` when the AI decided\nand `rules` otherwise; a `rules` result after the AI failed carries a `fallback_reason` and says so in\n`label`.",
+        "properties": {
+          "cases_unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cases Unavailable"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
+          "fallback_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai_failed",
+                  "ungrounded",
+                  "timeout",
+                  "not_run"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Reason"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "grounded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grounded"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "proposed_cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Cause"
+          },
+          "similar_cases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Similar Cases",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "rules",
+              "ai"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "diagnosed",
+              "proposed",
+              "abstained"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "source",
+          "label",
+          "category",
+          "proposed_cause",
+          "explanation",
+          "confidence",
+          "model",
+          "grounded",
+          "fallback_reason",
+          "similar_cases",
+          "cases_unavailable",
+          "generated_at"
+        ],
+        "title": "EffectiveDiagnosisView",
         "type": "object"
       },
       "EvidenceFeature": {
@@ -226,6 +461,9 @@
             ],
             "title": "Diagnosis"
           },
+          "effective_diagnosis": {
+            "$ref": "#/components/schemas/EffectiveDiagnosisView"
+          },
           "evidence": {
             "items": {
               "$ref": "#/components/schemas/EvidenceFeature"
@@ -255,6 +493,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seen_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeenBefore"
               },
               {
                 "type": "null"
@@ -293,6 +541,7 @@
           "evidence_pointers",
           "narrative",
           "diagnosis",
+          "effective_diagnosis",
           "remediation",
           "shadow",
           "snapshot"
@@ -405,6 +654,55 @@
         "title": "IncidentList",
         "type": "object"
       },
+      "IncidentMetrics": {
+        "additionalProperties": false,
+        "description": "The incident's own numbers over its evidence window (and a little before and after it).\n\nNothing is invented: a series that could not be read is absent and named in `unavailable`; it is never a\nzero or a default.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/MetricSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "step_seconds": {
+            "title": "Step Seconds",
+            "type": "integer"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "array"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "window_start",
+          "window_end",
+          "step_seconds",
+          "series",
+          "unavailable"
+        ],
+        "title": "IncidentMetrics",
+        "type": "object"
+      },
       "IncidentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -430,6 +728,39 @@
           "detected_at": {
             "format": "date-time",
             "title": "Detected At",
+            "type": "string"
+          },
+          "diagnosis_category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Diagnosis Category"
+          },
+          "diagnosis_label": {
+            "title": "Diagnosis Label",
+            "type": "string"
+          },
+          "diagnosis_source": {
+            "enum": [
+              "rules",
+              "ai"
+            ],
+            "title": "Diagnosis Source",
+            "type": "string"
+          },
+          "diagnosis_state": {
+            "enum": [
+              "pending",
+              "diagnosed",
+              "proposed",
+              "abstained"
+            ],
+            "title": "Diagnosis State",
             "type": "string"
           },
           "enrichment_ticks": {
@@ -543,7 +874,11 @@
           "abstained",
           "pipeline_version",
           "pipeline_stage",
-          "enrichment_ticks"
+          "enrichment_ticks",
+          "diagnosis_state",
+          "diagnosis_category",
+          "diagnosis_source",
+          "diagnosis_label"
         ],
         "title": "IncidentSummary",
         "type": "object"
@@ -645,6 +980,64 @@
           "deployments"
         ],
         "title": "KubeHealth",
+        "type": "object"
+      },
+      "MetricPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "value"
+        ],
+        "title": "MetricPoint",
+        "type": "object"
+      },
+      "MetricSeries": {
+        "additionalProperties": false,
+        "description": "One measurement of one incident, as Prometheus recorded it. Where several pods answer, the series is the\nhighest of them at each time, and `label` says so.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/MetricPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "unit": {
+            "enum": [
+              "%",
+              "replicas",
+              "restarts"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unit",
+          "points"
+        ],
+        "title": "MetricSeries",
         "type": "object"
       },
       "Narrative": {
@@ -1026,6 +1419,79 @@
           }
         },
         "title": "Scope",
+        "type": "object"
+      },
+      "SeenBefore": {
+        "additionalProperties": false,
+        "description": "What the incident memory recalls for an incident like this one (ADR-011).\n\nLooked up when the page is read, so it appears as soon as the incident is scoped, before any model has\nanswered, and in rules mode. `occurrences` counts incidents; `attempts` counts approvals and rejections\nthat concluded. `unavailable` is set when the past could not be read: that is shown, never an empty\nhistory. An active incident reads the rollup; a concluded one counts only what came before it.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionStat"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "average_seconds_to_resolve": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Seconds To Resolve"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "recent_cases": {
+            "items": {
+              "$ref": "#/components/schemas/CaseRef"
+            },
+            "title": "Recent Cases",
+            "type": "array"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "occurrences",
+          "attempts",
+          "last_seen",
+          "actions",
+          "average_seconds_to_resolve",
+          "recent_cases",
+          "unavailable"
+        ],
+        "title": "SeenBefore",
         "type": "object"
       },
       "ServiceStatus": {
@@ -1854,6 +2320,80 @@
           }
         ],
         "summary": "List Incident Events",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{incident_id}/metrics": {
+      "get": {
+        "description": "The incident's own numbers (memory, CPU, throttling, replicas unavailable, restarts) over its evidence\nwindow, read from Prometheus. A series that cannot be read is absent and named in `unavailable`; Prometheus\nbeing down is a normal 200 with every series unavailable, never an invented value.",
+        "operationId": "get_incident_metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-IncidentGPT-Actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Incidentgpt-Actor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentMetrics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid service token"
+          },
+          "403": {
+            "description": "The token's scope does not allow this"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "API access, or the database, is not available"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Incident Metrics",
         "tags": [
           "incidents"
         ]

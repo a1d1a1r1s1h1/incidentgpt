@@ -7,6 +7,10 @@ from __future__ import annotations
 import json
 
 import httpx
+from incidentgpt.reasoning.engine import ReasoningEngine
+from incidentgpt.reasoning.prompt import CaseContext
+from incidentgpt.reasoning.provider import FakeProvider
+from test_replay_configurations import _submit
 
 from evaluation.replay import configurations, runner
 
@@ -51,6 +55,33 @@ def test_a_replay_record_names_which_trial_and_snapshot_it_came_from(tmp_path):
     assert record["replay_of"]["trial_id"] == "TRIAL-0001"
     assert record["replay_of"]["evidence_snapshot_id"] == "EVT-0001-v1"
     assert record["trial_id"] == "REPLAY-TRIAL-0001-rules_only"
+
+
+def test_replay_record_states_case_library(tmp_path):
+    """Every replay record says whether the incident memory was in play and what it offered, so a result with
+    memory and the ablation without it can never be mistaken for each other (ADR-011)."""
+    _write_snapshot(tmp_path, "EVT-0001-v1", MEMORY_SUMMARY)
+    offered = CaseContext("## Past incidents ...", ("a:1",), None, "2026-10-01T00:00:00+00:00", 8)
+
+    def engine():
+        return ReasoningEngine(FakeProvider([_submit()]))
+
+    with_memory = runner.replay_trial(
+        MEMORY_TRIAL, tmp_path, configurations.FULL, reasoning_engine=engine(),
+        case_context_for=lambda scope, evidence, correlation: offered,
+    )
+    assert with_memory["pipeline"]["case_library"] == {
+        "memory": True, "offered": ["a:1"], "unavailable": None, "as_of": "2026-10-01T00:00:00+00:00", "available": 8,
+    }
+    ablation = runner.replay_trial(
+        MEMORY_TRIAL, tmp_path, configurations.FULL_NO_MEMORY, reasoning_engine=engine(),
+        case_context_for=lambda scope, evidence, correlation: offered,
+    )
+    assert ablation["pipeline"]["case_library"] == {
+        "memory": False, "offered": [], "unavailable": None, "as_of": None, "available": 0,
+    }
+    rules = runner.replay_trial(MEMORY_TRIAL, tmp_path, configurations.RULES_ONLY)
+    assert rules["pipeline"]["case_library"]["memory"] is False
 
 
 def test_an_llm_configuration_without_a_provider_is_excluded_not_scored_wrong(tmp_path):

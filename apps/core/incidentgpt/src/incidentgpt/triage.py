@@ -19,6 +19,8 @@ import json
 import urllib.parse
 from typing import Any
 
+from incidentgpt import diagnosis
+
 GRAFANA_BASE = "http://localhost:3000"
 CHAOS_BASE = "http://localhost:2333"
 
@@ -566,6 +568,34 @@ def pipeline_stage(incident: dict[str, Any]) -> str:
     if incident.get("evidence_summary"):
         return "CONTEXT BUILDING"
     return "DETECTED"
+
+
+def with_effective_diagnosis(
+    rows: list[dict[str, Any]], *, mode: str | None = None
+) -> list[dict[str, Any]]:
+    """List rows with the diagnosis the incident actually has (ADR-010).
+
+    A list row carries the rules' conclusion (`rules_category`, `decision`) and the AI's record
+    (`ai_diagnosis`); this sets `diagnosis` to the effective category (None for an abstention or a
+    cause outside the catalogue) and adds `diagnosis_state`, `diagnosis_source` and `diagnosis_label`,
+    so every card and count reads the same answer. New rows; the input is not changed."""
+    out = []
+    for row in rows:
+        eff = diagnosis.from_row(row, mode=mode)
+        out.append(
+            {
+                **row,
+                "diagnosis": eff.category,
+                "diagnosis_state": eff.state,
+                "diagnosis_source": eff.source,
+                "diagnosis_label": eff.label,
+                # The model's own confidence, only when the model made the diagnosis; never the rules' score.
+                "reasoning_confidence": (
+                    eff.confidence if eff.source == "ai" else row.get("reasoning_confidence")
+                ),
+            }
+        )
+    return out
 
 
 def _family(fingerprint: str | None) -> str:

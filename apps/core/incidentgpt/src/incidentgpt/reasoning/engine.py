@@ -121,16 +121,20 @@ class ReasoningEngine:
         scope: dict[str, Any] | None,
         evidence_summary: dict[str, Any] | None,
         correlation_result: dict[str, Any] | None,
+        case_context: prompt.CaseContext | None = None,
     ) -> dict[str, Any]:
         allowed_refs = prompt.collect_evidence_refs(evidence_summary)
         retrieved_knowledge, retrieval_provenance = self._retrieve(
             evidence_summary, correlation_result
         )
+        # The past cases this model is shown (ADR-011): the guardrail checks `similar_cases` against exactly
+        # these, and the result records them, so it is attributable to what it was given.
+        offered_cases = tuple(case_context.case_ids) if case_context is not None else ()
         messages: list[dict[str, Any]] = [
             {
                 "role": "user",
                 "content": prompt.build_user_message(
-                    scope, evidence_summary, correlation_result, retrieved_knowledge
+                    scope, evidence_summary, correlation_result, retrieved_knowledge, case_context
                 ),
             }
         ]
@@ -141,6 +145,12 @@ class ReasoningEngine:
             "provider": {"name": self.provider.name, "model": self.provider.model},
             "prompt_version": REASONING_PROMPT_VERSION,
             "retrieval": retrieval_provenance,
+            "cases": {
+                "offered": list(offered_cases),
+                "unavailable": case_context.unavailable if case_context is not None else None,
+                "as_of": case_context.as_of if case_context is not None else None,
+                "available": case_context.available if case_context is not None else 0,
+            },
         }
 
         for _turn in range(self.max_turns):
@@ -152,7 +162,7 @@ class ReasoningEngine:
 
             if submissions:
                 diagnosis = dict(submissions[0].arguments)
-                verdict = guardrails.validate(diagnosis, allowed_refs)
+                verdict = guardrails.validate(diagnosis, allowed_refs, offered_case_ids=offered_cases)
 
                 if not verdict["grounded"] and not retried_after_rejection:
                     retried_after_rejection = True

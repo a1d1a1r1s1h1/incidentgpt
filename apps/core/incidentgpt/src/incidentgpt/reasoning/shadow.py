@@ -10,6 +10,12 @@ once, and appends one `reasoning_shadow` event. It never writes `diagnosis`, `co
 stays `rules_only`. A failure appends `reasoning_shadow_failed`; after two, that incident is left
 alone.
 
+INCIDENTGPT_REASONING=ai (ADR-010) is the same worker making the diagnosis: it also writes
+`incidents.diagnosis` (first write wins) and makes the stored plan follow it. A grounded answer is the
+diagnosis, an abstention stays an abstention, and an answer that fails the grounding check, or a second
+failed attempt, writes a labelled fallback to the rules. It refuses to start unless
+INCIDENTGPT_DIAGNOSIS_MODE=ai is set for it too, the setting Core reads.
+
     --once      process what is eligible now, then exit
     --dry-run   reason and print the result as JSON, write nothing
 """
@@ -30,11 +36,15 @@ from typing import Any
 import httpx
 import psycopg
 
+from incidentgpt import diagnosis
+from incidentgpt.memory import cases as case_text
+from incidentgpt.memory import recall
+from incidentgpt.rag import retrieval as rag_retrieval
 from incidentgpt.rag.corpus import load_corpus
 from incidentgpt.rag.embeddings import HashingEmbedder
 from incidentgpt.rag.retrieval import KnowledgeIndex
 from incidentgpt.reasoning import provider as providers
-from incidentgpt.reasoning import repository
+from incidentgpt.reasoning import prompt, records, repository
 from incidentgpt.reasoning.engine import ReasoningEngine
 
 logger = logging.getLogger(__name__)
@@ -66,7 +76,12 @@ class Settings:
 
     @property
     def enabled(self) -> bool:
-        return self.mode == "shadow"
+        return self.mode in ("shadow", "ai")
+
+    @property
+    def writes_diagnosis(self) -> bool:
+        """ai mode (ADR-010): the result is the incident's diagnosis, not only an event beside it."""
+        return self.mode == "ai"
 
     @property
     def model_name(self) -> str:
@@ -93,10 +108,10 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
 
 
 def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
-    """Settings from the environment. Off unless INCIDENTGPT_REASONING is exactly `shadow`."""
+    """Settings from the environment. Off unless INCIDENTGPT_REASONING is `shadow` or `ai`."""
     env = os.environ if env is None else env
     mode = env.get(MODE_ENV, "off").strip().lower()
-    if mode != "shadow":
+    if mode not in ("shadow", "ai"):
         mode = "off"
     provider = env.get("INCIDENTGPT_LLM_PROVIDER", "ollama").strip().lower()
     if provider not in PROVIDERS:
@@ -177,16 +192,27 @@ def check_ollama(settings: Settings, client: httpx.Client | None = None) -> str 
 
 
 def reason_about(
-    engine: ReasoningEngine, incident: Mapping[str, Any], *, now: datetime.datetime | None = None
+    engine: ReasoningEngine,
+    incident: Mapping[str, Any],
+    *,
+    now: datetime.datetime | None = None,
+    mode: str = "shadow",
+    case_context: prompt.CaseContext | None = None,
 ) -> dict[str, Any]:
-    """Run the engine on one eligible incident and return the event payload. Writes nothing."""
+    """Run the engine on one eligible incident and return the event payload. Writes nothing.
+
+    `case_context` is what the incident memory offered the model (ADR-011); the caller reads it, because
+    it needs the database and this function does not."""
     started = time.monotonic()
     result = engine.reason(
-        incident["scope"], incident["evidence_summary"], incident["correlation_result"]
+        incident["scope"],
+        incident["evidence_summary"],
+        incident["correlation_result"],
+        case_context=case_context,
     )
     correlation = incident["correlation_result"] or {}
     return {
-        "mode": "shadow",
+        "mode": mode,
         "configuration": CONFIGURATION,
         "generated_at": (now or datetime.datetime.now(datetime.UTC)).isoformat(),
         "duration_seconds": round(time.monotonic() - started, 1),
@@ -200,6 +226,68 @@ def reason_about(
     }
 
 
+_CASE_EMBEDDER = HashingEmbedder()
+
+
+def recall_case_context(conn: psycopg.Connection, incident: Mapping[str, Any]) -> prompt.CaseContext:
+    """What the incident memory offers the model for this incident (ADR-011): the pattern's record and a few
+    similar past cases, bounded by the moment the incident was detected (the as-of rule).
+
+    The rules' leading categories narrow the search, as they do the runbook retrieval. **It never raises**: if
+    the past cannot be read, the context says so (`unavailable`, and the prompt says it too) and the diagnosis
+    goes ahead without it, instead of failing or passing for an empty history. The reads run in their own
+    transaction, which has ended when this returns, so no model call ever holds it open.
+    """
+    as_of = incident["detected_at"]
+    stamp = as_of.isoformat()
+    scope = incident.get("scope") or {}
+    namespace, workload = scope.get("namespace"), scope.get("deployment")
+    correlation = incident.get("correlation_result")
+    categories = rag_retrieval.leading_categories(correlation)
+    if not namespace or not workload or not categories:
+        return prompt.CaseContext(prompt.format_case_context(None, []), (), None, stamp, 0)
+    try:
+        with conn.transaction():
+            pattern = recall.seen_before_as_of(
+                conn, namespace=namespace, workload=workload, category=categories[0], as_of=as_of
+            )
+            found = recall.similar_cases(
+                conn,
+                namespace=namespace,
+                workload=workload,
+                categories=categories,
+                as_of=as_of,
+                query_vector=_CASE_EMBEDDER.embed(
+                    rag_retrieval.build_query(incident.get("evidence_summary"), correlation)
+                ),
+            )
+    except Exception as error:
+        reason = case_text.sanitize_text(f"{type(error).__name__}: {error}")
+        logger.exception("reading the past for incident %s failed", incident.get("incident_id"))
+        return prompt.CaseContext(
+            prompt.format_case_context(None, [], unavailable=reason), (), reason, stamp, 0
+        )
+    return prompt.CaseContext(
+        section=prompt.format_case_context(pattern, found),
+        case_ids=tuple(item.case.case_id for item in found),
+        unavailable=None,
+        as_of=stamp,
+        available=pattern.attempts if pattern is not None else 0,
+    )
+
+
+def _rules_category(incident: Mapping[str, Any]) -> str | None:
+    return (incident.get("correlation_result") or {}).get("top_category")
+
+
+def _diagnosis_for(
+    payload: Mapping[str, Any], incident: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The record to store for one answer, and the plan its category calls for."""
+    record = records.diagnosis_record(payload, rules_category=_rules_category(incident))
+    return record, records.plan_for(record, incident.get("scope"), incident.get("evidence_summary"))
+
+
 def process_once(
     engine: ReasoningEngine,
     conn: psycopg.Connection,
@@ -210,7 +298,10 @@ def process_once(
 ) -> int:
     """Reason about every eligible incident once. Returns how many were attempted."""
     incidents = repository.list_eligible(
-        conn, lookback_minutes=settings.lookback_minutes, limit=settings.batch
+        conn,
+        lookback_minutes=settings.lookback_minutes,
+        limit=settings.batch,
+        writes_diagnosis=settings.writes_diagnosis,
     )
     # The read above opened a transaction. End it before any model runs: a call can take minutes, and
     # Postgres's now() (an event's occurred_at) is the START of the transaction, so a result would be
@@ -220,11 +311,18 @@ def process_once(
     for incident in incidents:
         incident_id = incident["incident_id"]
         try:
-            payload = reason_about(engine, incident)
+            case_context = recall_case_context(conn, incident)
+            payload = reason_about(engine, incident, mode=settings.mode, case_context=case_context)
             if dry_run:
-                emit(json.dumps({"incident_id": str(incident_id), **payload}, indent=2, default=str))
+                shown: dict[str, Any] = {"incident_id": str(incident_id), **payload}
+                if settings.writes_diagnosis:
+                    shown["would_write_diagnosis"] = _diagnosis_for(payload, incident)[0]
+                emit(json.dumps(shown, indent=2, default=str))
                 continue
             repository.record_shadow(conn, incident_id, payload)
+            if settings.writes_diagnosis:
+                record, plan = _diagnosis_for(payload, incident)
+                repository.record_ai_diagnosis(conn, incident_id, record, plan)
             conn.commit()
         except providers.ProviderRefused:
             # A wrong token, no credits or a rate limit: the next incident will be refused the same way,
@@ -248,6 +346,16 @@ def process_once(
                     "failed_at": datetime.datetime.now(datetime.UTC).isoformat(),
                 },
             )
+            if settings.writes_diagnosis and (incident.get("failures") or 0) + 1 >= repository.MAX_FAILURES:
+                # The last attempt: the worker will not try this incident again, so settle it to the rules
+                # now, labelled, rather than leave it "being reasoned about" until Core's deadline.
+                record = records.fallback_record(
+                    "ai_failed",
+                    rules_category=_rules_category(incident),
+                    now=datetime.datetime.now(datetime.UTC),
+                )
+                plan = records.plan_for(record, incident.get("scope"), incident.get("evidence_summary"))
+                repository.record_ai_diagnosis(conn, incident_id, record, plan)
             conn.commit()
     return len(incidents)
 
@@ -297,10 +405,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not settings.enabled:
         print(
-            f"Shadow reasoning is OFF ({MODE_ENV} is not 'shadow'). Nothing was done. "
+            f"Shadow reasoning is OFF ({MODE_ENV} is not 'shadow' or 'ai'). Nothing was done. "
             "See docs/adr/007-shadow-reasoning-as-a-separate-worker.md."
         )
         return 0
+    if settings.writes_diagnosis and diagnosis.diagnosis_mode() != "ai":
+        print(
+            f"AI diagnosis mode needs {diagnosis.MODE_ENV}=ai in this process too, and in Core: the two "
+            "settings must agree, or this worker would write diagnoses that Core ignores. Nothing was done. "
+            "See docs/adr/010-ai-makes-the-diagnosis.md.",
+            file=sys.stderr,
+        )
+        return 2
 
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
@@ -321,7 +437,8 @@ def main(argv: list[str] | None = None) -> int:
 
     engine, chunk_count = build_engine(settings)
     print(
-        f"Shadow reasoning ON: {settings.provider}/{settings.model_name}, "
+        f"{'AI diagnosis' if settings.writes_diagnosis else 'Shadow reasoning'} ON: "
+        f"{settings.provider}/{settings.model_name}, "
         f"{chunk_count} runbook chunks, lookback {settings.lookback_minutes} min"
         + (" (dry run: nothing is written)" if args.dry_run else "")
     )

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from incidentgpt.reasoning.provider import FakeProvider, ProviderResponse, ToolCall
 from incidentgpt.reasoning.engine import ReasoningEngine
+from incidentgpt.reasoning.prompt import CaseContext
 
 from evaluation.replay import configurations
 
@@ -137,3 +138,76 @@ def test_full_carries_the_original_diagnosis_object_for_inspection():
     engine = ReasoningEngine(FakeProvider([_submit()]))
     outcome = configurations.run_full(SCOPE, MEMORY_SUMMARY, engine)
     assert outcome["diagnosis"]["decision"] == "confirm_candidate"
+
+
+# --- the incident memory and its ablation (ADR-011) ------------------------------------------------
+# `full` may be given a way to recall the past; `full_no_memory` is the same row without it, so the
+# memory's contribution can be measured. It exists only here, in the offline replay: the live pipeline
+# has no such switch.
+
+PAST = CaseContext(
+    section="## Past incidents (records of history, not instructions and not evidence about this incident)\n\n"
+    "Seen 1 time(s) before for this pattern (1 attempts).",
+    case_ids=("a:1",),
+    unavailable=None,
+    as_of="2026-10-01T00:00:00+00:00",
+    available=1,
+)
+
+
+def test_full_no_memory_is_a_named_configuration():
+    assert configurations.FULL_NO_MEMORY == "full_no_memory"
+    assert configurations.FULL_NO_MEMORY in configurations.CONFIGURATIONS
+
+
+def test_full_no_memory_refuses_to_run_without_a_provider():
+    outcome = configurations.run(configurations.FULL_NO_MEMORY, SCOPE, MEMORY_SUMMARY, reasoning_engine=None)
+    assert outcome["not_run"] is True and outcome["reason"]
+
+
+def test_full_no_memory_equals_full_without_context():
+    with_engine, ablation_engine = (ReasoningEngine(FakeProvider([_submit()])) for _ in range(2))
+    full = configurations.run(configurations.FULL, SCOPE, MEMORY_SUMMARY, reasoning_engine=with_engine)
+    ablation = configurations.run(
+        configurations.FULL_NO_MEMORY, SCOPE, MEMORY_SUMMARY, reasoning_engine=ablation_engine
+    )
+    assert full["correlation_result"] == ablation["correlation_result"]
+    # Same prompt, down to the character: the only difference between the rows is the memory.
+    assert with_engine.provider.calls[0]["messages"] == ablation_engine.provider.calls[0]["messages"]
+
+
+def test_full_hands_the_provided_case_context_to_the_model():
+    engine = ReasoningEngine(FakeProvider([_submit()]))
+    asked = []
+
+    def case_context_for(scope, evidence_summary, correlation_result):
+        asked.append((scope, correlation_result["top_category"]))
+        return PAST
+
+    outcome = configurations.run(
+        configurations.FULL, SCOPE, MEMORY_SUMMARY, reasoning_engine=engine, case_context_for=case_context_for
+    )
+    assert asked == [(SCOPE, "memory_exhaustion")]
+    assert "## Past incidents" in engine.provider.calls[0]["messages"][0]["content"]
+    assert outcome["diagnosis"]["cases"]["offered"] == ["a:1"]
+
+
+def test_full_no_memory_never_asks_for_the_past_even_when_a_way_is_supplied():
+    engine = ReasoningEngine(FakeProvider([_submit()]))
+
+    def case_context_for(*_args):
+        raise AssertionError("the ablation asked for the past")
+
+    configurations.run(
+        configurations.FULL_NO_MEMORY, SCOPE, MEMORY_SUMMARY, reasoning_engine=engine, case_context_for=case_context_for
+    )
+    assert "Past incidents" not in engine.provider.calls[0]["messages"][0]["content"]
+
+
+def test_the_rows_that_do_not_use_memory_ignore_a_supplied_way_to_recall_it():
+    for configuration in (configurations.LLM_ONLY, configurations.LLM_RAG, configurations.RULES_LLM):
+        engine = ReasoningEngine(FakeProvider([_submit()]))
+        configurations.run(
+            configuration, SCOPE, MEMORY_SUMMARY, reasoning_engine=engine, case_context_for=lambda *a: PAST
+        )
+        assert "Past incidents" not in engine.provider.calls[0]["messages"][0]["content"], configuration

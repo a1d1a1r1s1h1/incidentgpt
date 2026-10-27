@@ -29,6 +29,7 @@ and Verification already take elsewhere in this project.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import incidentgpt.correlation.engine as correlation_engine
@@ -38,9 +39,16 @@ LLM_ONLY = "llm_only"
 LLM_RAG = "llm_rag"
 RULES_LLM = "rules_llm"
 FULL = "full"
+# `full` without the incident memory (ADR-011). It exists only in this offline replay, so that the memory's
+# contribution can be measured against a baseline; the live pipeline has no such switch.
+FULL_NO_MEMORY = "full_no_memory"
 ML_LLM = "ml_llm"
 
-CONFIGURATIONS = (RULES_ONLY, LLM_ONLY, LLM_RAG, RULES_LLM, FULL, ML_LLM)
+CONFIGURATIONS = (RULES_ONLY, LLM_ONLY, LLM_RAG, RULES_LLM, FULL, FULL_NO_MEMORY, ML_LLM)
+
+# (scope, evidence_summary, the rules' correlation_result) -> the incident memory's offer for it
+# (an `incidentgpt.reasoning.prompt.CaseContext`), or None.
+CaseContextFor = Callable[[dict[str, Any], dict[str, Any], dict[str, Any]], Any]
 
 
 def _not_run(reason: str) -> dict[str, Any]:
@@ -109,10 +117,35 @@ def run_rules_llm(
 
 
 def run_full(
-    scope: dict[str, Any], evidence_summary: dict[str, Any], reasoning_engine: Any | None
+    scope: dict[str, Any],
+    evidence_summary: dict[str, Any],
+    reasoning_engine: Any | None,
+    case_context_for: CaseContextFor | None = None,
 ) -> dict[str, Any]:
+    """The full pipeline. Given a way to recall the past (`case_context_for`), the model is also shown what
+    the incident memory offers for this incident, bounded by when it was detected; without one it sees no
+    past, exactly as before the memory existed."""
     if reasoning_engine is None:
         return _not_run("full requires an LLM provider; none was supplied")
+    correlation_result = correlation_engine.correlate(evidence_summary)
+    if case_context_for is None:
+        diagnosis = reasoning_engine.reason(scope, evidence_summary, correlation_result)
+    else:
+        diagnosis = reasoning_engine.reason(
+            scope,
+            evidence_summary,
+            correlation_result,
+            case_context=case_context_for(scope, evidence_summary, correlation_result),
+        )
+    return _from_diagnosis(diagnosis)
+
+
+def run_full_no_memory(
+    scope: dict[str, Any], evidence_summary: dict[str, Any], reasoning_engine: Any | None
+) -> dict[str, Any]:
+    """`full` with the incident memory held out: the same call, the same prompt, no past."""
+    if reasoning_engine is None:
+        return _not_run("full_no_memory requires an LLM provider; none was supplied")
     correlation_result = correlation_engine.correlate(evidence_summary)
     diagnosis = reasoning_engine.reason(scope, evidence_summary, correlation_result)
     return _from_diagnosis(diagnosis)
@@ -131,6 +164,7 @@ def run(
     evidence_summary: dict[str, Any],
     *,
     reasoning_engine: Any | None = None,
+    case_context_for: CaseContextFor | None = None,
 ) -> dict[str, Any]:
     if configuration == RULES_ONLY:
         return run_rules_only(evidence_summary)
@@ -141,7 +175,9 @@ def run(
     if configuration == RULES_LLM:
         return run_rules_llm(scope, evidence_summary, reasoning_engine)
     if configuration == FULL:
-        return run_full(scope, evidence_summary, reasoning_engine)
+        return run_full(scope, evidence_summary, reasoning_engine, case_context_for)
+    if configuration == FULL_NO_MEMORY:
+        return run_full_no_memory(scope, evidence_summary, reasoning_engine)
     if configuration == ML_LLM:
         return run_ml_llm()
     raise ValueError(f"unknown pipeline configuration: {configuration!r}")

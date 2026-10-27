@@ -18,11 +18,13 @@ from typing import Any, Callable
 
 import psycopg
 
+from incidentgpt import diagnosis, diagnosis_settle
 from incidentgpt.context import builder, repository
 from incidentgpt.context.builder import ContextClients
 from incidentgpt.correlation import engine as correlation_engine
 from incidentgpt.correlation import repository as correlation_repository
 from incidentgpt.detector import repository as detector_repository
+from incidentgpt.memory import service as memory_service
 from incidentgpt.remediation import planner as remediation_planner
 from incidentgpt.remediation import repository as remediation_repository
 
@@ -101,11 +103,16 @@ def run_enrichment_tick(
     # stored here -- it is cheap and pure, and is recomputed fresh
     # wherever it is shown or acted on, against live cluster state
     # rather than a snapshot that could go stale between ticks.
-    plan = remediation_planner.plan_remediation(
-        correlation_result.get("top_category"), scope or {}, summary
-    )
-    if plan.get("action"):
-        remediation_repository.update_remediation_plan(conn, incident_id, plan)
+    #
+    # In ai mode the plan comes from the AI's diagnosis, which the worker writes once it has decided
+    # (ADR-010): storing the rules' plan here would show an incident as awaiting approval for a cause the
+    # AI may be about to overrule.
+    if diagnosis.diagnosis_mode() == "rules":
+        plan = remediation_planner.plan_remediation(
+            correlation_result.get("top_category"), scope or {}, summary
+        )
+        if plan.get("action"):
+            remediation_repository.update_remediation_plan(conn, incident_id, plan)
 
     conn.commit()
     return summary
@@ -154,6 +161,20 @@ def worker_loop(
                 conn = connection_factory()
 
             process_due_enrichments(clients, conn)
+            # In ai mode, settle incidents the AI never answered to the rules (ADR-010). Its own handler:
+            # a failure here must not cost the enrichment ticks above, nor kill the worker.
+            try:
+                diagnosis_settle.settle_unanswered(conn, now=datetime.datetime.now(datetime.UTC))
+            except Exception:
+                logger.exception("settling unanswered diagnoses failed")
+                conn.rollback()
+            # Write any case that was missed (ADR-011): the outcome writers do it in their own transaction,
+            # this catches whatever slipped through. Its own handler for the same reason as above.
+            try:
+                memory_service.reconcile(conn)
+            except Exception:
+                logger.exception("reconciling incident cases failed")
+                conn.rollback()
             # End the transaction each cycle so the connection doesn't
             # sit idle-in-transaction between polls (which pins a
             # snapshot and holds back vacuum).

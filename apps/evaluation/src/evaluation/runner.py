@@ -26,6 +26,7 @@ import httpx
 import psycopg
 from kubernetes import client as k8s_client
 from kubernetes import config as k8s_config
+from incidentgpt import diagnosis
 from psycopg.rows import dict_row
 
 from evaluation.experiments.catalog import SCRIPTED_INJECTORS, chaos_manifest
@@ -74,12 +75,56 @@ def chaos_resource_name(experiment_id: str, suffix: str) -> str:
     return f"{slug}-{suffix}"
 
 
+def case_library_record(eff: diagnosis.EffectiveDiagnosis) -> dict[str, Any]:
+    """Whether the incident memory was in front of the model for this trial, and what it was shown (ADR-011),
+    in the same shape as a replay record's, so a result with memory and one without cannot be mistaken for
+    each other. The rules never read the memory, so a rules diagnosis (including a fallback to the rules
+    after the AI failed) says it was not in play."""
+    cases = eff.cases or {}
+    return {
+        "memory": eff.source == "ai",
+        "offered": list(cases.get("offered") or []),
+        "unavailable": cases.get("unavailable"),
+        "as_of": cases.get("as_of"),
+        "available": int(cases.get("available") or 0),
+    }
+
+
+def pipeline_record(
+    eff: diagnosis.EffectiveDiagnosis, *, mode: str, correlation_result: dict[str, Any] | None
+) -> dict[str, Any]:
+    """The `pipeline` section of a trial record: which configuration actually made the diagnosis.
+
+    `rules_only` unless the AI decided (ADR-010): a fallback to the rules after the AI failed is still the
+    rules' diagnosis, and says why. A trial must never claim `rules_only` when the AI decided, nor `full`
+    when it did not.
+    """
+    provider, _, model = (eff.model or "").partition(":")
+    correlation = correlation_result or {}
+    return {
+        "configuration": "full" if eff.source == "ai" else "rules_only",
+        "diagnosis_mode": mode,
+        "diagnosis_source": eff.source,
+        "diagnosis_label": eff.label,
+        "fallback_reason": eff.fallback_reason,
+        "provider": provider or None,
+        "model": model or None,
+        "correlation_version": correlation.get("correlation_version"),
+        "abstain_threshold": correlation.get("abstain_threshold"),
+        "case_library": case_library_record(eff),
+    }
+
+
 @dataclass
 class HarnessConfig:
     database_url: str
     core_url: str
     trials_dir: pathlib.Path
     poll_interval_seconds: int = 5
+    # How long a trial waits for the effective diagnosis in ai mode (the AI may still be reasoning) before it
+    # records the incident as still pending and excludes the trial. Core settles an unanswered incident to the
+    # rules 120 s after convergence, so this is the AI's deadline plus time for the worker and the settle.
+    diagnosis_wait_seconds: int = 300
 
 
 class LiveHarness:
@@ -474,7 +519,7 @@ class LiveHarness:
                 cursor.execute(
                     """
                     SELECT incident_id, fingerprint, detected_at, enrichment_ticks,
-                           correlation_result, evidence_summary
+                           correlation_result, evidence_summary, status, scope, diagnosis
                     FROM incidents
                     WHERE detected_at >= %s
                       AND (fingerprint LIKE %s OR fingerprint LIKE %s)
@@ -506,6 +551,44 @@ class LiveHarness:
                 return incidents
             time.sleep(self.config.poll_interval_seconds)
         return self._incidents_since(started_at, namespace, service)
+
+    def _incident_row(self, incident_id: Any) -> dict[str, Any] | None:
+        """One incident as the effective diagnosis reads it, fresh from the database."""
+        with psycopg.connect(
+            self.config.database_url, row_factory=dict_row, connect_timeout=10
+        ) as conn:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT incident_id, fingerprint, detected_at, enrichment_ticks,
+                           correlation_result, evidence_summary, status, scope, diagnosis
+                    FROM incidents
+                    WHERE incident_id = %s
+                    """,
+                    (incident_id,),
+                )
+                return cursor.fetchone()
+
+    def wait_for_effective_diagnosis(self, incident: dict[str, Any]) -> diagnosis.EffectiveDiagnosis:
+        """The diagnosis the prediction incident actually has (ADR-010).
+
+        In rules mode it is already there: the rules' conclusion. In ai mode the AI may still be
+        reasoning, so wait, bounded, re-reading the incident until something other than "pending"
+        (the AI's decision, a labelled fallback, or an abstention) or until the wait ends, in which
+        case the pending result is returned and the caller excludes the trial.
+        """
+        current = incident
+        deadline = time.monotonic() + self.config.diagnosis_wait_seconds
+        while True:
+            eff = diagnosis.from_incident(current)
+            if (
+                eff.state != "pending"
+                or diagnosis.diagnosis_mode() != "ai"
+                or time.monotonic() >= deadline
+            ):
+                return eff
+            time.sleep(self.config.poll_interval_seconds)
+            current = self._incident_row(current["incident_id"]) or current
 
     @staticmethod
     def select_prediction(incidents: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -576,6 +659,14 @@ class LiveHarness:
         correlation_result = (
             prediction_incident.get("correlation_result") if prediction_incident else None
         )
+        # The diagnosis the incident actually has: the rules' in rules mode, the AI's (or its labelled
+        # fallback) in ai mode. That, not the rules' conclusion, is what gets scored and recorded.
+        mode = diagnosis.diagnosis_mode()
+        eff = (
+            self.wait_for_effective_diagnosis(prediction_incident)
+            if prediction_incident is not None
+            else diagnosis.effective_diagnosis(mode=mode, ai=None, correlation=None, converged=False)
+        )
 
         snapshot: dict[str, Any] = {}
         if prediction_incident is not None:
@@ -604,6 +695,12 @@ class LiveHarness:
                 "measured a cluster where nothing happened"
             )
 
+        if mode == "ai" and prediction_incident is not None and eff.state == "pending":
+            exclusion_reasons.append(
+                f"the diagnosis was still pending after {self.config.diagnosis_wait_seconds} s: the AI had "
+                "not answered and Core had not settled the incident to the rules"
+            )
+
         # A suspended host is indistinguishable from a broken pipeline
         # in the trial record, and it fails in the direction that blames
         # the system under test. A laptop sleeping through an entire
@@ -629,7 +726,10 @@ class LiveHarness:
             )
 
         scored = trial_scoring.score_trial(
-            fault.category, fault.acceptable_labels, correlation_result, len(incidents)
+            fault.category,
+            fault.acceptable_labels,
+            diagnosis.prediction_of(eff) if prediction_incident is not None else None,
+            len(incidents),
         )
 
         record = {
@@ -662,11 +762,7 @@ class LiveHarness:
             },
             "excluded": bool(exclusion_reasons),
             "excluded_reason": "; ".join(exclusion_reasons) or None,
-            "pipeline": {
-                "configuration": "rules_only",
-                "correlation_version": (correlation_result or {}).get("correlation_version"),
-                "abstain_threshold": (correlation_result or {}).get("abstain_threshold"),
-            },
+            "pipeline": pipeline_record(eff, mode=mode, correlation_result=correlation_result),
             "incidents_opened": len(incidents),
             "incident_ids": [str(incident["incident_id"]) for incident in incidents],
             "prediction_incident_id": (

@@ -23,6 +23,7 @@ from typing import Any
 import psycopg
 
 from incidentgpt.detector.repository import append_event
+from incidentgpt.memory import service as memory_service
 
 # What counts as "an attempt" for the Policy Engine's rate limit --
 # every time Execution was actually invoked, regardless of whether it
@@ -47,6 +48,34 @@ def update_remediation_plan(
         "UPDATE incidents SET remediation_plan = %s, updated_at = now() WHERE incident_id = %s",
         (json.dumps(plan), incident_id),
     )
+
+
+def sync_plan_to_diagnosis(
+    conn: psycopg.Connection,
+    incident_id: uuid.UUID | str,
+    plan: dict[str, Any],
+) -> bool:
+    """Makes the stored plan the one the effective diagnosis calls for (ADR-010), or clears it.
+
+    Used when the AI decides, or when an unanswered incident settles to the rules: the enrichment tick no
+    longer writes the plan in ai mode, so this does. A plan with an action is stored; a plan without one
+    (an abstention, a cause outside the catalogue) clears any stored plan, because `triage.pipeline_stage`
+    reads the column's presence as "awaiting approval". Only while nobody has acted: once an outcome is
+    recorded or the status has moved on, the plan belongs to what a person did and is not touched.
+    Returns whether a row changed."""
+    if plan.get("action"):
+        cursor = conn.execute(
+            "UPDATE incidents SET remediation_plan = %s, updated_at = now() "
+            "WHERE incident_id = %s AND remediation_outcome IS NULL AND status = 'open'",
+            (json.dumps(plan), incident_id),
+        )
+    else:
+        cursor = conn.execute(
+            "UPDATE incidents SET remediation_plan = NULL, updated_at = now() "
+            "WHERE incident_id = %s AND remediation_outcome IS NULL AND status = 'open'",
+            (incident_id,),
+        )
+    return cursor.rowcount > 0
 
 
 def count_remediation_attempts(conn: psycopg.Connection, incident_id: uuid.UUID | str) -> int:
@@ -79,6 +108,8 @@ def record_rejection(
         conn, incident_id, "rejected", actor_type="human", actor_id=actor_id,
         payload={"plan": plan, "policy_decision": policy_decision},
     )
+    # A rejection concludes an attempt: it becomes a case, in this same transaction (ADR-011).
+    memory_service.conclude_attempt(conn, incident_id)
 
 
 def record_execution(
@@ -114,6 +145,10 @@ def record_execution(
         payload={"plan": plan, "policy_decision": policy_decision},
     )
     append_event(conn, incident_id, ATTEMPT_EVENT_TYPE, actor_type="system", payload=outcome)
+    if not outcome.get("applied"):
+        # An execution that did not apply concludes the attempt. One that applied is concluded by its
+        # verification, which is recorded by record_verification below.
+        memory_service.conclude_attempt(conn, incident_id)
 
 
 def record_verification(
@@ -129,3 +164,4 @@ def record_verification(
         (status, json.dumps({"verification": verification}), incident_id),
     )
     append_event(conn, incident_id, "verified", actor_type="system", payload=verification)
+    memory_service.conclude_attempt(conn, incident_id)
