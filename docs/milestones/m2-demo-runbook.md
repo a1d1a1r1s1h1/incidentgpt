@@ -246,10 +246,11 @@ because the manifest does not set the variable.)
 
 ## Incident memory ([ADR-011](../adr/011-incident-memory.md)): the "Seen before" line
 
-Once an incident is scoped, its page (and `GET /api/v1/incidents/{id}`) can say how often a problem like it was
-seen before, what was tried and how it turned out, for example "Seen before: 3 times, restart_pod verified 3 of
-3, usually resolved in about 3 minutes". It needs no AI, so it appears before any model has answered and in rules
-mode too. It is always on; there is no switch.
+Once an incident is scoped, `GET /api/v1/incidents/{id}` carries `seen_before`, and the hosted app's incident
+page shows it as a "Seen before" panel: how often a problem like it was seen before, what was tried and how it
+turned out, for example "7 times - last fix restart_pod - worked 7 of 7 - about 3 min". Core's own server-rendered
+console does not show it (only the API and the hosted app do). It needs no AI, so it appears before any model has
+answered and in rules mode too. It is always on; there is no switch.
 
 **It will often say "No similar past incident", and that is true.** A case is written when an operator approves,
 rejects or verifies a plan through the console. The 54 recorded trials were never worked that way, and most of the
