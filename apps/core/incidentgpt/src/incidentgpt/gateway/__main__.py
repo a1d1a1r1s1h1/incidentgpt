@@ -14,7 +14,7 @@ import sys
 
 import uvicorn
 
-from incidentgpt.gateway.app import create_app
+from incidentgpt.gateway.app import ROUTES, create_app
 from incidentgpt.gateway.config import LOOPBACK_HOSTS, ConfigError, Settings
 
 DEFAULT_PORT = 8788
@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     # Never print a token. Say what is being protected and where it forwards.
     print(
-        f"gateway listening on http://{args.host}:{args.port}, forwarding 6 read-only routes "
+        f"gateway listening on http://{args.host}:{args.port}, forwarding {len(ROUTES)} read-only routes "
         f"to {settings.upstream_url} ({len(settings.tokens)} gateway token(s) configured)"
     )
     uvicorn.run(

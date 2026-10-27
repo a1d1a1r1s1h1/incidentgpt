@@ -143,6 +143,7 @@ ALL_PATHS = [
     "/api/v1/incidents",
     f"/api/v1/incidents/{INCIDENT}",
     f"/api/v1/incidents/{INCIDENT}/events",
+    f"/api/v1/incidents/{INCIDENT}/metrics",
     "/internal/snapshot/anything",
     "/ui",
     "/docs",
@@ -222,6 +223,14 @@ class TestApprovedRoutes:
         response = client.get(f"/api/v1/incidents/{INCIDENT}/events?after=5&limit=100", headers=AUTH)
         assert response.status_code == 200
         assert str(upstream.requests[0].url).endswith(f"/api/v1/incidents/{INCIDENT}/events?after=5&limit=100")
+
+    def test_its_metrics_which_take_no_query(self, client, upstream):
+        assert client.get(f"/api/v1/incidents/{INCIDENT}/metrics", headers=AUTH).status_code == 200
+        assert upstream.requests[0].url.path == f"/api/v1/incidents/{INCIDENT}/metrics"
+        assert upstream.requests[0].url.query == b""
+        # No parameter is accepted, so none can be smuggled through to the API.
+        assert client.get(f"/api/v1/incidents/{INCIDENT}/metrics?minutes=5", headers=AUTH).status_code == 400
+        assert len(upstream.requests) == 1
 
     def test_infrastructure(self, client, upstream):
         assert client.get("/api/v1/infrastructure", headers=AUTH).status_code == 200
@@ -303,7 +312,14 @@ class TestEverythingElseIsBlocked:
     @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
     @pytest.mark.parametrize(
         "path",
-        ["/api/v1/status", "/api/v1/incidents", f"/api/v1/incidents/{INCIDENT}", "/api/v1/infrastructure", "/api/v1/metrics/resources"],
+        [
+            "/api/v1/status",
+            "/api/v1/incidents",
+            f"/api/v1/incidents/{INCIDENT}",
+            f"/api/v1/incidents/{INCIDENT}/metrics",
+            "/api/v1/infrastructure",
+            "/api/v1/metrics/resources",
+        ],
     )
     def test_writes_to_an_approved_route_are_405(self, client, upstream, method, path):
         response = client.request(method, path, headers=AUTH, json={"x": 1})

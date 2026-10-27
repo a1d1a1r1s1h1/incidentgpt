@@ -400,6 +400,36 @@ class NetworkPoint(ApiModel):
     errors_per_s: float
 
 
+class MetricPoint(ApiModel):
+    t: datetime.datetime
+    value: float
+
+
+class MetricSeries(ApiModel):
+    """One measurement of one incident, as Prometheus recorded it. Where several pods answer, the series is the
+    highest of them at each time, and `label` says so."""
+
+    name: str
+    label: str
+    #: "%" is percent (of the limit, or of periods); the others count things.
+    unit: Literal["%", "replicas", "restarts"]
+    points: list[MetricPoint]
+
+
+class IncidentMetrics(ApiModel):
+    """The incident's own numbers over its evidence window (and a little before and after it).
+
+    Nothing is invented: a series that could not be read is absent and named in `unavailable`; it is never a
+    zero or a default."""
+
+    as_of: datetime.datetime
+    window_start: datetime.datetime
+    window_end: datetime.datetime
+    step_seconds: int
+    series: list[MetricSeries]
+    unavailable: list[str]
+
+
 class ResourceMetrics(ApiModel):
     as_of: datetime.datetime
     minutes: int

@@ -13,7 +13,7 @@
 
   Checks, in order:
     1. no token                      -> 401 with the gateway marker header
-    2. the 6 approved GET routes     -> 200 with the expected top-level fields
+    2. the 7 approved GET routes     -> 200 with the expected top-level fields
     3. a write method                -> 405
     4. a path outside the whitelist  -> 404
 
@@ -76,6 +76,8 @@ if ($id) {
   Expect 'GET /incidents/{id}' ($r.Code -eq 200) "HTTP $($r.Code)"
   $r = Call 'GET' "/api/v1/incidents/$id/events" $true
   Expect 'GET /incidents/{id}/events' ($r.Code -eq 200) "HTTP $($r.Code)"
+  $r = Call 'GET' "/api/v1/incidents/$id/metrics" $true
+  Expect 'GET /incidents/{id}/metrics' ($r.Code -eq 200) "HTTP $($r.Code)"
 } else {
   Expect 'GET /incidents/{id}' $false 'no incident to open'
 }

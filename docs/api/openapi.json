@@ -654,6 +654,55 @@
         "title": "IncidentList",
         "type": "object"
       },
+      "IncidentMetrics": {
+        "additionalProperties": false,
+        "description": "The incident's own numbers over its evidence window (and a little before and after it).\n\nNothing is invented: a series that could not be read is absent and named in `unavailable`; it is never a\nzero or a default.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/MetricSeries"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "step_seconds": {
+            "title": "Step Seconds",
+            "type": "integer"
+          },
+          "unavailable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unavailable",
+            "type": "array"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "window_start",
+          "window_end",
+          "step_seconds",
+          "series",
+          "unavailable"
+        ],
+        "title": "IncidentMetrics",
+        "type": "object"
+      },
       "IncidentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -931,6 +980,64 @@
           "deployments"
         ],
         "title": "KubeHealth",
+        "type": "object"
+      },
+      "MetricPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "value"
+        ],
+        "title": "MetricPoint",
+        "type": "object"
+      },
+      "MetricSeries": {
+        "additionalProperties": false,
+        "description": "One measurement of one incident, as Prometheus recorded it. Where several pods answer, the series is the\nhighest of them at each time, and `label` says so.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/MetricPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "unit": {
+            "enum": [
+              "%",
+              "replicas",
+              "restarts"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unit",
+          "points"
+        ],
+        "title": "MetricSeries",
         "type": "object"
       },
       "Narrative": {
@@ -2213,6 +2320,80 @@
           }
         ],
         "summary": "List Incident Events",
+        "tags": [
+          "incidents"
+        ]
+      }
+    },
+    "/api/v1/incidents/{incident_id}/metrics": {
+      "get": {
+        "description": "The incident's own numbers (memory, CPU, throttling, replicas unavailable, restarts) over its evidence\nwindow, read from Prometheus. A series that cannot be read is absent and named in `unavailable`; Prometheus\nbeing down is a normal 200 with every series unavailable, never an invented value.",
+        "operationId": "get_incident_metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Incident Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-IncidentGPT-Actor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Incidentgpt-Actor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentMetrics"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Missing or invalid service token"
+          },
+          "403": {
+            "description": "The token's scope does not allow this"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "API access, or the database, is not available"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Incident Metrics",
         "tags": [
           "incidents"
         ]

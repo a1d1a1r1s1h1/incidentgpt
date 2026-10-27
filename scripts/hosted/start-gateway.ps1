@@ -3,8 +3,8 @@
   Start the restricted gateway on http://127.0.0.1:8788 in front of the IncidentGPT API.
 
 .DESCRIPTION
-  The gateway is the ONLY thing the public tunnel exposes. It answers four read-only routes
-  (status, incident list, one incident, its events), needs a bearer token for everything,
+  The gateway is the ONLY thing the public tunnel exposes. It answers seven read-only routes
+  (status, incident list, one incident, its events and metrics, infrastructure, resource usage), needs a bearer token for everything,
   and adds the API's own read token itself, so that token never leaves this machine.
 
   Two tokens are involved:

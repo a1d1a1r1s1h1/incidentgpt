@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from incidentgpt import db, triage
 from incidentgpt.api import service_auth
-from incidentgpt.api.v1 import infrastructure, schemas, views
+from incidentgpt.api.v1 import incident_metrics, infrastructure, schemas, views
 from incidentgpt.detector import repository
 from incidentgpt.memory import recall as memory_recall
 from incidentgpt.reasoning import repository as reasoning_repository
@@ -179,6 +179,25 @@ def get_incident(
     return views.detail_from_record(
         incident, now=_now(), recent_attempts=attempts, shadow=shadow, seen_before=seen
     )
+
+
+@router.get(
+    "/incidents/{incident_id}/metrics",
+    response_model=schemas.IncidentMetrics,
+    operation_id="get_incident_metrics",
+)
+def get_incident_metrics(
+    incident_id: UUID,
+    conn: Annotated[psycopg.Connection, Depends(db_conn)],
+    prometheus: Annotated[infrastructure.PrometheusLike, Depends(prometheus_client)],
+) -> schemas.IncidentMetrics:
+    """The incident's own numbers (memory, CPU, throttling, replicas unavailable, restarts) over its evidence
+    window, read from Prometheus. A series that cannot be read is absent and named in `unavailable`; Prometheus
+    being down is a normal 200 with every series unavailable, never an invented value."""
+    incident = repository.get_incident(conn, str(incident_id))
+    if incident is None:
+        raise HTTPException(status_code=404, detail="incident not found")
+    return incident_metrics.build_incident_metrics(prometheus, incident, now=_now())
 
 
 @router.get(

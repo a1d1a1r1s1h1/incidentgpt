@@ -12,7 +12,7 @@ TanStack Start server function (Lovable's Cloudflare Worker)   <- holds the gate
    v
 Cloudflare Tunnel (public https://...trycloudflare.com)         <- exposes ONLY the gateway
    v
-Restricted gateway   127.0.0.1:8788   (incidentgpt.gateway)     <- 6 read-only routes, token, rate limit
+Restricted gateway   127.0.0.1:8788   (incidentgpt.gateway)     <- 7 read-only routes, token, rate limit
    |  http, Authorization: Bearer <the API's own read token>    <- added here; never leaves this machine
    v
 kubectl port-forward 127.0.0.1:8000  ->  IncidentGPT FastAPI (/api/v1)  ->  kind cluster
@@ -21,7 +21,7 @@ kubectl port-forward 127.0.0.1:8000  ->  IncidentGPT FastAPI (/api/v1)  ->  kind
 ## What is and is not exposed
 
 The tunnel points at the gateway, never at the API. Through the gateway an authenticated caller
-can do exactly six things, all `GET`:
+can do exactly seven things, all `GET`:
 
 | Route | Takes |
 |---|---|
@@ -29,6 +29,7 @@ can do exactly six things, all `GET`:
 | `/api/v1/incidents` | `limit` 1-200, `state` active/past/all, `dedupe` true/false |
 | `/api/v1/incidents/{uuid}` | nothing |
 | `/api/v1/incidents/{uuid}/events` | `after` >= 0, `limit` 1-500 |
+| `/api/v1/incidents/{uuid}/metrics` | nothing (the incident's own memory, CPU, throttling, replicas unavailable and restarts over its evidence window; from Prometheus) |
 | `/api/v1/infrastructure` | nothing (nodes, cluster health, topology; from Prometheus) |
 | `/api/v1/metrics/resources` | `minutes` 1-180 (per-node CPU and memory, network; from Prometheus) |
 
@@ -108,7 +109,7 @@ with `-Url http://127.0.0.1:8788`) and exits non-zero if any fails:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hosted\check-tunnel.ps1 -Url https://<random>.trycloudflare.com
 ```
 
-It checks that a request without a token gets 401 with the gateway's marker header; that the six
+It checks that a request without a token gets 401 with the gateway's marker header; that the seven
 approved GET routes return 200 with the token; and that a POST (405), `/internal/...` and an unlisted
 `/api/v1/...` path (both 404) are refused even with it. Three things to know:
 
