@@ -746,6 +746,12 @@ def _stability_banner_html(state: str) -> str:
     )
 
 
+def _no_confidence(note: str | None, rules_mode: str) -> str:
+    """The text for a missing confidence: why, in the diagnosis's own label, when the AI is in charge
+    (`diagnosis.confidence_note`); in rules mode the LLM is simply not enabled, and the page says so."""
+    return f"n/a - {note}" if note else rules_mode
+
+
 def _dashboard_incident_card(incident: dict[str, Any]) -> str:
     severity = _severity(incident)
     stage = triage.pipeline_stage(incident)
@@ -757,13 +763,20 @@ def _dashboard_incident_card(incident: dict[str, Any]) -> str:
         else _no_cause_text(incident)
     )
     remediation = narrative.CATEGORY_PLAIN.get(diagnosis, ("", ""))[1] if diagnosis else ""
-    # reasoning_confidence comes from the LLM Reasoning Engine, which is
-    # not wired into the live pipeline by default. Printing a number
-    # here regardless would mean inventing one.
+    # reasoning_confidence is the model's own, present only when the AI made the diagnosis. Printing a
+    # number here regardless would mean inventing one. Without it the card says why (the AI is reasoning,
+    # did not run, abstained); only in rules mode is the LLM simply not enabled.
     confidence = (
         f"{float(incident['reasoning_confidence']):.2f}"
         if incident.get("reasoning_confidence") is not None
-        else "n/a (LLM reasoning not enabled)"
+        else _no_confidence(
+            effective.confidence_note(
+                incident.get("diagnosis_state"),
+                incident.get("diagnosis_source"),
+                incident.get("diagnosis_label"),
+            ),
+            "n/a (LLM reasoning not enabled)",
+        )
     )
     detected = incident["detected_at"]
     pods = [incident["pod"]] if incident.get("pod") else []
@@ -1093,10 +1106,14 @@ def _panel(incident: dict[str, Any], story: dict[str, Any], plan: dict[str, Any]
         "Pipeline": f"v{correlation.get('correlation_version') or '-'}",
         # Not a placeholder for a number we have: the confidence is the model's own, reported only when
         # the AI made the diagnosis; otherwise there is none to report and inventing one is not an option.
+        # Without one the page says why (the AI is reasoning, did not run, abstained), and "LLM not enabled"
+        # only in rules mode, where that is true.
         "reasoning_confidence": (
             f"{eff.confidence:.2f}"
             if eff.source == "ai" and eff.confidence is not None
-            else "n/a - LLM not enabled"
+            else _no_confidence(
+                effective.confidence_note(eff.state, eff.source, eff.label), "n/a - LLM not enabled"
+            )
         ),
     }
     if eff.label != effective.LABEL_RULES:

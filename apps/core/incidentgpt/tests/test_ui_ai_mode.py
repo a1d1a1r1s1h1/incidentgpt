@@ -134,6 +134,32 @@ def test_workspace_in_rules_mode_still_says_llm_not_enabled(monkeypatch):
     assert "n/a - LLM not enabled" in html
 
 
+# In `ai` mode "LLM not enabled" is false. With no confidence to show, the page says why, in the
+# diagnosis's own label: the AI did not run, is still reasoning, or abstained.
+
+
+@pytest.mark.parametrize(
+    "record, text",
+    [
+        (fallback("not_run"), "n/a - rules (AI did not run)"),
+        (fallback("timeout"), "n/a - rules (AI unavailable)"),
+        (ai_record(status="abstained", category=None, confidence=None), "n/a - AI abstained"),
+        (ai_record(confidence=None), "n/a - confidence not reported"),
+    ],
+)
+def test_workspace_in_ai_mode_says_why_there_is_no_confidence(monkeypatch, record, text):
+    html = _workspace(monkeypatch, {**INCIDENT, "diagnosis": record})
+    assert text in html
+    assert "LLM not enabled" not in html
+
+
+def test_workspace_in_ai_mode_says_the_ai_is_reasoning_while_it_is(monkeypatch):
+    monkeypatch.setenv(diagnosis.MODE_ENV, "ai")
+    html = _workspace(monkeypatch, {**INCIDENT, "diagnosis": None})
+    assert "n/a - the AI is reasoning" in html
+    assert "LLM not enabled" not in html
+
+
 def _row(**overrides):
     row = {
         "incident_id": "abc-123",
@@ -214,6 +240,34 @@ def test_dashboard_card_shows_ai_confidence_and_cause():
     html = ui._dashboard_incident_card(row)
     assert "0.85" in html
     assert "held back by its CPU limit" in html
+
+
+def _card(mode, **row):
+    [item] = triage.with_effective_diagnosis([_row(**row)], mode=mode)
+    return ui._dashboard_incident_card(item)
+
+
+@pytest.mark.parametrize(
+    "mode, row, text",
+    [
+        ("ai", {"ai_diagnosis": fallback("not_run")}, "n/a - rules (AI did not run)"),
+        ("ai", {"ai_diagnosis": fallback("timeout")}, "n/a - rules (AI unavailable)"),
+        ("ai", {"ai_diagnosis": None}, "n/a - the AI is reasoning"),
+        (
+            "ai",
+            {"ai_diagnosis": ai_record(status="abstained", category=None, confidence=None)},
+            "n/a - AI abstained",
+        ),
+    ],
+)
+def test_dashboard_card_in_ai_mode_says_why_there_is_no_confidence(mode, row, text):
+    html = _card(mode, **row)
+    assert text in html
+    assert "LLM reasoning not enabled" not in html
+
+
+def test_dashboard_card_in_rules_mode_keeps_its_wording_because_it_is_true_there():
+    assert "n/a (LLM reasoning not enabled)" in _card("rules")
 
 
 @pytest.mark.parametrize(

@@ -79,9 +79,12 @@ EDGES: tuple[tuple[str, str], ...] = (
     ("execute", "verify"),
 )
 
-# Built, unit-tested, and deliberately not wired into the live pipeline:
-# no credentials, and no spend authorised. Calling these "pending" would
-# say they are coming next.
+# Built, unit-tested, and deliberately not wired into the live pipeline in
+# rules mode (the default, and the kill switch): no credentials, and no
+# spend authorised. Calling these "pending" would say they are coming next.
+# This is what the nodes say only when the AI is not in charge of the
+# diagnosis; in `ai` mode they are wired, and say why an incident has no run
+# instead (`diagnosis.no_run`).
 NOT_WIRED = {
     "rag": "retrieval built, not wired into the live pipeline",
     "llm_reasoning": "LLM reasoning not enabled - no confidence computed",
@@ -95,9 +98,12 @@ AI_ABSTAINED_NO_PLAN = "the AI abstained - nothing to plan"
 
 
 def _reasoning_nodes(
-    shadow: dict[str, Any] | None, *, feeds_diagnosis: bool = False
+    shadow: dict[str, Any] | None,
+    eff: effective.EffectiveDiagnosis,
+    *,
+    feeds_diagnosis: bool = False,
 ) -> dict[str, dict[str, Any]]:
-    """RAG Retrieval and LLM Reasoning: the newest shadow result, or "not wired".
+    """RAG Retrieval and LLM Reasoning: the newest shadow result, or why there is none.
 
     A shadow result is what the LLM said beside the pipeline (ADR-007). It is shown, labelled, and
     it never feeds the diagnosis: both nodes carry `shadow: True`, so the wire from the LLM into
@@ -105,12 +111,19 @@ def _reasoning_nodes(
 
     When the AI made the diagnosis (`feeds_diagnosis`, ADR-010) the same result is no longer beside the
     pipeline but in it: the nodes drop the shadow flag and say they feed the diagnosis, so the wire lights.
+
+    With no result, the nodes say why when the AI is in charge (it is still working, or the reason it fell
+    back: `effective.no_run`) and "not wired" only in rules mode, where that is true.
     """
     if not shadow:
-        return {
-            node_id: {"status": "unavailable", "lines": [reason]}
-            for node_id, reason in NOT_WIRED.items()
-        }
+        reason = effective.no_run(eff)
+        if reason is None:
+            return {
+                node_id: {"status": "unavailable", "lines": [text]}
+                for node_id, text in NOT_WIRED.items()
+            }
+        status, text = reason
+        return {node_id: {"status": status, "lines": [text]} for node_id in NOT_WIRED}
 
     def mapping(value: Any) -> dict[str, Any]:
         # The payload was written by a model run; one field of the wrong type must not take the graph down.
@@ -458,7 +471,7 @@ def build_graph(
     detail["diagnosis"] = _diagnosis_node(eff, correlation)
 
     detail.update(
-        _reasoning_nodes(shadow, feeds_diagnosis=eff.source == "ai" and eff.state != "pending")
+        _reasoning_nodes(shadow, eff, feeds_diagnosis=eff.source == "ai" and eff.state != "pending")
     )
     detail.update(remediation_stages(incident, recent_attempts=recent_attempts, mode=mode))
 
