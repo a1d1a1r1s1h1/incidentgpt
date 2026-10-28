@@ -258,3 +258,63 @@ def test_prediction_of_each_state():
         "top_category": None,
     }
     assert diagnosis.prediction_of(decide()) == {"decision": "no_diagnosis", "top_category": None}
+
+
+# --- why there is no AI run to show ------------------------------------------------------------
+#
+# The retrieval and LLM stages and the console's confidence line used to say "not enabled" for any incident
+# with no AI run, which stopped being true in `ai` mode. They now say why, in words the backend itself
+# recorded. In rules mode the AI really is not enabled, and there is nothing more to say.
+
+
+@pytest.mark.parametrize(
+    "reason, text",
+    [
+        ("not_run", "the AI did not run for this incident"),
+        ("timeout", "the AI did not answer in time"),
+        ("ai_failed", "the AI call failed"),
+        ("ungrounded", "the AI's answer was not used"),
+    ],
+)
+def test_no_run_says_why_for_each_fallback(reason, text):
+    assert diagnosis.no_run(decide(ai=fallback(reason))) == ("unavailable", text)
+
+
+def test_no_run_says_the_ai_is_working_in_its_own_words():
+    assert diagnosis.no_run(decide(converged=True)) == ("pending", diagnosis.LABEL_PENDING_AI)
+    assert diagnosis.no_run(decide(converged=False)) == ("pending", diagnosis.LABEL_PENDING_EVIDENCE)
+
+
+@pytest.mark.parametrize("correlation", [RULES_NAMED, RULES_ABSTAINED, None])
+def test_no_run_says_nothing_in_rules_mode_where_the_ai_is_simply_not_enabled(correlation):
+    assert diagnosis.no_run(decide(mode="rules", correlation=correlation)) is None
+
+
+def test_no_run_says_nothing_for_an_incident_the_ai_answered():
+    assert diagnosis.no_run(decide(ai=ai_record())) is None
+    assert diagnosis.no_run(decide(ai=ai_record(status="abstained", category=None))) is None
+
+
+def _note(eff):
+    return diagnosis.confidence_note(eff.state, eff.source, eff.label)
+
+
+@pytest.mark.parametrize(
+    "eff, text",
+    [
+        (decide(ai=fallback("not_run")), "rules (AI did not run)"),
+        (decide(ai=fallback("timeout")), "rules (AI unavailable)"),
+        (decide(converged=True), "the AI is reasoning"),
+        (decide(converged=False), "gathering evidence"),
+        (decide(ai=ai_record(status="abstained", category=None)), "AI abstained"),
+        (decide(ai=ai_record(confidence=None)), "confidence not reported"),
+    ],
+)
+def test_confidence_note_says_why_there_is_no_number_in_the_diagnosis_own_words(eff, text):
+    assert _note(eff) == text
+
+
+def test_confidence_note_is_silent_in_rules_mode_and_for_unreadable_input():
+    assert _note(decide(mode="rules")) is None
+    assert diagnosis.confidence_note(None, None, None) is None
+    assert diagnosis.confidence_note("diagnosed", "rules", "") is None

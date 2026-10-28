@@ -7,7 +7,9 @@ nothing -- otherwise the picture implies work that did not happen.
 """
 import datetime
 
-from incidentgpt import pipeline
+import pytest
+from incidentgpt import diagnosis, pipeline
+from test_diagnosis import fallback
 
 
 def _incident(**overrides):
@@ -174,6 +176,82 @@ def test_the_llm_stage_is_unavailable_rather_than_showing_a_confidence():
     node = _by_id(pipeline.build_graph(_incident()))["llm_reasoning"]
     assert node["status"] == "unavailable"
     assert "not enabled" in " ".join(node["lines"]).lower()
+
+
+# --- when the AI is in charge but left no run (ADR-010) -----------------------------------------
+#
+# In rules mode the AI really is not enabled, and the stages above say so. In `ai` mode that text is
+# false: both stages are wired, and for this incident the AI did not run, did not answer, or is working.
+
+SWITCHED_OFF = ("not enabled", "not wired", "no confidence computed")
+
+
+def _ai_mode(**incident):
+    return _by_id(pipeline.build_graph(_incident(**incident), mode="ai"))
+
+
+@pytest.mark.parametrize(
+    "reason, text",
+    [
+        ("not_run", "the AI did not run for this incident"),
+        ("timeout", "the AI did not answer in time"),
+        ("ai_failed", "the AI call failed"),
+        ("ungrounded", "the AI's answer was not used"),
+    ],
+)
+def test_ai_mode_says_why_there_is_no_run_and_never_that_the_ai_is_off(reason, text):
+    nodes = _ai_mode(diagnosis=fallback(reason))
+    for stage in ("rag", "llm_reasoning"):
+        assert nodes[stage]["status"] == "unavailable", stage
+        assert nodes[stage]["lines"] == [text], stage
+        assert not any(word in text for word in SWITCHED_OFF)
+
+
+@pytest.mark.parametrize(
+    "ticks, label",
+    [(4, diagnosis.LABEL_PENDING_AI), (1, diagnosis.LABEL_PENDING_EVIDENCE)],
+)
+def test_ai_mode_shows_the_stages_as_pending_while_the_ai_is_working(ticks, label):
+    nodes = _ai_mode(diagnosis=None, enrichment_ticks=ticks)
+    for stage in ("rag", "llm_reasoning"):
+        assert nodes[stage] == {**nodes[stage], "status": "pending", "lines": [label]}, stage
+
+
+def test_ai_mode_pending_stages_are_not_where_the_incident_got_to():
+    graph = pipeline.build_graph(_incident(diagnosis=None), mode="ai")
+    current = [node["id"] for node in graph["nodes"] if node.get("current")]
+    assert "rag" not in current and "llm_reasoning" not in current
+
+
+def test_rules_mode_keeps_the_old_text_because_it_is_true_there():
+    for incident in (_incident(), _incident(correlation_result=None, enrichment_ticks=0)):
+        nodes = _by_id(pipeline.build_graph(incident, mode="rules"))
+        assert nodes["rag"]["lines"] == ["retrieval built, not wired into the live pipeline"]
+        assert nodes["llm_reasoning"]["lines"] == [
+            "LLM reasoning not enabled - no confidence computed"
+        ]
+        assert nodes["llm_reasoning"]["status"] == "unavailable"
+
+
+def test_a_recorded_run_wins_over_the_fallback_reason():
+    shadow = {
+        "event_id": 3,
+        "payload": {
+            "mode": "shadow",
+            "result": {
+                "decision": "confirm_candidate",
+                "selected_hypothesis": "memory_exhaustion",
+                "reasoning_confidence": 0.85,
+                "grounding": {"grounded": True, "problems": []},
+                "provider": {"name": "ollama", "model": "qwen2.5:7b-instruct"},
+                "retrieval": {"enabled": True, "chunk_ids": ["m#0"], "knowledge_versions": ["1.0"]},
+            },
+        },
+    }
+    graph = pipeline.build_graph(_incident(diagnosis=fallback("timeout")), shadow=shadow, mode="ai")
+    nodes = _by_id(graph)
+    assert nodes["llm_reasoning"]["lines"][0] == "selected memory_exhaustion (0.85)"
+    assert "the AI did not answer in time" not in nodes["rag"]["lines"]
 
 
 # --- shadow reasoning (ADR-007) -----------------------------------------------------

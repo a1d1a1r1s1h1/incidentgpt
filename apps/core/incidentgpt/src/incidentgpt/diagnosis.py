@@ -99,6 +99,47 @@ def _fallback_label(reason: FallbackReason) -> str:
     return LABEL_FALLBACK_NOT_RUN if reason == "not_run" else LABEL_FALLBACK_UNAVAILABLE
 
 
+# Why an incident has no AI run to show. Each text is a reason the backend itself recorded
+# (`fallback_reason`), never a guess. Rules mode is not here: there the AI really is not enabled, and the
+# console's "not enabled" is the true statement.
+_NO_RUN_TEXT: dict[FallbackReason, str] = {
+    "not_run": "the AI did not run for this incident",
+    "timeout": "the AI did not answer in time",
+    "ai_failed": "the AI call failed",
+    "ungrounded": "the AI's answer was not used",
+}
+
+
+def no_run(eff: EffectiveDiagnosis) -> tuple[Literal["pending", "unavailable"], str] | None:
+    """What the retrieval and LLM stages say when no run of them is recorded for this incident.
+
+    `(status, text)` when the AI is in charge of the diagnosis and the record says why there is no run: it
+    is still working (its own label, as is) or it fell back for a recorded reason. None in rules mode, where
+    the AI is simply not enabled and "not wired" is the true statement. Both stages are wired in `ai` mode,
+    so saying they are not there would be false.
+    """
+    if eff.fallback_reason:
+        return "unavailable", _NO_RUN_TEXT[eff.fallback_reason]
+    if eff.state == "pending" and eff.label != LABEL_RULES:
+        return "pending", eff.label
+    return None
+
+
+def confidence_note(state: Any, source: Any, label: Any) -> str | None:
+    """Why there is no confidence number to show, in the diagnosis's own words; None in rules mode.
+
+    Takes the three fields a list row carries as well as an `EffectiveDiagnosis` has, and tolerates a row
+    that lacks them. The label already says who decided and why not the AI ("the AI is reasoning", "rules
+    (AI did not run)", "AI abstained"), so it is used as is; an answer from the AI with no number says that.
+    In rules mode there is nothing to add: the console says the LLM is not enabled, which is true there.
+    """
+    if not isinstance(label, str) or not label:
+        return None
+    if source == "ai" and state in ("diagnosed", "proposed"):
+        return "confidence not reported"
+    return None if label == LABEL_RULES else label
+
+
 def _from_ai_record(ai: Any, correlation: Mapping[str, Any] | None) -> EffectiveDiagnosis:
     record: Mapping[str, Any] = ai if isinstance(ai, Mapping) else {}
     status = record.get("status")
