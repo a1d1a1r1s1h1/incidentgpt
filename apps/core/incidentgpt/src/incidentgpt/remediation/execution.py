@@ -4,7 +4,7 @@ Always through the typed Kubernetes API client, never by shelling out
 to `kubectl` -- every request this module makes is a specific,
 inspectable method call with structured, typed parameters, not a
 string a shell interprets. And always dry-run first: each action calls
-the same API method twice, once with `dry_run=["All"]` and once for
+the same API method twice, once with `dry_run="All"` and once for
 real, and a dry-run failure stops here rather than reaching the real
 call. This is the design spec's final Policy Engine pipeline stage --
 performed here, not inside policy/engine.py, because it needs a live
@@ -29,11 +29,18 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
+from kubernetes.client import ApiClient
 from kubernetes.client.rest import ApiException
 
 from incidentgpt.remediation.catalog import RISK_LEVELS
 
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
+
+# The Kubernetes client takes `dry_run` as a STRING. Passed a list (`["All"]`) it sends `dryRun=['All']`, which
+# a real API server answers with `422 Unprocessable Entity`: on the first live approval every action's dry run
+# failed that way, so none could ever apply. Fake clients that accepted anything, and a test that pinned the
+# list, never noticed. Use this constant, never a literal list.
+DRY_RUN = "All"
 
 
 def _outcome(action: str | None, target: str | None, namespace: str, **fields: Any) -> dict[str, Any]:
@@ -58,20 +65,62 @@ def _api_error(exc: ApiException) -> str:
     return f"{exc.status} {exc.reason}".strip()
 
 
-def _apply_restart_pod(core_v1: Any, namespace: str, target: str) -> dict[str, Any]:
+def _the_pod_to_restart(
+    apps_v1: Any, core_v1: Any, namespace: str, deployment: str
+) -> tuple[str | None, str | None]:
+    """`(pod name, None)`, or `(None, why there is none)`.
+
+    A plan's target is a DEPLOYMENT name (the Planner uses `scope.deployment` for every action), but
+    `restart_pod` deletes a pod, and no pod is called "payment": it is "payment-569747db9f-4ljvz". Deleting
+    a pod named like the deployment could never work against a real cluster, and the Execution Service's
+    tests, which used fake clients, never said so. So find the deployment's own pod from its label selector.
+
+    Exactly one pod. With several there is no telling which one the plan meant, and deleting them together
+    would be an outage, so it refuses and touches nothing (fail closed, like every gate here).
+    """
     try:
-        core_v1.delete_namespaced_pod(name=target, namespace=namespace, dry_run=["All"])
+        selector = apps_v1.read_namespaced_deployment(
+            name=deployment, namespace=namespace
+        ).spec.selector.match_labels or {}
     except ApiException as exc:
-        return _outcome("restart_pod", target, namespace, dry_run_ok=False, error=_api_error(exc))
+        return None, _api_error(exc)
+    if not selector:
+        return None, f"deployment '{deployment}' has no label selector to find its pod by"
+    label_selector = ",".join(f"{key}={value}" for key, value in sorted(selector.items()))
+    try:
+        pods = core_v1.list_namespaced_pod(namespace=namespace, label_selector=label_selector).items
+    except ApiException as exc:
+        return None, _api_error(exc)
+    # A pod that is already terminating is on its way out: restarting it again would do nothing.
+    names = [pod.metadata.name for pod in pods if pod.metadata.deletion_timestamp is None]
+    if not names:
+        return None, f"deployment '{deployment}' has no pod to restart"
+    if len(names) > 1:
+        return None, f"deployment '{deployment}' has {len(names)} pods; restart_pod restarts exactly one"
+    return names[0], None
+
+
+def _apply_restart_pod(apps_v1: Any, core_v1: Any, namespace: str, target: str) -> dict[str, Any]:
+    pod, why_not = _the_pod_to_restart(apps_v1, core_v1, namespace, target)
+    if pod is None:
+        return _outcome("restart_pod", target, namespace, error=why_not)
+    detail = {"pod": pod}
 
     try:
-        core_v1.delete_namespaced_pod(name=target, namespace=namespace, dry_run=None)
+        core_v1.delete_namespaced_pod(name=pod, namespace=namespace, dry_run=DRY_RUN)
     except ApiException as exc:
         return _outcome(
-            "restart_pod", target, namespace, dry_run_ok=True, error=_api_error(exc)
+            "restart_pod", target, namespace, dry_run_ok=False, error=_api_error(exc), detail=detail
         )
 
-    return _outcome("restart_pod", target, namespace, applied=True, dry_run_ok=True)
+    try:
+        core_v1.delete_namespaced_pod(name=pod, namespace=namespace, dry_run=None)
+    except ApiException as exc:
+        return _outcome(
+            "restart_pod", target, namespace, dry_run_ok=True, error=_api_error(exc), detail=detail
+        )
+
+    return _outcome("restart_pod", target, namespace, applied=True, dry_run_ok=True, detail=detail)
 
 
 def _apply_scale_replicas(apps_v1: Any, namespace: str, target: str, parameters: dict[str, Any]) -> dict[str, Any]:
@@ -85,7 +134,7 @@ def _apply_scale_replicas(apps_v1: Any, namespace: str, target: str, parameters:
 
     try:
         apps_v1.patch_namespaced_deployment_scale(
-            name=target, namespace=namespace, body=body, dry_run=["All"]
+            name=target, namespace=namespace, body=body, dry_run=DRY_RUN
         )
     except ApiException as exc:
         return _outcome(
@@ -134,7 +183,10 @@ def _previous_revision_template(
     revisioned.sort(key=lambda item: item[0], reverse=True)
     _current_num, _current_rev, _current_rs = revisioned[0]
     _previous_num, previous_rev, previous_rs = revisioned[1]
-    return previous_rev, previous_rs.spec.template.to_dict()
+    # The client's own JSON form (camelCase names, no nulls). `.to_dict()` has Python-style names
+    # (`env_from`, `image_pull_policy`) and nulls, which a real API server answers with 500: rollback never
+    # applied until this, and a fake client that accepted anything could not say so.
+    return previous_rev, ApiClient().sanitize_for_serialization(previous_rs.spec.template)
 
 
 def _apply_rollback_deployment(apps_v1: Any, namespace: str, target: str) -> dict[str, Any]:
@@ -149,7 +201,7 @@ def _apply_rollback_deployment(apps_v1: Any, namespace: str, target: str) -> dic
 
     try:
         apps_v1.patch_namespaced_deployment(
-            name=target, namespace=namespace, body=body, dry_run=["All"]
+            name=target, namespace=namespace, body=body, dry_run=DRY_RUN
         )
     except ApiException as exc:
         return _outcome(
@@ -182,7 +234,7 @@ def apply_action(apps_v1: Any, core_v1: Any, namespace: str, plan: dict[str, Any
         return _outcome(action, target, namespace, error="plan has no target")
 
     if action == "restart_pod":
-        return _apply_restart_pod(core_v1, namespace, target)
+        return _apply_restart_pod(apps_v1, core_v1, namespace, target)
     if action == "scale_replicas":
         return _apply_scale_replicas(apps_v1, namespace, target, plan.get("parameters") or {})
     if action == "rollback_deployment":
