@@ -182,6 +182,106 @@ def extract_error_rate_delta(
     return _feature((incident_rate - baseline_rate) / baseline_rate, refs, detail)
 
 
+# Log excerpts (ADR-012): the one place raw log text reaches the AI. Bounded and cleaned on purpose; see
+# `extract_log_excerpts`. The numbers are part of what an evaluation freezes with the prompt version.
+MAX_LOG_LINES_PER_POD = 40
+MAX_LOG_LINES = 120
+LOG_LEAD_LINES = 10
+MAX_LOG_CHARS = 300
+
+_SECRET_WORDS = r"(?:password|passwd|secret|token|api[_-]?key|authorization|bearer)"
+# `password=hunter2`, `Authorization: Bearer abc`: whatever follows an assignment is a value.
+_SECRET_ASSIGNED = re.compile(rf"(?i)\b({_SECRET_WORDS})\b\s*[=:]\s*(?:bearer\s+)?\S+")
+# `token abcdef123456`: after a bare space, only something that looks like a secret (long, with a digit), so
+# "token expired" keeps its meaning.
+_SECRET_SPACED = re.compile(rf"(?i)\b({_SECRET_WORDS})\b\s+(?=\S*\d)\S{{8,}}")
+
+
+def _clean_log_line(line: str) -> str:
+    # Imported here: the memory package already depends on the context package.
+    from incidentgpt.memory.cases import sanitize_text
+
+    redacted = _SECRET_ASSIGNED.sub(r"\1=[redacted]", line)
+    redacted = _SECRET_SPACED.sub(r"\1=[redacted]", redacted)
+    # A code fence inside a line must not be able to close the fence the prompt puts the excerpts in.
+    return sanitize_text(redacted.replace("`", "'"), limit=MAX_LOG_CHARS)
+
+
+def _log_entries(logs: dict[str, Any]) -> dict[str, list[tuple[int, str]]]:
+    """`pod -> [(timestamp_ns, line)]`, oldest first. Malformed entries are skipped, never raised on."""
+    by_pod: dict[str, list[tuple[int, str]]] = {}
+    for name, result in sorted((logs or {}).items()):
+        for stream in ((result or {}).get("data") or {}).get("result") or []:
+            pod = ((stream or {}).get("stream") or {}).get("pod") or name
+            for entry in (stream or {}).get("values") or []:
+                if len(entry) < 2 or not isinstance(entry[1], str):
+                    continue
+                try:
+                    timestamp_ns = int(entry[0])
+                except (TypeError, ValueError):
+                    continue
+                by_pod.setdefault(pod, []).append((timestamp_ns, entry[1]))
+    for entries in by_pod.values():
+        entries.sort(key=lambda item: item[0])
+    return by_pod
+
+
+def extract_log_excerpts(logs: dict[str, Any], split_at: datetime.datetime) -> dict[str, Any]:
+    """A bounded, cleaned slice of the scoped pods' own log lines, for the AI to read as evidence.
+
+    Per pod: every error-looking line, plus the last `LOG_LEAD_LINES` before the trigger (what the pod was doing
+    just before it failed). At most `MAX_LOG_LINES_PER_POD` lines per pod and `MAX_LOG_LINES` in all; over the
+    limit, the latest errors are kept (the lead lines always are) and `truncated` says so. Every line is cleaned
+    (secrets redacted, control and invisible characters and the code fence removed, length cut) and gets a stable
+    id, `log:<pod>:<timestamp_ns>`, so the grounding check treats a log line like any other citable evidence.
+    """
+    split_ns = split_at.timestamp() * 1e9
+    lines: list[dict[str, Any]] = []
+    truncated = False
+    seen_ids: set[str] = set()
+
+    for pod, entries in sorted(_log_entries(logs).items()):
+        lead = [index for index, (timestamp_ns, _line) in enumerate(entries) if timestamp_ns < split_ns][-LOG_LEAD_LINES:]
+        errors = [index for index, (_ts, line) in enumerate(entries) if _ERROR_LINE.search(line)]
+        wanted = sorted(set(lead) | set(errors))
+        if len(wanted) > MAX_LOG_LINES_PER_POD:
+            truncated = True
+            room = max(MAX_LOG_LINES_PER_POD - len(lead), 0)
+            latest_errors = [index for index in errors if index not in set(lead)][-room:] if room else []
+            wanted = sorted(set(lead) | set(latest_errors))[:MAX_LOG_LINES_PER_POD]
+        for index in wanted:
+            timestamp_ns, raw_line = entries[index]
+            line_id = f"log:{pod}:{timestamp_ns}"
+            suffix = 1
+            while line_id in seen_ids:
+                line_id = f"log:{pod}:{timestamp_ns}:{suffix}"
+                suffix += 1
+            seen_ids.add(line_id)
+            lines.append(
+                {
+                    "id": line_id,
+                    "ts": datetime.datetime.fromtimestamp(timestamp_ns / 1e9, tz=datetime.timezone.utc).isoformat(),
+                    "pod": pod,
+                    "text": _clean_log_line(raw_line),
+                }
+            )
+
+    if len(lines) > MAX_LOG_LINES:
+        truncated = True
+        lines = lines[:MAX_LOG_LINES]
+    detail = {
+        "lines": lines,
+        "truncated": truncated,
+        "limits": {
+            "per_pod": MAX_LOG_LINES_PER_POD,
+            "total": MAX_LOG_LINES,
+            "lead": LOG_LEAD_LINES,
+            "chars": MAX_LOG_CHARS,
+        },
+    }
+    return _feature(len(lines) or None, [line["id"] for line in lines], detail)
+
+
 def _as_isoformat(value: Any) -> Any:
     return value.isoformat() if hasattr(value, "isoformat") else value
 
@@ -586,6 +686,7 @@ def build_evidence_summary(
         "cpu_usage_ratio": extract_cpu_usage_ratio(raw.metrics),
         "p99_latency_delta": extract_p99_latency_delta(raw.traces, detected_at),
         "error_rate_delta": extract_error_rate_delta(raw.logs, detected_at, window_start, window_end),
+        "log_excerpts": extract_log_excerpts(raw.logs, detected_at),
         "recent_deploy_diff": extract_recent_deploy_diff(rows, detected_at, workload),
         "dependency_error_correlation": extract_dependency_error_correlation(
             rows, downstream_pods or set(), detected_at

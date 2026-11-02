@@ -23,7 +23,8 @@ from incidentgpt.reasoning.provider import LLMProvider, ProviderResponse
 
 logger = logging.getLogger(__name__)
 
-REASONING_PROMPT_VERSION = "1.0"
+# 1.1: the AI may read bounded log excerpts (ADR-012). Recorded on every diagnosis, and frozen with an evaluation.
+REASONING_PROMPT_VERSION = "1.1"
 MAX_EVIDENCE_CALLS = 4
 MAX_TURNS = 8
 

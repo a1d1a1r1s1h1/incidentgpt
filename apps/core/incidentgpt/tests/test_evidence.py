@@ -234,6 +234,7 @@ def test_build_evidence_summary_returns_all_features_with_refs():
         "cpu_usage_ratio",
         "p99_latency_delta",
         "error_rate_delta",
+        "log_excerpts",
         "recent_deploy_diff",
         "dependency_error_correlation",
         "downstream_latency_share",
