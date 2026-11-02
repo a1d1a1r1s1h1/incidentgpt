@@ -103,18 +103,26 @@ def _build(
 
 
 def _recent(
-    cursor: psycopg.Cursor[Any], namespace: str, workload: str, category: str, as_of: datetime.datetime | None
+    cursor: psycopg.Cursor[Any],
+    namespace: str,
+    workload: str,
+    category: str,
+    as_of: datetime.datetime | None,
+    since: datetime.datetime | None = None,
 ) -> list[CaseRef]:
     before = "AND concluded_at < %s" if as_of is not None else ""
+    start = "AND concluded_at >= %s" if since is not None else ""
     params: list[Any] = [namespace, workload, category]
     if as_of is not None:
         params.append(as_of)
+    if since is not None:
+        params.append(since)
     params.append(RECENT_CASES)
     cursor.execute(
         f"""
         SELECT case_id, concluded_at, outcome, action, workload, confirmation, disputed
         FROM incident_cases
-        WHERE namespace = %s AND workload = %s AND diagnosed_as = %s {before}
+        WHERE namespace = %s AND workload = %s AND diagnosed_as = %s {before} {start}
         ORDER BY concluded_at DESC
         LIMIT %s
         """,
@@ -146,15 +154,26 @@ def seen_before(conn: psycopg.Connection, *, namespace: str, workload: str, cate
 
 
 def seen_before_as_of(
-    conn: psycopg.Connection, *, namespace: str, workload: str, category: str, as_of: datetime.datetime
+    conn: psycopg.Connection,
+    *,
+    namespace: str,
+    workload: str,
+    category: str,
+    as_of: datetime.datetime,
+    since: datetime.datetime | None = None,
 ) -> SeenBefore | None:
-    """The same, counting only cases that concluded before `as_of`. None when there are none."""
-    key = (namespace, workload, category, as_of)
+    """The same, counting only cases that concluded before `as_of`. None when there are none.
+
+    `since` is a lower bound (inclusive): only cases that concluded at or after it count. The evaluation uses
+    it to start its memory at the training slice, leaving out the earlier cases that came from known defects.
+    """
+    start = " AND concluded_at >= %s" if since is not None else ""
+    key = (namespace, workload, category, as_of, *([since] if since is not None else []))
     with conn.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
             "SELECT count(DISTINCT incident_id) AS occurrences, max(concluded_at) AS last_seen "
             "FROM incident_cases "
-            "WHERE namespace = %s AND workload = %s AND diagnosed_as = %s AND concluded_at < %s",
+            f"WHERE namespace = %s AND workload = %s AND diagnosed_as = %s AND concluded_at < %s{start}",
             key,
         )
         total = cursor.fetchone()
@@ -166,12 +185,12 @@ def seen_before_as_of(
             "count(*) FILTER (WHERE outcome <> 'verified') AS not_verified, "
             "COALESCE(sum(time_to_resolution_s) FILTER (WHERE outcome = 'verified'), 0) AS resolve_seconds_sum "
             "FROM incident_cases "
-            "WHERE namespace = %s AND workload = %s AND diagnosed_as = %s AND concluded_at < %s "
+            f"WHERE namespace = %s AND workload = %s AND diagnosed_as = %s AND concluded_at < %s{start} "
             "GROUP BY 1 ORDER BY 1",
             key,
         )
         action_rows = cursor.fetchall()
-        recent = _recent(cursor, namespace, workload, category, as_of)
+        recent = _recent(cursor, namespace, workload, category, as_of, since)
     return _build(total["occurrences"], total["last_seen"], action_rows, recent)
 
 
@@ -225,26 +244,31 @@ def similar_cases(
     as_of: datetime.datetime,
     query_vector: Sequence[float],
     limit: int = DEFAULT_CASE_LIMIT,
+    since: datetime.datetime | None = None,
 ) -> list[RecalledCase]:
-    """Past cases in these categories that concluded before `as_of`, best first.
+    """Past cases in these categories that concluded before `as_of` (and at or after `since`, if given), best first.
 
     Same workload before other workloads, confirmed (by the injected ground truth or a person) before
     unconfirmed, then by similarity to the query, then newest. A disputed case is still returned, labelled.
     """
+    start = "AND concluded_at >= %s" if since is not None else ""
+    bounds: list[Any] = [namespace, list(categories), as_of]
+    if since is not None:
+        bounds.append(since)
     with conn.cursor(row_factory=dict_row) as cursor:
         cursor.execute(
-            """
+            f"""
             SELECT case_id, incident_id, source_event_id, namespace, workload, diagnosed_as, diagnosis_source,
                    model, outcome, action, detected_at, concluded_at, time_to_first_diagnosis_s,
                    time_to_resolution_s, evidence_digest, timeline, summary, embedding::text AS embedding,
                    embedder, schema_version, confirmation, confirmed_as, reviewed, lesson, disputed,
                    dispute_reason
             FROM incident_cases
-            WHERE namespace = %s AND diagnosed_as = ANY(%s) AND concluded_at < %s
+            WHERE namespace = %s AND diagnosed_as = ANY(%s) AND concluded_at < %s {start}
             ORDER BY (workload = %s) DESC, (confirmation <> 'unconfirmed') DESC, concluded_at DESC
             LIMIT %s
             """,
-            (namespace, list(categories), as_of, workload, CANDIDATE_LIMIT),
+            (*bounds, workload, CANDIDATE_LIMIT),
         )
         found = [recalled_from_row(row, workload, query_vector) for row in cursor.fetchall()]
     found.sort(
