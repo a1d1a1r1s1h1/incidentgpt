@@ -448,6 +448,14 @@ def main(argv: list[str] | None = None) -> int:
         f"{chunk_count} runbook chunks, lookback {settings.lookback_minutes} min"
         + (" (dry run: nothing is written)" if args.dry_run else "")
     )
+    if not settings.writes_diagnosis:
+        # Easy to start by accident (a launcher that drops `-Mode ai` did exactly that): in this mode the answers
+        # are only recorded beside the pipeline, so Core never receives a diagnosis and, in `ai` mode, falls back
+        # to the rules after its timeout. Say so every time, in words nobody can miss.
+        print(
+            "SHADOW MODE: what this worker records is NOT the diagnosis. Core will fall back to the rules. "
+            f"Set {MODE_ENV}=ai (scripts\\hosted\\shadow-worker.ps1 -Mode ai) for the AI to decide."
+        )
     if args.once or args.dry_run:
         try:
             with psycopg.connect(database_url) as conn:
