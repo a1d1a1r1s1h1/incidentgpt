@@ -227,13 +227,19 @@ def build_context(
     scope: dict[str, Any],
     detected_at: datetime.datetime,
     now: datetime.datetime | None = None,
+    lookback: datetime.timedelta = LOOKBACK,
 ) -> tuple[RawEvidence, dict[str, Any], dict[str, Any]]:
-    """Returns (raw_evidence, evidence_summary, evidence_pointers)."""
+    """Returns (raw_evidence, evidence_summary, evidence_pointers).
+
+    The window is `[detected_at - lookback, now]`. An incident needs its lead-up, hence the default. Verification
+    passes `lookback=0` so the window starts at the fix: anything earlier is evidence about the fault, not
+    about whether the fix worked.
+    """
     namespace = scope.get("namespace") or "default"
     window_end = now or datetime.datetime.now(datetime.timezone.utc)
     if window_end < detected_at:
         window_end = detected_at
-    window_start = detected_at - LOOKBACK
+    window_start = detected_at - lookback
 
     pods = resolve_scoped_pods(clients.k8s_core, namespace, scope)
     raw, pointers = gather_raw_evidence(
