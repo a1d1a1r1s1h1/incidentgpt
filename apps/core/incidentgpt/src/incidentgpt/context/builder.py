@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -228,12 +229,17 @@ def build_context(
     detected_at: datetime.datetime,
     now: datetime.datetime | None = None,
     lookback: datetime.timedelta = LOOKBACK,
+    exclude_pods: Collection[str] = (),
 ) -> tuple[RawEvidence, dict[str, Any], dict[str, Any]]:
     """Returns (raw_evidence, evidence_summary, evidence_pointers).
 
     The window is `[detected_at - lookback, now]`. An incident needs its lead-up, hence the default. Verification
     passes `lookback=0` so the window starts at the fix: anything earlier is evidence about the fault, not
     about whether the fix worked.
+
+    `exclude_pods` leaves pods out of the evidence. Verification names the pod the remediation removed: while it
+    is being deleted the watcher records its dying updates, whose status still says `OOMKilled`. They describe
+    its death, not a new kill, and would otherwise read as "not recovered" after every restart of that pod.
     """
     namespace = scope.get("namespace") or "default"
     window_end = now or datetime.datetime.now(datetime.timezone.utc)
@@ -242,6 +248,9 @@ def build_context(
     window_start = detected_at - lookback
 
     pods = resolve_scoped_pods(clients.k8s_core, namespace, scope)
+    if exclude_pods:
+        gone = set(exclude_pods)
+        pods = {group: names - gone for group, names in pods.items()}
     raw, pointers = gather_raw_evidence(
         clients, conn, namespace, scope, pods, detected_at, window_start, window_end
     )
