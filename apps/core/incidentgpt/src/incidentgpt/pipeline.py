@@ -27,6 +27,7 @@ from typing import Any
 from incidentgpt import diagnosis as effective
 from incidentgpt.policy import engine as policy_engine
 from incidentgpt.remediation import planner as remediation_planner
+from incidentgpt.verification import window as verification_window
 
 # Column, row. The canvas reads these directly, so the layout is
 # testable rather than an accident of CSS.
@@ -345,7 +346,7 @@ def _remediation_nodes(
 
     verification = outcome.get("verification")
     if verification is None:
-        verify_node = {"status": "pending", "lines": ["nothing executed yet"]}
+        verify_node = {"status": "pending", "lines": _awaiting_verification(execution)}
     elif verification.get("remediation_verified"):
         verify_node = {"status": "complete", "lines": ["trigger signal recovered", "no new critical alerts"]}
     else:
@@ -358,6 +359,20 @@ def _remediation_nodes(
         "execute": execute_node,
         "verify": verify_node,
     }
+
+
+def _awaiting_verification(execution: dict[str, Any] | None) -> list[str]:
+    """What the pending verify stage says: nothing ran yet, or when verification opens."""
+    if not execution or not execution.get("applied"):
+        return ["nothing executed yet"]
+    executed_at = verification_window.executed_at_of(execution)
+    if executed_at is None:
+        return ["executed; not yet verified"]
+    opens = verification_window.opens_at(executed_at, verification_window.min_window_seconds())
+    return [
+        f"executed {verification_window.clock(executed_at)}",
+        f"verification opens {verification_window.clock(opens)}",
+    ]
 
 
 def remediation_stages(
