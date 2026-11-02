@@ -229,9 +229,14 @@ def reason_about(
 _CASE_EMBEDDER = HashingEmbedder()
 
 
-def recall_case_context(conn: psycopg.Connection, incident: Mapping[str, Any]) -> prompt.CaseContext:
+def recall_case_context(
+    conn: psycopg.Connection, incident: Mapping[str, Any], *, since: datetime.datetime | None = None
+) -> prompt.CaseContext:
     """What the incident memory offers the model for this incident (ADR-011): the pattern's record and a few
     similar past cases, bounded by the moment the incident was detected (the as-of rule).
+
+    `since` starts the memory at a date: only cases that concluded at or after it are offered. Production never
+    sets it; the evaluation does, so its memory is the training slice and not every case ever written.
 
     The rules' leading categories narrow the search, as they do the runbook retrieval. **It never raises**: if
     the past cannot be read, the context says so (`unavailable`, and the prompt says it too) and the diagnosis
@@ -249,7 +254,7 @@ def recall_case_context(conn: psycopg.Connection, incident: Mapping[str, Any]) -
     try:
         with conn.transaction():
             pattern = recall.seen_before_as_of(
-                conn, namespace=namespace, workload=workload, category=categories[0], as_of=as_of
+                conn, namespace=namespace, workload=workload, category=categories[0], as_of=as_of, since=since
             )
             found = recall.similar_cases(
                 conn,
@@ -257,6 +262,7 @@ def recall_case_context(conn: psycopg.Connection, incident: Mapping[str, Any]) -
                 workload=workload,
                 categories=categories,
                 as_of=as_of,
+                since=since,
                 query_vector=_CASE_EMBEDDER.embed(
                     rag_retrieval.build_query(incident.get("evidence_summary"), correlation)
                 ),
