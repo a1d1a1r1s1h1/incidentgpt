@@ -40,6 +40,7 @@ from incidentgpt.remediation import execution as remediation_execution
 from incidentgpt.remediation import planner as remediation_planner
 from incidentgpt.remediation import repository as remediation_repository
 from incidentgpt.verification import engine as verification_engine
+from incidentgpt.verification import window as verification_window
 
 router = APIRouter()
 
@@ -283,6 +284,36 @@ def _plan_and_policy(
     return plan, policy_decision, attempts
 
 
+def _verify_controls(incident_id: str, execution: dict[str, Any]) -> str:
+    """The Verify button, or a wait in its place until the minimum window has passed.
+
+    A verdict is immutable and a check made seconds after a fix cannot show recovery, so before the
+    window the button is disabled and says when it opens. The route enforces the same rule.
+    """
+    action = f"/ui/incidents/{incident_id}/remediation/verify"
+    executed_at = verification_window.executed_at_of(execution)
+    window_seconds = verification_window.min_window_seconds()
+    remaining = (
+        verification_window.seconds_remaining(executed_at, datetime.datetime.now(datetime.timezone.utc), window_seconds)
+        if executed_at
+        else 0
+    )
+    if executed_at and remaining > 0:
+        opens = verification_window.clock(verification_window.opens_at(executed_at, window_seconds))
+        return (
+            f"<form method='post' action='{action}'><button type='submit' disabled>Verify now</button></form>"
+            f"<p class='note'>Verification opens at {opens} (about {max(1, round(remaining / 60))} min from now). "
+            "A check made earlier cannot show recovery, and a recorded verdict cannot be redone. "
+            "Reload this page after that time.</p>"
+        )
+    return (
+        f"<form method='post' action='{action}'>"
+        "<button type='submit'>Verify now</button></form>"
+        "<p class='note'>Compares the triggering evidence to a fresh read, right now, "
+        "against the same feature the diagnosis was scored on.</p>"
+    )
+
+
 def _remediation_section(incident: dict[str, Any], plan: dict[str, Any], policy_decision: dict[str, Any]) -> str:
     incident_id = _esc(incident["incident_id"])
     outcome = incident.get("remediation_outcome") or {}
@@ -330,12 +361,7 @@ def _remediation_section(incident: dict[str, Any], plan: dict[str, Any], policy_
 
     verify_html = ""
     if execution and execution.get("applied") and verification is None:
-        verify_html = (
-            f"<form method='post' action='/ui/incidents/{incident_id}/remediation/verify'>"
-            "<button type='submit'>Verify now</button></form>"
-            "<p class='note'>Compares the triggering evidence to a fresh read, right now, "
-            "against the same feature the diagnosis was scored on.</p>"
-        )
+        verify_html = _verify_controls(incident_id, execution)
     elif verification is not None:
         verdict = "Verified" if verification.get("remediation_verified") else "Not verified"
         verify_html = f"<p class='note'><strong>{_esc(verdict)}:</strong> {_esc(verification.get('reason') or 'trigger signal recovered, no new critical alerts')}</p>"
@@ -400,6 +426,20 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
         category = effective.from_incident(incident).category
         executed_at = datetime.datetime.fromisoformat(execution_outcome["executed_at"])
         now = datetime.datetime.now(datetime.timezone.utc)
+
+        # Before anything is read or recorded: a verdict is immutable, and a check made seconds after a
+        # fix has no post-fix evidence to compare, so it would record "not recovered" for good.
+        window_seconds = verification_window.min_window_seconds()
+        remaining = verification_window.seconds_remaining(executed_at, now, window_seconds)
+        if remaining > 0:
+            opens = verification_window.clock(verification_window.opens_at(executed_at, window_seconds))
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"too early to verify: verification opens at {opens} ({remaining} more seconds). "
+                    "A check made earlier cannot show recovery, and a recorded verdict cannot be redone."
+                ),
+            )
 
         # Rebuilt the same way every other evidence window in this
         # system is built -- not a second, parallel query path that

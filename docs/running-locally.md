@@ -357,6 +357,7 @@ the worker leaves that incident alone. Nothing else is written.
 |---|---|---|
 | `INCIDENTGPT_REASONING` | off | `shadow` runs the worker beside the pipeline; `ai` makes its answer the diagnosis ([ADR-010](adr/010-ai-makes-the-diagnosis.md), needs `INCIDENTGPT_DIAGNOSIS_MODE=ai` too, see below); anything else is off |
 | `INCIDENTGPT_DIAGNOSIS_MODE` | `rules` | read by **Core and the worker**: `rules` is the diagnosis as it always was; `ai` makes the AI's decision the diagnosis, with the rules as its input and its labelled fallback. Only exactly `ai` counts; a typo is `rules` |
+| `INCIDENTGPT_MIN_VERIFICATION_WINDOW_SECONDS` | `180` | read by **Core**: the console refuses to verify a fix until this many seconds after it ran (the read-only API reports when verification opens), because an earlier check cannot show recovery and a recorded verdict cannot be redone. `0` switches the wait off on purpose (a rehearsal); empty, non-numeric or negative falls back to `180`, so a typo cannot disable it |
 | `INCIDENTGPT_LLM_PROVIDER` | `ollama` | `ollama`, `claude` (reads `ANTHROPIC_API_KEY` and spends money) or `lovable` (Gemini Flash through the Lovable gateway, [ADR-009](adr/009-gemini-through-the-lovable-gateway.md): needs `INCIDENTGPT_REASONING_PROXY_TOKEN`, sends the evidence to Lovable and Google, spends Lovable AI credits) |
 | `INCIDENTGPT_LLM_MODEL` | `qwen2.5:7b-instruct` (`claude-opus-5` for `claude`, `google/gemini-3.8-flash` for `lovable`) | model name |
 | `INCIDENTGPT_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
