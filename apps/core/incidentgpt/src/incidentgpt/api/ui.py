@@ -444,8 +444,20 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
         # Rebuilt the same way every other evidence window in this
         # system is built -- not a second, parallel query path that
         # could drift from the one the diagnosis itself was scored on.
+        # No lookback: the window must start at the fix. With the default 10 minutes, OOM kills (or throttling,
+        # or start failures) from just BEFORE the fix were counted as after it, for good, because the window is
+        # anchored to the fix and not to now. A normal run always has such events, so verification could not pass.
+        # The pod the fix removed is left out too: while it is deleted the watcher records its dying updates, whose
+        # status still says OOMKilled, and those would read as "not recovered" after every restart of that pod.
+        removed_pod = (execution_outcome.get("detail") or {}).get("pod")
         _raw, post_summary, _pointers = context_builder.build_context(
-            context_clients(), conn, scope, executed_at, now=now
+            context_clients(),
+            conn,
+            scope,
+            executed_at,
+            now=now,
+            lookback=datetime.timedelta(0),
+            exclude_pods={removed_pod} if removed_pod else (),
         )
         post_alerts = triage.active_alerts(_prometheus_client(), NAMESPACE)
 
