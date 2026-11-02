@@ -6,6 +6,7 @@ event it records, how it fails, and that it never writes the incident row.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
 import json
 import pathlib
@@ -197,6 +198,37 @@ def test_main_does_nothing_when_off(monkeypatch, capsys):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert shadow.main([]) == 0
     assert "OFF" in capsys.readouterr().out
+
+
+def _start_main(monkeypatch, mode: str) -> None:
+    """Everything `main --once` needs, faked: a database URL, the Lovable token, an engine, and an empty queue."""
+    monkeypatch.setenv("INCIDENTGPT_REASONING", mode)
+    if mode == "ai":
+        monkeypatch.setenv("INCIDENTGPT_DIAGNOSIS_MODE", "ai")
+    monkeypatch.setenv("INCIDENTGPT_LLM_PROVIDER", "lovable")
+    monkeypatch.setenv(shadow.providers.LOVABLE_TOKEN_ENV, "token")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://example/none")
+    monkeypatch.setattr(shadow, "build_engine", lambda settings: (object(), 25))
+    monkeypatch.setattr(shadow, "process_once", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(shadow.psycopg, "connect", lambda url: contextlib.nullcontext(object()))
+
+
+def test_a_worker_in_shadow_mode_says_its_answers_are_not_the_diagnosis(monkeypatch, capsys):
+    """The 2 Nov training run used a launcher that dropped `-Mode ai`: the worker ran in shadow mode, its
+    grounded answer was never the diagnosis, and Core fell back to the rules after its timeout. Nothing said so."""
+    _start_main(monkeypatch, "shadow")
+    assert shadow.main(["--once"]) == 0
+    out = capsys.readouterr().out
+    assert "SHADOW MODE" in out
+    assert "NOT the diagnosis" in out
+
+
+def test_a_worker_in_ai_mode_does_not_warn(monkeypatch, capsys):
+    _start_main(monkeypatch, "ai")
+    assert shadow.main(["--once"]) == 0
+    out = capsys.readouterr().out
+    assert "AI diagnosis ON" in out
+    assert "SHADOW MODE" not in out
 
 
 def test_main_needs_a_database_and_a_reachable_model_before_it_starts(monkeypatch, capsys):

@@ -346,7 +346,10 @@ is empty before either.
 
 On Windows, `scripts\hosted\run-shadow.ps1` starts the Postgres forward and the worker in windows of their
 own, with laptop-friendly settings (one incident per poll, only the last 90 minutes); `scripts\hosted\shadow-worker.ps1 -DryRun`
-previews without writing. Stop the worker window before a trial or the demo.
+previews without writing. **Both launchers default to `-Mode ai`** (the AI makes the diagnosis, ADR-010): `-Mode shadow`
+is the legacy run beside the pipeline, and its start-up line says "SHADOW MODE: what this worker records is NOT the
+diagnosis". An older copy of `run-shadow.ps1` that ignores `-Mode` starts a shadow worker whatever you pass, so launch
+from a checkout of `main`, and check the worker's first line says "AI diagnosis ON". Stop a shadow worker window before a trial.
 
 Run from the repository root (it reads `knowledge/runbooks`). Drop `--dry-run` to record results; use
 `--once` to process what is eligible now and exit, or no flag to keep polling. Each result is one
