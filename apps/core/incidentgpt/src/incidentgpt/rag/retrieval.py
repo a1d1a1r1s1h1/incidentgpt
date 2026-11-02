@@ -82,6 +82,8 @@ def build_query(
     what correlation already concluded."""
     parts: list[str] = []
     for name, feature in sorted((evidence_summary or {}).items()):
+        if name == "log_excerpts":
+            continue  # raw log text is for the AI to read, not for the runbook search to match on
         value = (feature or {}).get("value")
         if value in (None, False, 0):
             continue

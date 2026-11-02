@@ -1,6 +1,9 @@
 # ADR-010: The AI makes the diagnosis; the rules are its input and its fallback
 
 ## Status
+**Amended by [ADR-012](012-log-excerpts-for-the-ai.md) (proposed): the AI may read bounded log excerpts, which relaxes
+the "never a raw log dump" restriction below.**
+
 Accepted (2026-10-26). The owner directed it, approved this record, and approved two decisions in chat:
 (1) when the AI abstains, the diagnosis stays "abstained" (no plan), and only an AI *failure* falls back to
 the rules, labelled; (2) it is built for the 29 October demonstration, with a rehearsal on the 28th and a

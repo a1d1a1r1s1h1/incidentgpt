@@ -133,7 +133,7 @@ def test_grounded_diagnosis_is_returned_with_provenance():
     assert result["selected_hypothesis"] == "memory_exhaustion"
     assert result["grounding"]["grounded"] is True
     assert result["provider"]["name"] == "fake"
-    assert result["prompt_version"] == "1.0"
+    assert result["prompt_version"] == "1.1"
 
 
 def test_model_may_disagree_with_the_correlation_engine():
