@@ -27,6 +27,7 @@ class _Commits(_Connection):
 def _patch_console(monkeypatch, incident):
     monkeypatch.setattr(ui.db, "get_connection", lambda: _Commits())
     monkeypatch.setattr(repository, "get_incident", lambda conn, incident_id: incident)
+    monkeypatch.setattr(repository, "lock_incident", lambda conn, incident_id: True)
     monkeypatch.setattr(remediation_repository, "count_remediation_attempts", lambda conn, incident_id: 0)
     monkeypatch.setattr(reasoning_repository, "latest_shadow", lambda conn, incident_id: None)
 

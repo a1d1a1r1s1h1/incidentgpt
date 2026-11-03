@@ -11,6 +11,7 @@ extraction layer is unit-testable against fixture payloads.
 from __future__ import annotations
 
 import datetime
+import math
 import re
 from typing import Any
 
@@ -51,6 +52,25 @@ def _prom_values(metrics: dict[str, Any], name: str) -> list[float]:
     return values
 
 
+def _prom_last_values(metrics: dict[str, Any], name: str) -> list[float]:
+    """The most recent readable sample of each series: where each pod ended up, not where it went on the way.
+
+    A ratio of two rates is NaN while the container has had no CPU periods (an idle pod), and Prometheus returns
+    that sample as "NaN". It says nothing either way, so it is skipped and the one before it is used."""
+    result = (metrics.get(name) or {}).get("data", {}).get("result", [])
+    latest: list[float] = []
+    for series in result:
+        for _timestamp, raw in reversed(series.get("values", [])):
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(value):
+                latest.append(value)
+                break
+    return latest
+
+
 def _container_statuses(row: dict[str, Any]) -> list[dict[str, Any]]:
     return (row.get("observed_state") or {}).get("container_statuses") or []
 
@@ -82,8 +102,14 @@ def extract_memory_peak_ratio(metrics: dict[str, Any]) -> dict[str, Any]:
     return _feature(max(values) if values else None, ["prometheus:memory_ratio"] if values else [])
 
 
-def extract_cpu_throttled_pct(metrics: dict[str, Any]) -> dict[str, Any]:
-    values = _prom_values(metrics, "cpu_throttled_pct")
+def extract_cpu_throttled_pct(metrics: dict[str, Any], *, end_of_window: bool = False) -> dict[str, Any]:
+    """The highest throttled share in the window (what a diagnosis is scored on), or, with `end_of_window`, the
+    highest of each pod's latest reading (what verification asks: is anything still throttled at the end?).
+
+    The peak cannot answer the second question. A fix that adds a replica brings a pod whose first minute is a
+    startup burst of CPU; its one throttled sample would read as "not recovered" for good, whatever the
+    workload did afterwards. Only the end of the window says whether the throttling stopped."""
+    values = _prom_last_values(metrics, "cpu_throttled_pct") if end_of_window else _prom_values(metrics, "cpu_throttled_pct")
     return _feature(max(values) if values else None, ["prometheus:cpu_throttled_pct"] if values else [])
 
 
@@ -676,13 +702,14 @@ def build_evidence_summary(
     window_end: datetime.datetime,
     downstream_pods: set[str] | None = None,
     workload: str | None = None,
+    end_of_window: bool = False,
 ) -> dict[str, Any]:
     rows = raw.k8s_resource_events
     return {
         "oom_killed_count": extract_oom_killed_count(rows),
         "restart_delta": extract_restart_delta(rows),
         "memory_peak_ratio": extract_memory_peak_ratio(raw.metrics),
-        "cpu_throttled_pct": extract_cpu_throttled_pct(raw.metrics),
+        "cpu_throttled_pct": extract_cpu_throttled_pct(raw.metrics, end_of_window=end_of_window),
         "cpu_usage_ratio": extract_cpu_usage_ratio(raw.metrics),
         "p99_latency_delta": extract_p99_latency_delta(raw.traces, detected_at),
         "error_rate_delta": extract_error_rate_delta(raw.logs, detected_at, window_start, window_end),
