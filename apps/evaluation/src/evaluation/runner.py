@@ -29,7 +29,7 @@ from kubernetes import config as k8s_config
 from incidentgpt import diagnosis
 from psycopg.rows import dict_row
 
-from evaluation.experiments.catalog import SCRIPTED_INJECTORS, chaos_manifest
+from evaluation.experiments.catalog import SCRIPTED_INJECTORS, chaos_manifest, load_surge_job_manifest
 from evaluation.schemas import ExperimentDefinition, to_jsonable
 from evaluation.scoring import trial as trial_scoring
 
@@ -136,10 +136,12 @@ class LiveHarness:
             k8s_config.load_kube_config()
         self.core_v1 = k8s_client.CoreV1Api()
         self.apps_v1 = k8s_client.AppsV1Api()
+        self.batch_v1 = k8s_client.BatchV1Api()
         self.custom = k8s_client.CustomObjectsApi()
         self._last_fault_injected_at: datetime.datetime | None = None
         self._active_chaos_plural: str | None = None
         self._restore_deployment: dict[str, Any] | None = None
+        self._load_job: dict[str, str] | None = None
         self.config.trials_dir.mkdir(parents=True, exist_ok=True)
 
     # --- cluster helpers --------------------------------------------
@@ -169,6 +171,8 @@ class LiveHarness:
     def inject(self, name: str, experiment: ExperimentDefinition) -> dict[str, Any]:
         fault = experiment.fault
         if fault.injector in SCRIPTED_INJECTORS:
+            if fault.injector == "load_surge":
+                return self._inject_load_surge(name, fault)
             return self._inject_bad_image(fault)
 
         plural, manifest = chaos_manifest(name, fault)
@@ -272,7 +276,59 @@ class LiveHarness:
             "to_image": fault.parameters["image"],
         }
 
+    def _inject_load_surge(self, name: str, fault: Any) -> dict[str, Any]:
+        """Starts a traffic generator against the service, in the image the demo's own load generator runs.
+
+        Demand is the cause, so nothing in the service is changed and there is nothing to restore: cleanup
+        deletes the Job. The Job also stops itself at the end of the fault's duration, so a trial that dies
+        before its cleanup cannot leave the service throttled for every trial after it.
+        """
+        loadgen = self.apps_v1.read_namespaced_deployment(name="loadgen", namespace=fault.namespace)
+        image = loadgen.spec.template.spec.containers[0].image
+        manifest = load_surge_job_manifest(name, fault, image)
+        self.batch_v1.create_namespaced_job(namespace=fault.namespace, body=manifest)
+        self._load_job = {"namespace": fault.namespace, "name": name}
+        manifest["injection_status"] = self.wait_for_load_started(fault.namespace, name)
+        return manifest
+
+    def wait_for_load_started(self, namespace: str, name: str, timeout_seconds: float = 90) -> dict[str, Any]:
+        """Confirm the generator's pod is running. A Job the API server accepted says nothing about traffic: an
+        image that cannot start leaves a Job that exists and sends nothing, and the trial would then measure a
+        service nobody loaded -- 'not detected' and 'never injected' looking the same."""
+        deadline = time.monotonic() + timeout_seconds
+        phase = "Pending"
+        while time.monotonic() < deadline:
+            pods = self.core_v1.list_namespaced_pod(namespace, label_selector=f"job-name={name}").items
+            phases = [pod.status.phase for pod in pods]
+            if "Running" in phases:
+                return {"injected": True, "conditions": {"PodRunning": "True"}}
+            if phases:
+                phase = phases[0]
+            if phase in ("Failed", "Succeeded"):
+                break  # it ended before it ever ran; waiting cannot change that
+            time.sleep(2)
+
+        logger.error("load surge %s/%s never ran (last phase %s) -- this trial measures nothing", namespace, name, phase)
+        return {"injected": False, "conditions": {"PodRunning": "False", "Phase": phase}}
+
     def cleanup(self, name: str, namespace: str) -> None:
+        if self._load_job is not None:
+            job = self._load_job
+            self._load_job = None
+            try:
+                self.batch_v1.delete_namespaced_job(
+                    name=job["name"], namespace=job["namespace"], propagation_policy="Background"
+                )
+            except Exception:
+                # Loud, because a generator left running keeps the service throttled and every later trial
+                # then measures a service that is already under load.
+                logger.exception(
+                    "COULD NOT STOP the load surge %s/%s -- it keeps the service loaded and later trials are compromised",
+                    job["namespace"],
+                    job["name"],
+                )
+            return
+
         if self._restore_deployment is not None:
             restore = self._restore_deployment
             self._restore_deployment = None
