@@ -8,6 +8,7 @@ rather than splitting trials randomly.
 """
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from evaluation.schemas import ExperimentDefinition, FaultDefinition
@@ -164,11 +165,115 @@ CHAOS_INJECTORS = {
     "dns_partition": dns_partition_manifest,
 }
 
-# Applied by patching the Deployment rather than through Chaos Mesh: a
-# broken rollout is a change to desired state, not an injected runtime
-# fault, and routing it through Chaos Mesh would produce evidence no
-# real bad deploy leaves behind.
-SCRIPTED_INJECTORS = frozenset({"bad_image"})
+# Applied by the runner itself rather than through Chaos Mesh. `bad_image` patches the Deployment: a broken
+# rollout is a change to desired state, not an injected runtime fault, and routing it through Chaos Mesh would
+# produce evidence no real bad deploy leaves behind. `load_surge` starts a traffic generator: a fault that
+# comes from demand, not from something wrong inside the pod, which is what lets a remediation that adds
+# capacity actually remove it (see `_cpu_throttling_by_load`).
+SCRIPTED_INJECTORS = frozenset({"bad_image", "load_surge"})
+
+# What the traffic generator runs. A new client, and so a new connection, for every request, as the demo's own
+# `loadgen` does on purpose: a keep-alive connection stays on the pod it was opened to, so a replica added by a
+# fix would never receive any of the traffic and scaling out could not help. It stops by itself after SECONDS.
+# Calibrated on 2026-11-03 against a copy of `payment` with the same image and 250m limit: it reaches the rates
+# it is asked for (20 to 88 requests per second); more than about 90 from one process is bounded by Python's GIL.
+LOAD_SURGE_SCRIPT = r"""
+import os, time, threading, datetime, httpx
+url = os.environ["URL"]
+rate = float(os.environ["RATE"])
+threads = int(os.environ["THREADS"])
+seconds = float(os.environ["SECONDS"])
+ctx = httpx.create_ssl_context()
+per = threads / rate
+deadline = time.monotonic() + seconds
+counts = {"ok": 0, "fail": 0}
+lock = threading.Lock()
+
+def worker():
+    nxt = time.monotonic()
+    while time.monotonic() < deadline:
+        try:
+            httpx.post(url, timeout=10.0, verify=ctx)
+            key = "ok"
+        except Exception:
+            key = "fail"
+        with lock:
+            counts[key] += 1
+        nxt += per
+        wait = nxt - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S")
+
+print(f"load surge start={now()} target={rate:g}rps threads={threads} url={url}", flush=True)
+pool = [threading.Thread(target=worker) for _ in range(threads)]
+for thread in pool:
+    thread.start()
+for thread in pool:
+    thread.join()
+total = counts["ok"] + counts["fail"]
+print(f"load surge end={now()} ok={counts['ok']} fail={counts['fail']} achieved={total / seconds:.1f}rps", flush=True)
+"""
+
+# The load has to outlive the whole trial, not only detection: the incident opens after ~100 s, the AI answers
+# in ~30 s, a person approves, and verification then waits at least 180 s before it can run. If the load
+# stopped before the check, throttling would "recover" because demand ended, not because the fix worked.
+LOAD_SURGE_DURATION = "900s"
+# Where each service takes a request that costs it CPU. Only the services a load fault is defined for.
+LOAD_SURGE_PATHS = {"payment": "/charge"}
+
+
+def load_surge_job_manifest(name: str, fault: FaultDefinition, image: str) -> dict[str, Any]:
+    """The Job that sends `rps` requests per second to `fault.service` for the fault's duration.
+
+    `image` is the one the demo's own load generator runs (it has httpx), read from the cluster by the runner.
+    The Job stops itself (`activeDeadlineSeconds`) so a trial that dies before its cleanup cannot leave the
+    service throttled for every trial after it; the runner deletes it at the end of the trial as well.
+    """
+    rps = float(fault.parameters["rps"])
+    seconds = int(str(fault.parameters.get("duration", LOAD_SURGE_DURATION)).rstrip("s"))
+    port = int(fault.parameters.get("port", 8000))
+    path = fault.parameters.get("path", LOAD_SURGE_PATHS[fault.service])
+    labels = {"app": "load-surge", "incidentgpt/fault": name}
+    environment = {
+        "URL": f"http://{fault.service}:{port}{path}",
+        "RATE": f"{rps:g}",
+        "THREADS": str(max(8, math.ceil(rps / 3))),
+        "SECONDS": str(seconds),
+    }
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        "metadata": {"name": name, "namespace": fault.namespace, "labels": labels},
+        "spec": {
+            "backoffLimit": 0,
+            "activeDeadlineSeconds": seconds + 60,
+            "ttlSecondsAfterFinished": 900,
+            "template": {
+                "metadata": {"labels": labels},
+                "spec": {
+                    "restartPolicy": "Never",
+                    "containers": [
+                        {
+                            "name": "load",
+                            "image": image,
+                            "imagePullPolicy": "IfNotPresent",
+                            "command": ["python", "-u", "-c", LOAD_SURGE_SCRIPT],
+                            "env": [{"name": key, "value": value} for key, value in environment.items()],
+                            # Its own limit is generous on purpose: a generator that is itself throttled would
+                            # send less than it was asked to and make the fault weaker than its label says.
+                            "resources": {
+                                "requests": {"cpu": "100m", "memory": "64Mi"},
+                                "limits": {"cpu": "2000m", "memory": "256Mi"},
+                            },
+                        }
+                    ],
+                },
+            },
+        },
+    }
 
 
 def chaos_manifest(name: str, fault: FaultDefinition) -> tuple[str, dict[str, Any]]:
@@ -267,6 +372,11 @@ def _cpu_throttling(service: str, load: int) -> ExperimentDefinition:
     (`DemoHighRequestLatency`) never fired, because a throttled demo service still answers in under
     250 ms, so no incident opened. The correlation rules then tell CPU throttling from network
     latency by the throttled-periods ratio (`cpu_throttled_pct`), as before.
+
+    This fault is for DETECTION AND DIAGNOSIS ONLY. The stressor lives inside one pod, and the only action the
+    catalogue offers for cpu_throttling is `scale_replicas`, which leaves that pod where it is: the throttling
+    ends when the stressor's duration does, whatever anyone approves. Trial 5 (2026-11-03) showed it; a fix
+    cannot be verified against it. `_cpu_throttling_by_load` is the fault a remediation can really remove.
     """
     return ExperimentDefinition(
         experiment_id=f"cpu-throttling-{service}-{load}pct",
@@ -297,6 +407,43 @@ def _cpu_throttling(service: str, load: int) -> ExperimentDefinition:
 CPU_THROTTLING_PAYMENT_100 = _cpu_throttling("payment", 100)
 CPU_THROTTLING_PAYMENT_60 = _cpu_throttling("payment", 60)
 CPU_THROTTLING_INVENTORY_100 = _cpu_throttling("inventory", 100)
+
+
+def _cpu_throttling_by_load(service: str, rps: int) -> ExperimentDefinition:
+    """Traffic sent straight to `service` at `rps` requests per second, past what its 250m CPU limit serves.
+
+    The cause is demand, as in a real surge, so adding capacity removes it: the traffic is split across the
+    replicas, each carries less, and they stop being throttled while the load keeps running. Measured on
+    2026-11-03 against a copy of `payment` (same image and limits): one pod at 88 requests per second was
+    pinned at its limit and 58-100% throttled; after `scale_replicas` to 2 each pod used about 0.14 of a core
+    and was about 33% throttled, under the 0.5 bound verification uses, with the load still running.
+
+    The traffic goes to the service directly, not through `checkout`: a request costs `checkout` about three
+    times what it costs `payment`, so loading it through `checkout` would throttle `checkout` first.
+    """
+    return ExperimentDefinition(
+        experiment_id=f"cpu-throttling-load-{service}-{rps}rps",
+        description=(
+            f"{rps} requests per second sent straight to {service}, a new connection each, "
+            "past what its 250m CPU limit serves"
+        ),
+        fault=FaultDefinition(
+            category="cpu_throttling",
+            namespace="demo",
+            service=service,
+            parameters={"rps": rps, "duration": LOAD_SURGE_DURATION},
+            injector="load_surge",
+            taxonomy_status="known",
+            acceptable_labels=("cpu_throttling",),
+        ),
+        detection_timeout_seconds=DETECTION_TIMEOUT,
+    )
+
+
+# 80 requests per second: one payment pod throttles clearly (about 0.85 of periods, between the 60 rps
+# measurement of 0.6 and the 88 rps one of 1.0), and two pods split it to well under the 0.5 bound. Whether it
+# is a development or a held-out condition is decided at the threshold freeze, like the others.
+CPU_THROTTLING_LOAD_PAYMENT_80 = _cpu_throttling_by_load("payment", 80)
 
 DEPENDENCY_OUTAGE_INVENTORY = ExperimentDefinition(
     experiment_id="dependency-outage-inventory",
@@ -392,6 +539,7 @@ EXPERIMENTS: dict[str, ExperimentDefinition] = {
         CPU_THROTTLING_PAYMENT_100,
         CPU_THROTTLING_PAYMENT_60,
         CPU_THROTTLING_INVENTORY_100,
+        CPU_THROTTLING_LOAD_PAYMENT_80,
         DEPENDENCY_OUTAGE_INVENTORY,
         DEPENDENCY_OUTAGE_PAYMENT,
         FAILED_DEPLOYMENT_PAYMENT,
