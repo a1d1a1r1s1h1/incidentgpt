@@ -261,12 +261,12 @@ NETWORK_LATENCY_500MS = _network_latency("500ms")
 def _cpu_throttling(service: str, load: int) -> ExperimentDefinition:
     """A CPU stressor inside `service`'s container, throttled against its 250m limit.
 
-    There is no CPU alert. The incident opens through the p95 latency alert
-    (`DemoHighRequestLatency`, `failure_family: latency_degradation`) when the throttled service
-    slows down, and the correlation rules then tell CPU throttling from network latency by the
-    throttled-periods ratio (`cpu_throttled_pct`). So the fault has to outlive the two-minute
-    window that alert averages over, like the network faults do, and whether the stressor slows the
-    service enough to trip it is something the first live trials show, not something to assume.
+    The incident opens through `DemoContainerCpuThrottled` (`failure_family: cpu_throttling`, throttled
+    periods above 0.5 for 30 s; infra/observability/webhook-receiver/k8s). It had to be added: the
+    first live trial (2026-11-03) held payment at 99% throttled periods and the p95-latency alert
+    (`DemoHighRequestLatency`) never fired, because a throttled demo service still answers in under
+    250 ms, so no incident opened. The correlation rules then tell CPU throttling from network
+    latency by the throttled-periods ratio (`cpu_throttled_pct`), as before.
     """
     return ExperimentDefinition(
         experiment_id=f"cpu-throttling-{service}-{load}pct",
