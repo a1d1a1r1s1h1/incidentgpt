@@ -189,7 +189,32 @@ def _previous_revision_template(
     return previous_rev, ApiClient().sanitize_for_serialization(previous_rs.spec.template)
 
 
-def _apply_rollback_deployment(apps_v1: Any, namespace: str, target: str) -> dict[str, Any]:
+def _pods_being_replaced(apps_v1: Any, core_v1: Any, namespace: str, deployment: str) -> list[str]:
+    """The names of the deployment's pods right now, recorded before a rollback replaces them.
+
+    After a rollback the broken pods are removed, and while they go the watcher records their last updates, which
+    still say ImagePullBackOff. Verification counts start failures after the fix, so without these names it would
+    read the dying pods as a rollback that did not work. It leaves out only the ones that are gone by then.
+
+    Best effort: a failure here must never stop a rollback, so it returns an empty list (and does nothing when
+    there is no cluster client).
+    """
+    if core_v1 is None:
+        return []
+    try:
+        selector = apps_v1.read_namespaced_deployment(
+            name=deployment, namespace=namespace
+        ).spec.selector.match_labels or {}
+        if not selector:
+            return []
+        label_selector = ",".join(f"{key}={value}" for key, value in sorted(selector.items()))
+        pods = core_v1.list_namespaced_pod(namespace=namespace, label_selector=label_selector).items
+        return sorted(pod.metadata.name for pod in pods)
+    except Exception:
+        return []
+
+
+def _apply_rollback_deployment(apps_v1: Any, core_v1: Any, namespace: str, target: str) -> dict[str, Any]:
     found = _previous_revision_template(apps_v1, namespace, target)
     if found is None:
         return _outcome(
@@ -197,6 +222,7 @@ def _apply_rollback_deployment(apps_v1: Any, namespace: str, target: str) -> dic
             error="no previous revision to roll back to",
         )
     revision, template = found
+    replaced_pods = _pods_being_replaced(apps_v1, core_v1, namespace, target)
     body = {"spec": {"template": template}}
 
     try:
@@ -219,7 +245,8 @@ def _apply_rollback_deployment(apps_v1: Any, namespace: str, target: str) -> dic
 
     return _outcome(
         "rollback_deployment", target, namespace,
-        applied=True, dry_run_ok=True, detail={"rolled_back_to_revision": revision},
+        applied=True, dry_run_ok=True,
+        detail={"rolled_back_to_revision": revision, "replaced_pods": replaced_pods},
     )
 
 
@@ -238,7 +265,7 @@ def apply_action(apps_v1: Any, core_v1: Any, namespace: str, plan: dict[str, Any
     if action == "scale_replicas":
         return _apply_scale_replicas(apps_v1, namespace, target, plan.get("parameters") or {})
     if action == "rollback_deployment":
-        return _apply_rollback_deployment(apps_v1, namespace, target)
+        return _apply_rollback_deployment(apps_v1, core_v1, namespace, target)
 
     # Unreachable while RISK_LEVELS and this dispatch stay in sync;
     # explicit rather than falling through, so a future catalog
