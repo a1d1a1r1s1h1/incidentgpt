@@ -410,6 +410,25 @@ def reject_remediation(incident_id: str, actor: str = Form(...)) -> RedirectResp
     return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
 
 
+def _pods_that_are_gone(detail: dict[str, Any]) -> set[str]:
+    """Of the pods a fix replaced, the ones that no longer exist, to leave out of the "after the fix" evidence.
+
+    The execution record names them: `pod` for a restart, `replaced_pods` for a rollback. Only the ones that are
+    gone are left out. A replaced pod that is STILL there and still failing is real evidence that the fix did not
+    work. If the cluster cannot be listed, only a restart's pod is left out (what this did before rollbacks).
+    """
+    pod = detail.get("pod")
+    replaced = detail.get("replaced_pods")
+    recorded = {name for name in [pod, *(replaced if isinstance(replaced, list) else [])] if isinstance(name, str)}
+    if not recorded:
+        return set()
+    try:
+        existing = {item.metadata.name for item in core_v1().list_namespaced_pod(NAMESPACE).items}
+    except Exception:
+        return {pod} if isinstance(pod, str) else set()
+    return recorded - existing
+
+
 @router.post("/ui/incidents/{incident_id}/remediation/verify")
 def verify_remediation_route(incident_id: str) -> RedirectResponse:
     with db.get_connection() as conn:
@@ -447,9 +466,9 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
         # No lookback: the window must start at the fix. With the default 10 minutes, OOM kills (or throttling,
         # or start failures) from just BEFORE the fix were counted as after it, for good, because the window is
         # anchored to the fix and not to now. A normal run always has such events, so verification could not pass.
-        # The pod the fix removed is left out too: while it is deleted the watcher records its dying updates, whose
-        # status still says OOMKilled, and those would read as "not recovered" after every restart of that pod.
-        removed_pod = (execution_outcome.get("detail") or {}).get("pod")
+        # The pods the fix removed are left out too: while one is deleted the watcher records its dying updates, whose
+        # status still says OOMKilled (a restart) or ImagePullBackOff (a rollback), and those would read as "not
+        # recovered" after every such fix.
         _raw, post_summary, _pointers = context_builder.build_context(
             context_clients(),
             conn,
@@ -457,7 +476,7 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
             executed_at,
             now=now,
             lookback=datetime.timedelta(0),
-            exclude_pods={removed_pod} if removed_pod else (),
+            exclude_pods=_pods_that_are_gone(execution_outcome.get("detail") or {}),
         )
         post_alerts = triage.active_alerts(_prometheus_client(), NAMESPACE)
 

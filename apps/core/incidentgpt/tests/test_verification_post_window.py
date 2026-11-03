@@ -176,6 +176,102 @@ def test_a_new_pod_that_is_oom_killed_after_the_fix_still_fails_verification(scr
     assert verification_engine.SYMPTOM_RECOVERY["memory_exhaustion"](post) is False
 
 
+def _start_failure_row(conn, pod: str, at: datetime.datetime) -> None:
+    state = {"container_statuses": [{"name": "payment", "ready": False, "waiting_reason": "ImagePullBackOff"}]}
+    conn.execute(
+        """
+        INSERT INTO k8s_resource_events
+            ("timestamp", resource_kind, namespace, resource_name, resource_uid, event_type, reason, observed_state)
+        VALUES (%s, 'Pod', 'demo', %s, %s, 'MODIFIED', NULL, %s)
+        """,
+        (at, pod, f"uid-{pod}-{at.timestamp()}", json.dumps(state)),
+    )
+    conn.commit()
+
+
+@pytest.mark.db
+def test_a_removed_pods_dying_pull_failure_does_not_count_against_a_rollback(scratch_db):
+    """A rollback removes the broken pod, whose last updates still say ImagePullBackOff."""
+    _start_failure_row(scratch_db, "payment-old", EXECUTED + datetime.timedelta(seconds=3))
+    scope = {**SCOPE, "services": ["payment"]}
+
+    _r, post, _p = builder.build_context(
+        CLIENTS, scratch_db, scope, EXECUTED, now=NOW, lookback=datetime.timedelta(0), exclude_pods={"payment-old"}
+    )
+
+    assert feature_value(post, "container_start_failures") == 0
+    assert verification_engine.SYMPTOM_RECOVERY["failed_deployment"](post) is True
+
+
+@pytest.mark.db
+def test_a_pod_that_is_still_failing_to_start_after_a_rollback_still_fails_verification(scratch_db):
+    """The exclusion is only for pods that are gone: a broken pod that is still there is real evidence."""
+    _start_failure_row(scratch_db, "payment-old", EXECUTED + datetime.timedelta(minutes=2))
+
+    _r, post, _p = builder.build_context(CLIENTS, scratch_db, SCOPE, EXECUTED, now=NOW, lookback=datetime.timedelta(0))
+
+    assert feature_value(post, "container_start_failures") == 1
+    assert verification_engine.SYMPTOM_RECOVERY["failed_deployment"](post) is False
+
+
+class _ClusterPods:
+    """The cluster at verification time: these pods exist."""
+
+    def __init__(self, *names: str, fails: bool = False) -> None:
+        self._names, self._fails = names, fails
+
+    def list_namespaced_pod(self, namespace: str, **kwargs: Any) -> Any:
+        if self._fails:
+            raise RuntimeError("cluster unreachable")
+        return _Pods(*self._names)
+
+
+def _verify_and_see_exclusions(monkeypatch, detail: dict[str, Any], cluster: _ClusterPods) -> set[str]:
+    monkeypatch.delenv(window.ENV_VAR, raising=False)
+    seen: dict[str, Any] = {}
+
+    def fake_build_context(clients, conn, scope, detected_at, now=None, lookback=builder.LOOKBACK, exclude_pods=()):
+        seen["exclude_pods"] = set(exclude_pods)
+        return None, {}, None
+
+    at = datetime.datetime.now(UTC) - datetime.timedelta(seconds=400)
+    outcome = {
+        "approval": {"decision": "approved", "actor_id": "ops"},
+        "execution": {"applied": True, "executed_at": at.isoformat(), "detail": detail},
+        "pre_alerts": [],
+    }
+    _patch_console(monkeypatch, _ai_incident(remediation_outcome=outcome))
+    monkeypatch.setattr(verification_engine, "verify_remediation", lambda *a, **k: {"remediation_verified": True})
+    monkeypatch.setattr(remediation_repository, "record_verification", lambda *a, **k: None)
+    monkeypatch.setattr(ui.context_builder, "build_context", fake_build_context)
+    monkeypatch.setattr(ui, "context_clients", lambda: None)
+    monkeypatch.setattr(ui, "core_v1", lambda: cluster)
+    monkeypatch.setattr(ui, "_prometheus_client", lambda: None)
+    monkeypatch.setattr(ui.triage, "active_alerts", lambda *a, **k: [])
+    ui.verify_remediation_route("abc-123")
+    return seen["exclude_pods"]
+
+
+def test_only_the_replaced_pods_that_are_gone_are_left_out_of_the_after_evidence(monkeypatch):
+    detail = {"rolled_back_to_revision": "2", "replaced_pods": ["payment-bad-xyz", "payment-good-abc"]}
+
+    excluded = _verify_and_see_exclusions(monkeypatch, detail, _ClusterPods("payment-good-abc"))
+
+    assert excluded == {"payment-bad-xyz"}  # the broken pod is gone; the one still running is still watched
+
+
+def test_a_replaced_pod_that_is_still_there_stays_in_the_evidence(monkeypatch):
+    detail = {"replaced_pods": ["payment-bad-xyz"]}
+
+    assert _verify_and_see_exclusions(monkeypatch, detail, _ClusterPods("payment-bad-xyz")) == set()
+
+
+def test_when_the_cluster_cannot_be_listed_only_the_restarted_pod_is_left_out(monkeypatch):
+    detail = {"pod": "payment-old", "replaced_pods": ["payment-bad-xyz"]}
+
+    assert _verify_and_see_exclusions(monkeypatch, detail, _ClusterPods(fails=True)) == {"payment-old"}
+
+
 def test_the_verify_route_asks_for_a_window_that_starts_at_the_fix(monkeypatch):
     monkeypatch.delenv(window.ENV_VAR, raising=False)
     seen: dict[str, Any] = {}
@@ -205,6 +301,7 @@ def test_the_verify_route_asks_for_a_window_that_starts_at_the_fix(monkeypatch):
     monkeypatch.setattr(remediation_repository, "record_verification", lambda *a, **k: None)
     monkeypatch.setattr(ui.context_builder, "build_context", fake_build_context)
     monkeypatch.setattr(ui, "context_clients", lambda: None)
+    monkeypatch.setattr(ui, "core_v1", lambda: _ClusterPods("payment-new"))
     monkeypatch.setattr(ui, "_prometheus_client", lambda: None)
     monkeypatch.setattr(ui.triage, "active_alerts", lambda *a, **k: [])
 

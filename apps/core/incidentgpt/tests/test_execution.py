@@ -289,6 +289,44 @@ def test_rollback_deployment_patches_to_the_previous_revisions_template():
     assert real_call[1]["body"]["spec"]["template"]["spec"]["containers"][0]["image"] == "checkout:good"
 
 
+def test_rollback_records_the_pods_it_is_replacing_so_verification_can_leave_them_out():
+    """After a rollback the broken pods are removed and their dying updates still say ImagePullBackOff. The
+    execution record names them, so Verification can leave out the ones that are gone (see the verify route)."""
+    replicasets = [
+        _ReplicaSet("payment-bad", revision="3", image="payment:bad"),
+        _ReplicaSet("payment-good", revision="2", image="payment:good"),
+    ]
+    apps_v1 = FakeAppsV1(replicasets=replicasets, selector={"app": "payment"})
+    core_v1 = FakeCoreV1(pods=("payment-bad-xyz", "payment-good-abc"), terminating=("payment-old-def",))
+
+    result = execution.apply_action(apps_v1, core_v1, "demo", _plan("rollback_deployment", "payment"))
+
+    assert result["applied"] is True
+    assert result["detail"]["rolled_back_to_revision"] == "2"
+    assert result["detail"]["replaced_pods"] == ["payment-bad-xyz", "payment-good-abc", "payment-old-def"]
+    listed = next(kwargs for name, kwargs in core_v1.log.calls if name == "list_namespaced_pod")
+    assert listed["label_selector"] == "app=payment"
+
+
+def test_rollback_still_applies_when_the_pods_cannot_be_listed():
+    """Bookkeeping must never stop a rollback."""
+
+    class BrokenCore(FakeCoreV1):
+        def list_namespaced_pod(self, namespace, label_selector=None):
+            raise ApiException(status=500, reason="boom")
+
+    replicasets = [
+        _ReplicaSet("payment-bad", revision="3", image="payment:bad"),
+        _ReplicaSet("payment-good", revision="2", image="payment:good"),
+    ]
+    result = execution.apply_action(
+        FakeAppsV1(replicasets=replicasets), BrokenCore(), "demo", _plan("rollback_deployment", "payment")
+    )
+
+    assert result["applied"] is True
+    assert result["detail"]["replaced_pods"] == []
+
+
 def test_rollback_sends_the_template_as_json_the_api_accepts_not_as_python_field_names():
     """Regression: the patch body used `template.to_dict()`, which has Python-style names (`env_from`,
     `image_pull_policy`) and nulls. A real API server answered 500 to that, so rollback never applied.
