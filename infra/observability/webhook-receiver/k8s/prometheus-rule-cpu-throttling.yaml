@@ -1,0 +1,50 @@
+# Detection for CPU throttling.
+#
+# Throttling leaves no pod-status trace (the pod stays Ready, the container never restarts) and, on this demo, it
+# does not slow requests enough to trip DemoHighRequestLatency either: a trial on 2026-11-03 held payment at 99%
+# throttled periods (using 0.20 of its 0.25-core limit) and p95 latency never reached 250 ms, so no incident ever
+# opened. Without this rule a CPU-throttling incident could only be found by a person looking at a dashboard.
+#
+# `failure_family` names the *observation*, as in the other rules: "this container is being throttled". It does not
+# commit to a cause; the correlation stage still has to tell CPU throttling from a slow dependency or a deployment.
+#
+# The 0.5 bound is the project's own line between routine, limit-induced throttling and an actual root cause (the
+# correlation rules' bound, and the bound verification treats as recovered): one number, not a second one. At
+# baseline every demo pod throttles at 0.0, so this does not fire without a fault.
+#
+# Alertmanager needs no change: its route already takes any alert in `demo` that carries a `failure_family`, and the
+# detector reads the `pod` label as the workload of a pod-level alert, so the alert is grouped by pod.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-cpu-throttling
+  namespace: monitoring
+  labels:
+    release: kps
+spec:
+  groups:
+    - name: demo-cpu-throttling
+      rules:
+        - alert: DemoContainerCpuThrottled
+          # Fraction of CFS periods in which the container was throttled, over a minute. clamp_min keeps an idle
+          # container (no periods) at 0 instead of dividing by zero.
+          expr: |
+            (
+              sum by (namespace, pod, container) (
+                rate(container_cpu_cfs_throttled_periods_total{namespace="demo", container!="", container!="POD"}[1m])
+              )
+              /
+              clamp_min(
+                sum by (namespace, pod, container) (
+                  rate(container_cpu_cfs_periods_total{namespace="demo", container!="", container!="POD"}[1m])
+                ),
+                0.001
+              )
+            ) > 0.5
+          for: 30s
+          labels:
+            severity: warning
+            failure_family: cpu_throttling
+          annotations:
+            summary: "Container {{ $labels.container }} in pod {{ $labels.pod }} is being CPU-throttled"
+            description: "{{ $value | humanizePercentage }} of CFS periods were throttled for {{ $labels.namespace }}/{{ $labels.pod }}/{{ $labels.container }}"
