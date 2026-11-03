@@ -230,6 +230,7 @@ def build_context(
     now: datetime.datetime | None = None,
     lookback: datetime.timedelta = LOOKBACK,
     exclude_pods: Collection[str] = (),
+    end_of_window: bool = False,
 ) -> tuple[RawEvidence, dict[str, Any], dict[str, Any]]:
     """Returns (raw_evidence, evidence_summary, evidence_pointers).
 
@@ -240,6 +241,10 @@ def build_context(
     `exclude_pods` leaves pods out of the evidence. Verification names the pod the remediation removed: while it
     is being deleted the watcher records its dying updates, whose status still says `OOMKilled`. They describe
     its death, not a new kill, and would otherwise read as "not recovered" after every restart of that pod.
+
+    `end_of_window` reads the throttled share where each pod ended up instead of its peak. Verification sets it:
+    a replica added by the fix has a startup burst that is not the fault, and the question after a fix is
+    whether the throttling stopped, not whether it was ever high.
     """
     namespace = scope.get("namespace") or "default"
     window_end = now or datetime.datetime.now(datetime.timezone.utc)
@@ -261,5 +266,6 @@ def build_context(
         window_end,
         downstream_pods=pods["downstream"],
         workload=scope.get("deployment"),
+        end_of_window=end_of_window,
     )
     return raw, summary, pointers

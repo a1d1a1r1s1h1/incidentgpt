@@ -184,6 +184,18 @@ def get_incident(conn: psycopg.Connection, incident_id: str) -> dict[str, Any] |
         return cursor.fetchone()
 
 
+def lock_incident(conn: psycopg.Connection, incident_id: str) -> bool:
+    """Holds the incident's row until the caller commits or rolls back. Returns whether the incident exists.
+
+    Approving, rejecting and verifying each act on the incident's state AND leave something that cannot be
+    undone (a change to the cluster, an immutable case). A double click sends the request twice, and without a
+    lock both read "nothing decided yet" before either writes. Taking this first makes the second request wait
+    for the first to commit, and then read what it recorded."""
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT 1 FROM incidents WHERE incident_id = %s FOR UPDATE", (incident_id,))
+        return cursor.fetchone() is not None
+
+
 def incident_exists(conn: psycopg.Connection, incident_id: str) -> bool:
     with conn.cursor() as cursor:
         cursor.execute("SELECT 1 FROM incidents WHERE incident_id = %s", (incident_id,))

@@ -230,7 +230,9 @@ def _verify_and_see_exclusions(monkeypatch, detail: dict[str, Any], cluster: _Cl
     monkeypatch.delenv(window.ENV_VAR, raising=False)
     seen: dict[str, Any] = {}
 
-    def fake_build_context(clients, conn, scope, detected_at, now=None, lookback=builder.LOOKBACK, exclude_pods=()):
+    def fake_build_context(
+        clients, conn, scope, detected_at, now=None, lookback=builder.LOOKBACK, exclude_pods=(), end_of_window=False
+    ):
         seen["exclude_pods"] = set(exclude_pods)
         return None, {}, None
 
@@ -277,11 +279,12 @@ def test_the_verify_route_asks_for_a_window_that_starts_at_the_fix(monkeypatch):
     seen: dict[str, Any] = {}
 
     def fake_build_context(
-        clients, conn, scope, detected_at, now=None, lookback=builder.LOOKBACK, exclude_pods=()
+        clients, conn, scope, detected_at, now=None, lookback=builder.LOOKBACK, exclude_pods=(), end_of_window=False
     ):
         seen["detected_at"] = detected_at
         seen["lookback"] = lookback
         seen["exclude_pods"] = set(exclude_pods)
+        seen["end_of_window"] = end_of_window
         return None, {}, None
 
     at = datetime.datetime.now(UTC) - datetime.timedelta(seconds=400)
@@ -310,3 +313,4 @@ def test_the_verify_route_asks_for_a_window_that_starts_at_the_fix(monkeypatch):
     assert seen["detected_at"] == at
     assert seen["lookback"] == datetime.timedelta(0)
     assert seen["exclude_pods"] == {"payment-old"}  # the pod the restart removed
+    assert seen["end_of_window"] is True  # where each pod ended up, not a startup burst's peak

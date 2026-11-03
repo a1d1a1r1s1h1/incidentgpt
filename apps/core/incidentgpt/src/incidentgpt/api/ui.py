@@ -369,13 +369,30 @@ def _remediation_section(incident: dict[str, Any], plan: dict[str, Any], policy_
     return f"<h2>Remediation</h2>{plan_html}{execution_html}{verify_html}"
 
 
+def _refuse_if_decided(incident: dict[str, Any]) -> None:
+    """A decision is made once. The page only offers Approve and Reject while there is none, and this makes the
+    routes hold to the same rule: a double click, a reload or a stale tab would otherwise run the action on the
+    cluster again, or record a second rejection, and the incident's case is immutable."""
+    approval = (incident.get("remediation_outcome") or {}).get("approval")
+    if approval is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"this incident was already {approval.get('decision')} by {approval.get('actor_id') or 'someone'}; "
+            "a decision is recorded once",
+        )
+
+
 @router.post("/ui/incidents/{incident_id}/remediation/approve")
 def approve_remediation(incident_id: str, actor: str = Form(...)) -> RedirectResponse:
     actor = actor.strip() or "unknown"
     with db.get_connection() as conn:
+        # First, and held until the commit: a second request for the same incident waits here, then sees the
+        # decision the first one recorded and is refused, instead of acting on the same stale state.
+        repository.lock_incident(conn, incident_id)
         incident = repository.get_incident(conn, incident_id)
         if incident is None:
             raise HTTPException(status_code=404, detail="incident not found")
+        _refuse_if_decided(incident)
 
         plan, policy_decision, _attempts = _plan_and_policy(conn, incident)
         if not plan.get("action"):
@@ -400,9 +417,11 @@ def approve_remediation(incident_id: str, actor: str = Form(...)) -> RedirectRes
 def reject_remediation(incident_id: str, actor: str = Form(...)) -> RedirectResponse:
     actor = actor.strip() or "unknown"
     with db.get_connection() as conn:
+        repository.lock_incident(conn, incident_id)
         incident = repository.get_incident(conn, incident_id)
         if incident is None:
             raise HTTPException(status_code=404, detail="incident not found")
+        _refuse_if_decided(incident)
 
         plan, policy_decision, _attempts = _plan_and_policy(conn, incident)
         remediation_repository.record_rejection(conn, incident_id, actor, plan, policy_decision)
@@ -432,6 +451,7 @@ def _pods_that_are_gone(detail: dict[str, Any]) -> set[str]:
 @router.post("/ui/incidents/{incident_id}/remediation/verify")
 def verify_remediation_route(incident_id: str) -> RedirectResponse:
     with db.get_connection() as conn:
+        repository.lock_incident(conn, incident_id)
         incident = repository.get_incident(conn, incident_id)
         if incident is None:
             raise HTTPException(status_code=404, detail="incident not found")
@@ -440,6 +460,12 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
         execution_outcome = outcome.get("execution")
         if not execution_outcome or not execution_outcome.get("applied"):
             raise HTTPException(status_code=409, detail="nothing has been successfully executed yet")
+        # The page stops offering Verify once there is a verdict. Without this, a double click recorded two
+        # verdicts 409 ms apart, and each one is a permanent case.
+        if outcome.get("verification") is not None:
+            raise HTTPException(
+                status_code=409, detail="this fix was already verified; a recorded verdict cannot be redone"
+            )
 
         scope = incident.get("scope") or {}
         category = effective.from_incident(incident).category
@@ -477,6 +503,9 @@ def verify_remediation_route(incident_id: str) -> RedirectResponse:
             now=now,
             lookback=datetime.timedelta(0),
             exclude_pods=_pods_that_are_gone(execution_outcome.get("detail") or {}),
+            # Where each pod ended up, not its peak: a replica a fix adds has a startup burst of CPU that is not
+            # the fault, and one throttled sample from it failed a check whose stressed pod had long recovered.
+            end_of_window=True,
         )
         post_alerts = triage.active_alerts(_prometheus_client(), NAMESPACE)
 
