@@ -1,4 +1,10 @@
-from watcher import trigger
+import datetime
+import json
+
+import pytest
+from watcher import mapping, trigger
+
+UTC = datetime.timezone.utc
 
 
 def test_failure_family_for_known_reason():
@@ -23,3 +29,104 @@ def test_workload_for_event_row_uses_involved_object_name():
         "observed_state": {"involved_object": {"kind": "Pod", "name": "payment-865f4b4b45-2xlmw"}},
     }
     assert trigger._workload_for_row(row) == "payment-865f4b4b45-2xlmw"
+
+
+# --- an old termination is not a new failure ----------------------------------------------------------
+#
+# A pod keeps `lastState.terminated` (reason OOMKilled included) for as long as it lives, so every later update
+# of that pod -- including the updates Kubernetes sends while a remediation deletes it -- still reads
+# OOMKilled. On 12 Nov 2026 restart_pod deleted a pod that had been OOM-killed 27 minutes earlier, and the
+# Watcher reported the old kill again: a second incident for a pod that was already being fixed.
+
+
+def _pod(*, terminated=None, waiting=None):
+    return {
+        "metadata": {"namespace": "demo", "name": "payment-abc", "uid": "uid-1", "resource_version": "100"},
+        "status": {
+            "container_statuses": [
+                {
+                    "name": "payment",
+                    "ready": False,
+                    "restart_count": 1,
+                    "state": {"waiting": waiting},
+                    "last_state": {"terminated": terminated},
+                }
+            ]
+        },
+    }
+
+
+def _oom(seconds_ago):
+    """An OOM kill that finished `seconds_ago` seconds before now (None: the cluster gave no finish time)."""
+    terminated = {"reason": "OOMKilled", "exit_code": 137}
+    if seconds_ago is not None:
+        terminated["finished_at"] = datetime.datetime.now(UTC) - datetime.timedelta(seconds=seconds_ago)
+    return terminated
+
+
+class _Posts:
+    """What would have been sent to Core."""
+
+    def __init__(self, monkeypatch):
+        self.sent: list[dict] = []
+        monkeypatch.setattr(trigger.httpx, "post", lambda url, json=None, timeout=None: self.sent.append(json))
+
+
+def test_a_termination_from_long_ago_does_not_open_an_incident(monkeypatch):
+    posts = _Posts(monkeypatch)
+    row = mapping.pod_to_row("MODIFIED", _pod(terminated=_oom(seconds_ago=27 * 60)))
+
+    trigger.maybe_send_trigger(row)
+
+    assert posts.sent == []
+
+
+def test_an_oom_kill_that_just_happened_opens_an_incident(monkeypatch):
+    posts = _Posts(monkeypatch)
+    row = mapping.pod_to_row("MODIFIED", _pod(terminated=_oom(seconds_ago=3)))
+
+    trigger.maybe_send_trigger(row)
+
+    assert [p["failure_family"] for p in posts.sent] == ["memory_exhaustion"]
+    assert posts.sent[0]["workload"] == "payment-abc"
+
+
+def test_an_oom_kill_with_no_finish_time_still_opens_an_incident(monkeypatch):
+    # Not being able to tell how old it is must not hide a real failure: keep reporting, as before.
+    posts = _Posts(monkeypatch)
+    row = mapping.pod_to_row("MODIFIED", _pod(terminated=_oom(seconds_ago=None)))
+
+    trigger.maybe_send_trigger(row)
+
+    assert len(posts.sent) == 1
+
+
+@pytest.mark.parametrize("seconds_ago, reported", [(100, True), (119, True), (121, False), (600, False)])
+def test_a_termination_counts_as_new_for_two_minutes(monkeypatch, seconds_ago, reported):
+    posts = _Posts(monkeypatch)
+    row = mapping.pod_to_row("MODIFIED", _pod(terminated=_oom(seconds_ago=seconds_ago)))
+
+    trigger.maybe_send_trigger(row)
+
+    assert (len(posts.sent) == 1) is reported
+
+
+def test_a_waiting_reason_is_not_judged_by_an_old_termination(monkeypatch):
+    # ImagePullBackOff is a state the pod is in right now, not an event in the past: always reported.
+    posts = _Posts(monkeypatch)
+    row = mapping.pod_to_row("MODIFIED", _pod(waiting={"reason": "ImagePullBackOff", "message": "x"}))
+
+    trigger.maybe_send_trigger(row)
+
+    assert [p["failure_family"] for p in posts.sent] == ["failed_deployment"]
+
+
+def test_the_row_records_when_the_termination_finished_in_a_form_the_database_accepts():
+    finished = datetime.datetime(2026, 11, 12, 22, 1, 39, tzinfo=UTC)
+    terminated = {"reason": "OOMKilled", "exit_code": 137, "finished_at": finished}
+
+    row = mapping.pod_to_row("MODIFIED", _pod(terminated=terminated))
+
+    state = row["observed_state"]["container_statuses"][0]
+    assert state["last_terminated_finished_at"] == "2026-11-12T22:01:39+00:00"
+    json.dumps(row["observed_state"])  # the column is jsonb: a datetime object would not serialize

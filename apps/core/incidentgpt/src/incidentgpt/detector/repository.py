@@ -20,6 +20,35 @@ def find_open_incident_by_fingerprint(conn: psycopg.Connection, fingerprint: str
     return row[0] if row else None
 
 
+# How long a trigger waits for a decision (approve, reject, verify) that is holding an incident's row. The
+# Watcher gives up on its request after 5 s, so this must stay below that.
+TRIGGER_LOCK_TIMEOUT_MS = 3000
+
+
+def find_remediated_incident(
+    conn: psycopg.Connection, namespace: str, workload: str, failure_family: str
+) -> uuid.UUID | None:
+    """The incident for this pod and failure whose fix has been executed and awaits verification, if any.
+
+    The fingerprint is `namespace:workload:family:minute`, so the incident is found by its prefix (an exact
+    prefix match: `starts_with`, not LIKE, because `_` in a failure family is a LIKE wildcard).
+
+    An approval is still `open` while its request runs, and the cluster action happens inside that request,
+    before it commits; the pod delete of a restart is what produces the stray trigger. So the rows are read
+    with a share lock: that waits for an approval in flight to commit and then reads the status it recorded.
+    The wait is bounded (`LockNotAvailable` after TRIGGER_LOCK_TIMEOUT_MS; the caller carries on without it).
+    """
+    prefix = f"{namespace}:{workload}:{failure_family}:"
+    conn.execute("SELECT set_config('lock_timeout', %s, true)", (f"{TRIGGER_LOCK_TIMEOUT_MS}ms",))
+    rows = conn.execute(
+        "SELECT incident_id, status FROM incidents "
+        "WHERE starts_with(fingerprint, %s) AND status IN ('open', 'remediated') "
+        "ORDER BY detected_at DESC FOR SHARE",
+        (prefix,),
+    ).fetchall()
+    return next((incident_id for incident_id, status in rows if status == "remediated"), None)
+
+
 def create_incident(
     conn: psycopg.Connection, fingerprint: str, detected_at: datetime.datetime
 ) -> uuid.UUID:
