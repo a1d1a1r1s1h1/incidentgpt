@@ -71,7 +71,8 @@ with zero instances, a load balancer, a virtual network and a network
 security group -- no VM, disk or public IP, so effectively no charge.
 
 ```bash
-# Before a demo / grading session (takes a few minutes; start was not yet exercised):
+# Before a demo / grading session (took about 5 minutes on 2026-11-12; the VMs are
+# recreated, so the nodes come back Ready with new names):
 az aks start --resource-group incidentgpt-rg --name incidentgpt-aks
 
 # After:
