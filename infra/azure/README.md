@@ -41,8 +41,13 @@ subscription before applying anything:
   at all -- Azure Retail Prices API confirms the real available,
   cheapest-adequate size there is `Standard_B2als_v2` (2 vCPU / 4GB,
   AMD, $0.0376/hr), and that size's availability zone 2 is
-  `NotAvailableForSubscription` here, so the node pool is pinned to
-  zones 1 and 3 explicitly.
+  `NotAvailableForSubscription` here, so the node pool was first pinned
+  to zones 1 and 3 explicitly.
+- Pinning zones 1 and 3 then failed at `apply` time on 2026-11-12 with
+  `ZonalAllocationFailed` (Azure had no `Standard_B2als_v2` capacity in
+  those zones). Nothing was billed (no VM was ever allocated); the empty
+  failed cluster was deleted and re-created with `node_zones = null`, i.e.
+  not zonal, which is now the default in `main.tf`.
 
 Running 24/7, verified against real pricing (not list price
 estimates):
@@ -52,28 +57,40 @@ estimates):
 - Managed OS disks (2x, default size): a few dollars/month
 - One `LoadBalancer` Service for ingress (one shared public IP, not one per service): ~$3-4/month
 
-**The node pool is meant to be scaled to 0 between demo and grading
-sessions** -- that is the actual lever that makes the credit last,
-since Azure bills compute-hours, not calendar time existing. At even a
-couple of hours a day of actual use, the real monthly cost is a small
-fraction of the 24/7 figure above. Scaling to 0 does not delete the
-cluster, Postgres data (it's in Supabase, not in-cluster), or anything
-else; it just stops paying for VMs until you scale back up.
+**The cluster is meant to be STOPPED between demo and grading sessions**
+-- that is the actual lever that makes the credit last, since Azure
+bills compute-hours, not calendar time existing. At even a couple of
+hours a day of actual use, the real monthly cost is a small fraction of
+the 24/7 figure above. (An earlier version of this README said to scale
+the node pool to 0. That does not work: the default node pool is a
+*system* pool, and AKS requires a system pool to keep at least one
+node.) `az aks stop` powers the VMs off without deleting the cluster or
+its configuration; on 2026-11-12 a stopped cluster showed
+`powerState: Stopped`, and the node resource group held only a scale set
+with zero instances, a load balancer, a virtual network and a network
+security group -- no VM, disk or public IP, so effectively no charge.
 
 ```bash
-# Before a demo / grading session:
-az aks nodepool scale --resource-group incidentgpt-rg --cluster-name incidentgpt-aks --name default --node-count 2
+# Before a demo / grading session (took about 5 minutes on 2026-11-12; the VMs are
+# recreated, so the nodes come back Ready with new names):
+az aks start --resource-group incidentgpt-rg --name incidentgpt-aks
 
 # After:
-az aks nodepool scale --resource-group incidentgpt-rg --cluster-name incidentgpt-aks --name default --node-count 0
+az aks stop --resource-group incidentgpt-rg --name incidentgpt-aks
 ```
+
+Pods are rescheduled when the cluster starts again, so keep anything
+that must survive in a PersistentVolume or an external database, not on
+a node.
 
 If `Standard_B2als_v2`'s 4GB/node proves too tight once Chaos Mesh and
 the full demo app are actually scheduled (AKS system pods alone have
 real overhead), the fallback is `Standard_B2as_v2` (2 vCPU / 8GB AMD,
-$0.0752/hr, ~$109.80/month at 2 nodes) -- change `node_vm_size` in
-`main.tf` and re-apply; Terraform will replace the node pool, not the
-whole cluster.
+$0.0752/hr, ~$109.80/month at 2 nodes) -- change `node_vm_size` and
+re-apply. `terraform plan` shows that change as an in-place update of
+the cluster (checked 2026-11-12, not applied); the azurerm provider may
+ask for `temporary_name_for_rotation` on the default node pool when it
+rotates the pool.
 
 ## Build order
 
@@ -84,14 +101,25 @@ whole cluster.
    `Standard_B1ms` isn't offered in `westus3` at all
    (`Standard_B2als_v2` is used instead, verified against the Azure
    Retail Prices API).
-2. ⬜ `terraform apply` -- this is the step that starts costing money.
-   **Not run yet** -- waiting until the rest of this list is ready, so
-   the billable cluster doesn't sit idle while everything else gets
-   wired up.
-3. ⬜ `az aks get-credentials ...` (printed as a Terraform output) to
-   get a kubeconfig context for the new cluster, alongside the
-   existing local one -- `kubectl config get-contexts` to switch
-   between them. (Blocked on step 2.)
+2. ✅ `terraform apply` -- run on 2026-11-12 (the step that starts
+   costing money). The first attempt failed with `ZonalAllocationFailed`
+   (see above); the second, with zones unset, created
+   `incidentgpt-rg` + `incidentgpt-aks` in about 6 minutes: Kubernetes
+   1.36, 2 nodes Ready, all system pods Running. Nothing is deployed on
+   it yet, and it was **stopped** straight afterwards (`az aks stop`) so
+   it doesn't bill while idle. Keep the Terraform state somewhere safe
+   and outside the repo (it is gitignored here): without it you cannot
+   `terraform destroy`. The 2026-11-12 run used a separate folder,
+   `Z:\incidentgpt-workspace\azure-deploy`, holding a copy of `main.tf`
+   and its lock file, so that no repo checkout ever owns the state.
+3. ✅ Credentials: `az aks get-credentials ...` (printed as a Terraform
+   output). Write them to their own file with `--file <path>` and point
+   `KUBECONFIG` at it for one command at a time. Without `--file` the
+   command merges into `~/.kube/config` **and switches the current
+   context to the cloud cluster**, which would silently redirect every
+   plain `kubectl` (and the local console's port-forwards) away from the
+   kind cluster the backend runs on. The file holds cluster-admin
+   credentials: never commit or share it.
 4. ✅ Chaos Mesh Helm values prepared (`chaos-mesh-values.yaml` in this
    directory) -- same chart as `infra/kubernetes`'s local install, with
    AKS-specific reasoning about the containerd socket path and why the

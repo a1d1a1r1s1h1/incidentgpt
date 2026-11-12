@@ -7,9 +7,10 @@
 #
 # Sized for a capstone's "Azure for Students" credit, not production:
 # free-tier control plane (no SLA) and B-series burstable nodes. The
-# node pool is meant to be scaled to 0 between demo/grading sessions --
-# see infra/azure/README.md -- since compute-hours, not calendar time,
-# is what spends the credit.
+# cluster is meant to be STOPPED between demo/grading sessions
+# (`az aks stop`, see infra/azure/README.md) -- a system node pool cannot
+# be scaled to 0 -- since compute-hours, not calendar time, is what
+# spends the credit.
 
 terraform {
   required_version = ">= 1.5"
@@ -34,7 +35,7 @@ variable "location" {
 variable "node_count" {
   type        = number
   default     = 2
-  description = "2 is the minimum that keeps the Pod -> Node topology story meaningful; 0 parks the cluster between sessions without deleting it."
+  description = "2 is the minimum that keeps the Pod -> Node topology story meaningful. Do not set 0: the default node pool is a system pool, which AKS requires to have at least one node. Park the cluster between sessions with `az aks stop` instead."
 }
 
 variable "node_vm_size" {
@@ -45,8 +46,8 @@ variable "node_vm_size" {
 
 variable "node_zones" {
   type        = list(string)
-  default     = ["1", "3"]
-  description = "Zone 2 is NotAvailableForSubscription for every B-series v2 size checked in westus3 -- pinned away from it explicitly rather than letting AKS pick and fail at apply time."
+  default     = null
+  description = "null = not zonal: Azure places the nodes wherever it has capacity. Zone 2 is NotAvailableForSubscription for every B-series v2 size checked in westus3, so pinning [\"1\", \"3\"] was the original plan, but on 2026-11-12 that failed at apply time with ZonalAllocationFailed (no Standard_B2als_v2 capacity in the pinned zones). Pin zones again only if you need zone spread and have checked capacity."
 }
 
 resource "azurerm_resource_group" "incidentgpt" {
@@ -61,14 +62,24 @@ resource "azurerm_kubernetes_cluster" "incidentgpt" {
   dns_prefix          = "incidentgpt"
   sku_tier            = "Free" # no SLA -- fine for a demo, not production
 
+  # AKS (1.36) enables the OIDC issuer on its own. Stated here so
+  # `terraform plan` shows no drift instead of proposing to turn it off.
+  oidc_issuer_enabled = true
+
   default_node_pool {
     name       = "default"
     node_count = var.node_count
     vm_size    = var.node_vm_size
     zones      = var.node_zones
-    # Autoscaling is deliberately off: a demo that's meant to be scaled
-    # to 0 by hand between sessions doesn't want the autoscaler quietly
-    # bringing nodes back and spending credit unattended.
+
+    # AKS's own default surge, stated for the same reason as above.
+    upgrade_settings {
+      max_surge = "10%"
+    }
+
+    # Autoscaling is deliberately off: a demo that's meant to be stopped
+    # by hand between sessions doesn't want the autoscaler quietly
+    # adding nodes and spending credit unattended.
   }
 
   identity {
