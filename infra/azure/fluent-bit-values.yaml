@@ -1,0 +1,88 @@
+# Fluent Bit values for the AKS cluster: ship the demo app's error lines to
+# the log-triage beta in the Lovable app (its "Clusters" page).
+#
+#   kubectl create namespace logging
+#   kubectl -n logging create secret generic lovable-ingest \
+#     --from-literal=INGEST_TOKEN=<token from the cluster card>
+#   helm repo add fluent https://fluent.github.io/helm-charts
+#   helm install fluent-bit fluent/fluent-bit --version 0.58.2 -n logging \
+#     -f infra/azure/fluent-bit-values.yaml
+#
+# The token is NOT in this file: it reaches Fluent Bit as $INGEST_TOKEN from
+# the Secret above. Never put it in git.
+#
+# Host: the PUBLISHED app. The Clusters page builds the URL it shows from the
+# address you are browsing, so on the Lovable preview it shows
+# <id>.lovableproject.com, which is private and answers 401 even with a valid
+# token. Use the published host instead.
+#
+# What is sent, and why so little:
+#   * only the `demo` namespace, and only lines that look like errors. Every
+#     healthy request would otherwise add ~3 rows a second, and Lovable embeds
+#     every row it receives (a cost, and the free database fills up).
+#   * a heartbeat every 60 s per pod (2 rows a minute with 2 nodes), so the
+#     cluster's "last log" stays fresh and the Clusters page shows it as
+#     Connected while the shipper is alive, even when nothing is failing.
+#
+# The Dummy value must use plain double quotes: backslash-escaped quotes make
+# Fluent Bit log "data is incomplete" and send a placeholder instead.
+
+envFrom:
+  - secretRef:
+      name: lovable-ingest
+
+resources:
+  requests: {cpu: 25m, memory: 32Mi}
+  limits: {cpu: 200m, memory: 96Mi}
+
+config:
+  service: |
+    [SERVICE]
+        Daemon Off
+        Flush 5
+        Log_Level info
+        Parsers_File /fluent-bit/etc/parsers.conf
+        Parsers_File /fluent-bit/etc/conf/custom_parsers.conf
+        HTTP_Server On
+        HTTP_Listen 0.0.0.0
+        HTTP_Port 2020
+        Health_Check On
+  inputs: |
+    [INPUT]
+        Name dummy
+        Tag heartbeat.aks
+        Dummy {"log":"fluent-bit heartbeat: incidentgpt-aks log shipper is connected","kubernetes":{"namespace_name":"logging","pod_name":"fluent-bit-heartbeat","container_name":"fluent-bit"}}
+        Interval_Sec 60
+    [INPUT]
+        Name tail
+        Path /var/log/containers/*_demo_*.log
+        multiline.parser docker, cri
+        Tag kube.*
+        Mem_Buf_Limit 5MB
+        Skip_Long_Lines On
+  filters: |
+    [FILTER]
+        Name kubernetes
+        Match kube.*
+        Merge_Log Off
+        Keep_Log On
+        K8S-Logging.Parser Off
+        K8S-Logging.Exclude Off
+        Labels Off
+        Annotations Off
+    [FILTER]
+        Name grep
+        Match kube.*
+        Regex log (?i)(error|exception|traceback|refused|timed out|timeout|unavailable|fatal|critical|HTTP/1\.1" 5\d\d)
+  outputs: |
+    [OUTPUT]
+        Name http
+        Match *
+        Host incidentgpt.lovable.app
+        Port 443
+        URI /api/public/ingest
+        Format json
+        tls On
+        Header Authorization Bearer ${INGEST_TOKEN}
+        json_date_key date
+        json_date_format iso8601

@@ -175,3 +175,71 @@ rotates the pool.
 So: everything free and account-independent is done. What's left needs
 either your explicit go-ahead to spend (step 2), or three free account
 sign-ups only you can do (steps 5, 6, 8), or a scope decision (step 9).
+
+## Deploying IncidentGPT onto the cluster (what actually ran on 2026-11-12)
+
+Steps 5-7 above describe the original plan (Supabase, Grafana Cloud, a
+public Service). What was deployed instead is the **in-cluster** variant,
+the same stack as `docs/running-locally.md`: Postgres, Prometheus,
+Loki, Tempo and Chaos Mesh all run on the two nodes, Core stays private,
+and no account other than Azure was needed. Memory ended at 71-74% on the
+two 4 GB nodes, so there is little headroom. Every `kubectl` / `helm`
+call below names the cluster's own kubeconfig file (`--kubeconfig`), never
+the default context (see step 3).
+
+1. **Registry** (billable, Basic is about $5/month), then let the cluster
+   pull from it with its own identity (no passwords):
+
+   ```bash
+   az acr create -g incidentgpt-rg -n <registry> --sku Basic -l westus3 --admin-enabled false
+   az aks update -g incidentgpt-rg -n incidentgpt-aks --attach-acr <registry>
+   ```
+
+   The registry is created with `az`, not Terraform, so `terraform destroy`
+   leaves it behind: remove it with `az acr delete -g incidentgpt-rg -n <registry>`.
+2. **Images.** `az acr build` works on the student subscription and needs
+   no local Docker. Five images (tag them anything; `aks1` was used):
+
+   ```bash
+   az acr build -r <registry> -t incidentgpt/core:aks1 apps/core/incidentgpt
+   az acr build -r <registry> -t incidentgpt/watcher:aks1 apps/watcher
+   for svc in checkout inventory payment; do
+     az acr build -r <registry> -t incidentgpt-demo/$svc:aks1 infra/demo-app/$svc
+   done
+   ```
+
+   The demo Dockerfiles used to fail here (`COPY app.py tracing.py .`: the
+   classic builder wants a trailing `/` with several sources); fixed. On
+   Windows `az acr task logs` crashes with a cp1252 `UnicodeEncodeError`:
+   pass `--no-logs` and check `az acr task list-runs`, or fetch a run's
+   log through the REST API (`listLogSasUrl`).
+3. **Manifests.** They say `image: incidentgpt/core:local` (the kind
+   images). Rewrite each to `<registry>.azurecr.io/<repo>:aks1` in
+   temporary copies and apply those; the repo manifests stay as they are.
+   Postgres first (`infra/postgres/k8s/postgres.yaml`), then migrate through
+   a temporary port-forward (`DATABASE_URL=... python infra/postgres/migrate.py`),
+   then `infra/demo-app/k8s/` (apply `namespace.yaml` first), then
+   `apps/core/incidentgpt/k8s/` and `apps/watcher/k8s/`. Storage uses the
+   cluster's default managed-disk class.
+4. **Observability and Chaos Mesh**, with the chart versions pinned in
+   `docs/running-locally.md` §2-3, but Chaos Mesh with
+   `infra/azure/chaos-mesh-values.yaml` (the containerd socket path was
+   confirmed: StressChaos injects fine on AKS). Then the alert rules and
+   the Alertmanager route from §6. Loki needs its caches off on nodes this
+   small (`infra/observability/loki-values.yaml` does that now).
+5. **Logs to the Lovable triage beta** (optional): the header of
+   `infra/azure/fluent-bit-values.yaml` has the commands. The token comes
+   from a Secret, never from a file.
+6. **Reaching Core.** Keep it **private** (ClusterIP) and use
+   `kubectl port-forward svc/incidentgpt-core 8000:8000`. Do not apply
+   `incidentgpt-core-service.yaml` (public `LoadBalancer`) while Core's
+   `/internal/*` routes take no authentication and its manifest carries
+   dev credentials. The manifest default is rules mode; switch to AI
+   diagnosis with
+   `kubectl set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=ai`
+   and run the AI worker against a port-forward to the cluster's Postgres.
+
+Checked end to end on 2026-11-12: with all of the above running, the
+100 MB memory fault on `payment` OOM-killed the pod within about 4 seconds,
+the Watcher opened an incident, and the AI diagnosed `memory_exhaustion`
+(confidence 0.95, grounded) about 3 minutes after injection.
