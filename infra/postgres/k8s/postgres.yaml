@@ -3,19 +3,9 @@ kind: Namespace
 metadata:
   name: incidentgpt
 ---
-apiVersion: v1
-kind: Secret
-metadata:
-  name: postgres-credentials
-  namespace: incidentgpt
-type: Opaque
-stringData:
-  # Dev-cluster credentials only (local kind cluster, not internet-
-  # reachable) -- not a real secret management setup.
-  POSTGRES_USER: incidentgpt
-  POSTGRES_PASSWORD: incidentgpt-dev-password
-  POSTGRES_DB: incidentgpt
----
+# The `postgres-credentials` Secret (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB) is NOT in this file: it
+# used to be committed with a fixed password. scripts/k8s/create-secrets.ps1 creates it per cluster with a
+# generated password. Create it BEFORE applying this file: the pod does not start without it.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

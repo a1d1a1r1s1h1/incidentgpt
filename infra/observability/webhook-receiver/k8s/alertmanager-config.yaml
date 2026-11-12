@@ -47,3 +47,12 @@ spec:
       webhookConfigs:
         - url: "http://incidentgpt-core.incidentgpt.svc.cluster.local:8000/internal/incidents/trigger"
           sendResolved: true
+          # Core's /internal/* routes require a bearer token. It is read from a Secret in this
+          # namespace (key `token`), created by scripts/k8s/create-secrets.ps1 with the same value as
+          # Core's INCIDENTGPT_INTERNAL_TOKEN. Without it Core answers 401 and no incident opens.
+          httpConfig:
+            authorization:
+              type: Bearer
+              credentials:
+                name: alertmanager-internal-token
+                key: token

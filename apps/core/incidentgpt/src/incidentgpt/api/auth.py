@@ -25,6 +25,7 @@ import hmac
 import os
 import time
 from collections.abc import Mapping
+from contextvars import ContextVar, Token
 from urllib.parse import urlsplit
 
 USER_ENV = "INCIDENTGPT_OPERATOR_USER"
@@ -35,6 +36,25 @@ MIN_SECRET_LENGTH = 16
 SESSION_TTL_SECONDS = 8 * 60 * 60
 # A failed login waits this long before answering, so guessing is slow.
 FAILURE_DELAY_SECONDS = 0.6
+
+
+# Who is signed in for the request being handled. The login gate has already verified the session cookie; it binds
+# the account here so the routes behind it (approve, reject) can record it in the audit trail without each one
+# re-reading the cookie. A ContextVar is per request, and is copied into the worker thread a sync route runs in.
+_current_operator: ContextVar[str | None] = ContextVar("incidentgpt_operator", default=None)
+
+
+def current_operator() -> str | None:
+    """The account whose valid session this request carries, or None (no session, or called outside a request)."""
+    return _current_operator.get()
+
+
+def bind_operator(username: str) -> Token[str | None]:
+    return _current_operator.set(username)
+
+
+def unbind_operator(token: Token[str | None]) -> None:
+    _current_operator.reset(token)
 
 
 def _env(env: Mapping[str, str] | None) -> Mapping[str, str]:

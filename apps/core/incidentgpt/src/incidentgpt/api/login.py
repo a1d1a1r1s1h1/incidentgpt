@@ -3,12 +3,16 @@
 `install(app)` is the one thing app.py calls. It mounts /login and
 /logout and adds a gate in front of everything else.
 
-What stays open, and why: the Watcher, the Alertmanager webhook
-receiver and the evaluation harness all post to /internal/*, and
+What stays open to THIS gate, and why: the Watcher, the Alertmanager
+webhook receiver and the evaluation harness all post to /internal/*, and
 Kubernetes probes /health -- none of them can do a browser login, and
-gating them would stop incident detection. Everything else, including
-the approve/reject/verify forms that execute real cluster actions and
-the API explorer, requires a session.
+gating them would stop incident detection. "Open to the session gate" is
+not "open": /internal/* authenticates with a shared bearer token
+(api/internal_auth.py, fails closed) and /api/v1 with scoped service
+tokens (api/service_auth.py). Everything else, including the
+approve/reject/verify forms that execute real cluster actions and the API
+explorer, requires a session -- and the gate hands the signed-in account to
+the routes behind it (auth.current_operator()) for the audit trail.
 """
 from __future__ import annotations
 
@@ -50,9 +54,15 @@ def _login_url(request: Request) -> str:
 async def gate(request: Request, call_next):
     if is_open(request.url.path):
         return await call_next(request)
-    if auth.verify_session(request.cookies.get(SESSION_COOKIE)) is None:
+    operator = auth.verify_session(request.cookies.get(SESSION_COOKIE))
+    if operator is None:
         return RedirectResponse(_login_url(request), status_code=303)
-    return await call_next(request)
+    # The routes behind the gate learn who is signed in from here (the audit trail records it).
+    token = auth.bind_operator(operator)
+    try:
+        return await call_next(request)
+    finally:
+        auth.unbind_operator(token)
 
 
 @router.get("/login", response_class=HTMLResponse)

@@ -22,7 +22,6 @@ from evaluation.reports import threshold as reports_threshold
 from evaluation.reports.generate import write_report
 from evaluation.runner import HarnessConfig, LiveHarness
 
-DEFAULT_DATABASE_URL = "postgresql://incidentgpt:incidentgpt-dev-password@localhost:15432/incidentgpt"
 DEFAULT_CORE_URL = "http://localhost:18000"
 PACKAGE_ROOT = pathlib.Path(__file__).resolve().parents[2]
 # apps/evaluation -> apps -> repo root. Snapshots live in the
@@ -126,9 +125,8 @@ def _knowledge_index_for(configuration: str):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="evaluation")
-    parser.add_argument(
-        "--database-url", default=os.environ.get("DATABASE_URL", DEFAULT_DATABASE_URL)
-    )
+    # No default: the URL carries the database password, which lives in the cluster Secret, not in the code.
+    parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
     parser.add_argument("--core-url", default=os.environ.get("CORE_URL", DEFAULT_CORE_URL))
     parser.add_argument("--trials-dir", type=pathlib.Path, default=PACKAGE_ROOT / "trials")
     parser.add_argument("--reports-dir", type=pathlib.Path, default=PACKAGE_ROOT / "reports_out")
@@ -367,6 +365,11 @@ def main(argv: list[str] | None = None) -> int:
         experiments = [EXPERIMENTS[name] for name in selected_ids]
     else:
         experiments = [EXPERIMENTS[name] for name in selected_ids] * args.repeat
+    if not args.database_url:
+        raise SystemExit(
+            "DATABASE_URL is not set: pass --database-url or set $DATABASE_URL (through a Postgres port-forward). "
+            "The value is in the cluster Secret incidentgpt-core-secrets (docs/running-locally.md)."
+        )
     harness = LiveHarness(
         HarnessConfig(
             database_url=args.database_url,

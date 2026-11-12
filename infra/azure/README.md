@@ -213,7 +213,15 @@ the default context (see step 3).
    Windows `az acr task logs` crashes with a cp1252 `UnicodeEncodeError`:
    pass `--no-logs` and check `az acr task list-runs`, or fetch a run's
    log through the REST API (`listLogSasUrl`).
-3. **Manifests.** They say `image: incidentgpt/core:local` (the kind
+3. **Secrets, then manifests.** First create the Secrets (no credential is
+   committed; the Postgres, Core, Watcher and Grafana pods do not start
+   without them):
+
+   ```powershell
+   scripts\k8s\create-secrets.ps1 -Kubeconfig <the AKS kubeconfig> -ShowOperatorPassword
+   ```
+
+   Then the manifests. They say `image: incidentgpt/core:local` (the kind
    images). Rewrite each to `<registry>.azurecr.io/<repo>:aks1` in
    temporary copies and apply those; the repo manifests stay as they are.
    Postgres first (`infra/postgres/k8s/postgres.yaml`), then migrate through
@@ -232,9 +240,12 @@ the default context (see step 3).
    from a Secret, never from a file.
 6. **Reaching Core.** Keep it **private** (ClusterIP) and use
    `kubectl port-forward svc/incidentgpt-core 8000:8000`. Do not apply
-   `incidentgpt-core-service.yaml` (public `LoadBalancer`) while Core's
-   `/internal/*` routes take no authentication and its manifest carries
-   dev credentials. The manifest default is rules mode; switch to AI
+   `incidentgpt-core-service.yaml` (public `LoadBalancer`): the console is
+   one shared account over plain HTTP, so it needs TLS and per-person
+   authentication first (see `docs/security/security-review.md`, F7). The
+   `/internal/*` routes now need `INCIDENTGPT_INTERNAL_TOKEN` and the
+   credentials come from Secrets, but that does not make the console safe
+   to expose. The manifest default is rules mode; switch to AI
    diagnosis with
    `kubectl set env deploy/incidentgpt-core INCIDENTGPT_DIAGNOSIS_MODE=ai`
    and run the AI worker against a port-forward to the cluster's Postgres.

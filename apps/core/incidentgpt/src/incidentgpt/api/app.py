@@ -10,7 +10,7 @@ import os
 import threading
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from kubernetes import client as k8s_client
 from kubernetes import config as k8s_config
 
@@ -21,7 +21,7 @@ from incidentgpt.context import repository as context_repository
 from incidentgpt.context.clients import LokiClient, PrometheusClient, TempoClient
 from incidentgpt.detector import repository, scope, service
 from incidentgpt.detector.schemas import NormalizedTrigger
-from incidentgpt.api import login, ui
+from incidentgpt.api import internal_auth, login, ui
 from incidentgpt.api.v1 import router as v1_router
 
 logging.basicConfig(level=logging.INFO)
@@ -85,7 +85,8 @@ app.include_router(ui.router)
 # its own scoped service token (api/service_auth.py), not the cookie login.
 app.include_router(v1_router.router)
 # The login gate: browser pages and the approve/reject forms need a session;
-# /health and /internal/* (Watcher, alert webhook, evaluation harness) do not.
+# /health and /internal/* (Watcher, alert webhook, evaluation harness) do not: /internal/* has its own shared
+# bearer token instead (api/internal_auth.py).
 login.install(app)
 
 
@@ -94,7 +95,7 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post("/internal/incidents/trigger")
+@app.post("/internal/incidents/trigger", dependencies=[Depends(internal_auth.require_internal_token)])
 def trigger(payload: dict[str, Any]) -> dict[str, Any]:
     """Accepts either shape and normalizes internally, since
     Alertmanager's webhook body format isn't something we control --
@@ -116,7 +117,9 @@ def trigger(payload: dict[str, Any]) -> dict[str, Any]:
     return {"results": results}
 
 
-@app.post("/internal/incidents/{incident_id}/snapshot")
+@app.post(
+    "/internal/incidents/{incident_id}/snapshot", dependencies=[Depends(internal_auth.require_internal_token)]
+)
 def create_snapshot(incident_id: str) -> dict[str, Any]:
     """Freezes the incident's evidence over the full analysis window.
 

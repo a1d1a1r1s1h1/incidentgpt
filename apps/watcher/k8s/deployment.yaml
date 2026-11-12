@@ -16,11 +16,14 @@ spec:
         - name: watcher
           image: incidentgpt/watcher:local
           imagePullPolicy: IfNotPresent
+          envFrom:
+            # DATABASE_URL and INCIDENTGPT_INTERNAL_TOKEN (the token Core's /internal/* routes require),
+            # from the Secret that scripts/k8s/create-secrets.ps1 creates per cluster. Create it BEFORE
+            # applying this file: the pod does not start without it.
+            - secretRef: {name: watcher-secrets}
           env:
             - name: WATCH_NAMESPACE
               value: "demo"
-            - name: DATABASE_URL
-              value: "postgresql://incidentgpt:incidentgpt-dev-password@postgres.incidentgpt.svc.cluster.local:5432/incidentgpt"
           resources:
             requests: {cpu: "50m", memory: "64Mi"}
             limits: {cpu: "200m", memory: "128Mi"}

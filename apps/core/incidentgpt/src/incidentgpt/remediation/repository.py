@@ -86,12 +86,20 @@ def count_remediation_attempts(conn: psycopg.Connection, incident_id: uuid.UUID 
     return row[0] if row else 0
 
 
+def _signed_in(authenticated_as: str | None) -> dict[str, str]:
+    """The account that was really signed in when the decision was made, beside the name typed into the form
+    (which the reviewers sign by, but which proves nothing on its own). Absent when there was no session, so the
+    records of callers without one look exactly as they always did."""
+    return {"authenticated_as": authenticated_as} if authenticated_as else {}
+
+
 def record_rejection(
     conn: psycopg.Connection,
     incident_id: uuid.UUID | str,
     actor_id: str,
     plan: dict[str, Any],
     policy_decision: dict[str, Any],
+    authenticated_as: str | None = None,
 ) -> None:
     conn.execute(
         "UPDATE incidents SET status = 'rejected', remediation_plan = %s, "
@@ -99,14 +107,17 @@ def record_rejection(
         (
             json.dumps(plan),
             json.dumps(
-                {"policy_decision": policy_decision, "approval": {"decision": "rejected", "actor_id": actor_id}}
+                {
+                    "policy_decision": policy_decision,
+                    "approval": {"decision": "rejected", "actor_id": actor_id, **_signed_in(authenticated_as)},
+                }
             ),
             incident_id,
         ),
     )
     append_event(
         conn, incident_id, "rejected", actor_type="human", actor_id=actor_id,
-        payload={"plan": plan, "policy_decision": policy_decision},
+        payload={"plan": plan, "policy_decision": policy_decision, **_signed_in(authenticated_as)},
     )
     # A rejection concludes an attempt: it becomes a case, in this same transaction (ADR-011).
     memory_service.conclude_attempt(conn, incident_id)
@@ -119,6 +130,7 @@ def record_execution(
     plan: dict[str, Any],
     policy_decision: dict[str, Any],
     outcome: dict[str, Any],
+    authenticated_as: str | None = None,
 ) -> None:
     """Records the approval and its outcome together -- in this
     synchronous flow, approving and executing are one human action, so
@@ -133,7 +145,7 @@ def record_execution(
             json.dumps(
                 {
                     "policy_decision": policy_decision,
-                    "approval": {"decision": "approved", "actor_id": actor_id},
+                    "approval": {"decision": "approved", "actor_id": actor_id, **_signed_in(authenticated_as)},
                     "execution": outcome,
                 }
             ),
@@ -142,7 +154,7 @@ def record_execution(
     )
     append_event(
         conn, incident_id, "approved", actor_type="human", actor_id=actor_id,
-        payload={"plan": plan, "policy_decision": policy_decision},
+        payload={"plan": plan, "policy_decision": policy_decision, **_signed_in(authenticated_as)},
     )
     append_event(conn, incident_id, ATTEMPT_EVENT_TYPE, actor_type="system", payload=outcome)
     if not outcome.get("applied"):

@@ -29,7 +29,7 @@ from kubernetes import client as k8s_client
 
 from incidentgpt import db, narrative, pipeline, triage
 from incidentgpt import diagnosis as effective
-from incidentgpt.api import theme
+from incidentgpt.api import auth, theme
 from incidentgpt.context import builder as context_builder
 from incidentgpt.context.builder import ContextClients
 from incidentgpt.context.clients import LokiClient, PrometheusClient, TempoClient
@@ -408,7 +408,9 @@ def approve_remediation(incident_id: str, actor: str = Form(...)) -> RedirectRes
         # moment, so "what was firing right before remediation" only
         # exists if it is captured at the moment remediation happens.
         outcome["pre_alerts"] = triage.active_alerts(_prometheus_client(), NAMESPACE)
-        remediation_repository.record_execution(conn, incident_id, actor, plan, policy_decision, outcome)
+        remediation_repository.record_execution(
+            conn, incident_id, actor, plan, policy_decision, outcome, authenticated_as=auth.current_operator()
+        )
         conn.commit()
     return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
 
@@ -424,7 +426,9 @@ def reject_remediation(incident_id: str, actor: str = Form(...)) -> RedirectResp
         _refuse_if_decided(incident)
 
         plan, policy_decision, _attempts = _plan_and_policy(conn, incident)
-        remediation_repository.record_rejection(conn, incident_id, actor, plan, policy_decision)
+        remediation_repository.record_rejection(
+            conn, incident_id, actor, plan, policy_decision, authenticated_as=auth.current_operator()
+        )
         conn.commit()
     return RedirectResponse(f"/ui/incidents/{incident_id}", status_code=303)
 

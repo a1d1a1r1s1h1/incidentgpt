@@ -142,6 +142,51 @@ class TestExecution:
         assert conn.events()[0]["actor_id"] == "operator"
 
 
+class TestAuthenticatedAccount:
+    """The approver's name is typed into a form (the reviewers sign by name), so on its own it proves nothing.
+    The account that was really signed in is recorded beside it. It is only added when there is one, so the
+    records of callers that have no session look exactly as before."""
+
+    def test_a_rejection_records_the_signed_in_account_beside_the_typed_name(self) -> None:
+        conn = RecordingConnection()
+        remediation_repository.record_rejection(
+            conn, INCIDENT, "Adarsh Kumar", PLAN, POLICY, authenticated_as="operator"
+        )
+
+        ((_, params),) = conn.updates()
+        assert json.loads(params[1])["approval"] == {
+            "decision": "rejected",
+            "actor_id": "Adarsh Kumar",
+            "authenticated_as": "operator",
+        }
+        (event,) = conn.events()
+        assert event["actor_id"] == "Adarsh Kumar"  # the column keeps the name the reviewers use
+        assert event["payload"] == {"plan": PLAN, "policy_decision": POLICY, "authenticated_as": "operator"}
+
+    def test_an_approval_records_it_too(self) -> None:
+        conn = RecordingConnection()
+        remediation_repository.record_execution(
+            conn, INCIDENT, "Adarsh Kumar", PLAN, POLICY, {"applied": True}, authenticated_as="operator"
+        )
+
+        ((_, params),) = conn.updates()
+        assert json.loads(params[2])["approval"] == {
+            "decision": "approved",
+            "actor_id": "Adarsh Kumar",
+            "authenticated_as": "operator",
+        }
+        approved, _attempt = conn.events()
+        assert approved["payload"]["authenticated_as"] == "operator"
+
+    def test_nothing_is_added_when_there_is_no_session(self) -> None:
+        conn = RecordingConnection()
+        remediation_repository.record_execution(conn, INCIDENT, "sam", PLAN, POLICY, {"applied": True})
+
+        ((_, params),) = conn.updates()
+        assert "authenticated_as" not in json.loads(params[2])["approval"]
+        assert "authenticated_as" not in conn.events()[0]["payload"]
+
+
 class TestVerification:
     def test_a_recovered_service_is_verified(self) -> None:
         conn = RecordingConnection()
