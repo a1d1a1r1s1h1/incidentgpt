@@ -48,3 +48,13 @@ lokiCanary:
   enabled: false
 gateway:
   enabled: false
+
+# The chart starts two optional memcached caches by default. The chunks cache
+# alone requests ~9.8 GB of memory, so on a small cluster (the 2 x 4 GB AKS
+# nodes in infra/azure) its pod stays Pending forever and `helm install --wait`
+# reports the whole release as failed even though Loki itself is running.
+# A single-binary demo Loki does not need either cache.
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
