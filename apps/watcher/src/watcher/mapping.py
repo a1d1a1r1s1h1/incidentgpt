@@ -13,6 +13,13 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+def _iso(value: Any) -> str | None:
+    """A time as an ISO string. `observed_state` is stored as jsonb, which cannot hold a datetime object."""
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
 def pod_to_row(event_type: str, pod: dict[str, Any]) -> dict[str, Any]:
     metadata = pod["metadata"]
     statuses = (pod.get("status") or {}).get("container_statuses") or []
@@ -30,6 +37,9 @@ def pod_to_row(event_type: str, pod: dict[str, Any]) -> dict[str, Any]:
                 "waiting_reason": waiting.get("reason") if waiting else None,
                 "last_terminated_reason": terminated.get("reason") if terminated else None,
                 "last_terminated_exit_code": terminated.get("exit_code") if terminated else None,
+                # When it finished. `lastState` outlives the termination (it stays on the pod for the pod's
+                # whole life), so the trigger needs this to tell a new kill from an old one.
+                "last_terminated_finished_at": _iso(terminated.get("finished_at")) if terminated else None,
             }
         )
         # Prefer a termination reason (e.g. OOMKilled) over a waiting

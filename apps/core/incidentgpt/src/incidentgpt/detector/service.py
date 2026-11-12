@@ -57,13 +57,26 @@ def normalize_alertmanager_payload(payload: dict[str, Any]) -> list[NormalizedTr
 
 
 def handle_trigger(conn: psycopg.Connection, trigger: NormalizedTrigger) -> tuple[str, bool]:
-    """Returns (incident_id, created) -- created=False means an open
-    incident with the same fingerprint already existed and this
-    trigger was recorded against it instead of opening a duplicate."""
+    """Returns (incident_id, created) -- created=False means the trigger was
+    recorded against an existing incident instead of opening a duplicate:
+    an open one with the same fingerprint (same minute), or one for the same
+    namespace, workload and failure whose fix has been executed and is
+    waiting for verification (a remediation disturbs its own pod, and the
+    resulting triggers belong to the incident being fixed)."""
     fp = fingerprint.compute_fingerprint(
         trigger.namespace, trigger.workload, trigger.failure_family, trigger.detected_at
     )
     existing = repository.find_open_incident_by_fingerprint(conn, fp)
+    if existing is None:
+        try:
+            existing = repository.find_remediated_incident(
+                conn, trigger.namespace, trigger.workload, trigger.failure_family
+            )
+        except psycopg.errors.LockNotAvailable:
+            # A decision on this pod's incident is still running and the bounded wait ran out. Carry on as
+            # Core always did (open the incident) rather than hang the Watcher's request or fail it.
+            conn.rollback()
+            existing = None
     if existing is not None:
         repository.append_event(
             conn, existing, "trigger_received", actor_type="system", payload=trigger.model_dump(mode="json")
