@@ -11,11 +11,27 @@ token travels in the Authorization header only, never in the URL.
 """
 from __future__ import annotations
 
+import importlib
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
-from incidentgpt.api import app as app_module
-from incidentgpt.api.app import app
 from incidentgpt.detector import service
+
+
+def _import_app():
+    """Import Core's app without needing a cluster.
+
+    `incidentgpt.api.app` loads a kubeconfig the moment it is imported (in-cluster, else ~/.kube/config), so it
+    imports on a developer's machine but not on CI, which has neither. These tests never talk to Kubernetes, so the
+    in-cluster loader is stubbed for the import only.
+    """
+    with patch("kubernetes.config.load_incluster_config"):
+        return importlib.import_module("incidentgpt.api.app")
+
+
+app_module = _import_app()
+app = app_module.app
 
 TOKEN = "internal-token-" + "x" * 30  # 45 characters
 PAYLOAD = {
