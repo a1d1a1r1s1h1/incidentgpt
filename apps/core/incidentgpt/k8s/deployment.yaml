@@ -17,6 +17,10 @@ metadata:
   namespace: incidentgpt
 spec:
   replicas: 1
+  # One replica on a ReadWriteOnce disk, so there is no surge to keep: a rolling update would start the new pod
+  # on the other node while the old one still holds the disk, and it would sit in ContainerCreating with
+  # FailedAttachVolume. Stop the old pod first (the same as postgres, which also mounts a ReadWriteOnce disk).
+  strategy: {type: Recreate}
   selector:
     matchLabels: {app: incidentgpt-core}
   template:
