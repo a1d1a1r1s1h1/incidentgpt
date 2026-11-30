@@ -4,8 +4,10 @@
 as deployed on the local kind cluster and on the AKS cluster. **Method.** Reading the code and manifests, running
 the existing and new tests, and checking the live AKS cluster read-only (a server-side dry run). **Date.**
 2026-11-12. **What this is.** A self-review by the project team with Claude Code, not an independent audit. The
-sponsor checkpoint is still to come. Where a finding is fixed, the test that proves it is named, so it can be
-re-run.
+Project Manager reported on 2026-11-30 that the Project Sponsor approved it at the security checkpoint (the sponsor's
+name, the date of approval, its form and the written confirmation are still to be added). That approval does not
+change any finding: the deferred ones (F6, F10, F11) and the open items for the owner (F9) stand as written below.
+Where a finding is fixed, the test that proves it is named, so it can be re-run.
 
 ## Summary
 

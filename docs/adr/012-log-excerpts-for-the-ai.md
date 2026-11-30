@@ -1,7 +1,11 @@
 # ADR-012: The AI may read bounded log excerpts
 
-**Status:** Proposed. Built, not deployed. Needs the Project Sponsor's review before the 10 Nov 2026 freeze, because
-the prompt version it changes is one of the things the evaluation freezes.
+**Status:** Accepted, on the Project Manager's report of 2026-11-30 that the Project Sponsor approved it (the
+sponsor's name, the date of approval, its form and the written confirmation are still to be added to this record).
+Built and deployed: Core has run with it since 2 Nov 2026 (prompt version 1.1) and the 30 Nov 2026 rollout carries it.
+It was proposed for the sponsor's review before the 10 Nov 2026 freeze, because the prompt version it changes is one
+of the things the evaluation freezes; the approval was reported after that date, and prompt version 1.1 has not
+changed since.
 
 **Amends:** [ADR-010](010-ai-makes-the-diagnosis.md), which said the model sees the structured evidence summary and
 "never a raw log dump".

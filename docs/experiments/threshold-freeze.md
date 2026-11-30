@@ -1,8 +1,15 @@
 # The abstention threshold: evidence for the freeze (Task 19)
 
-**Status: PROPOSED. Nothing is frozen.** The threshold in the code is 0.35 (rules version 1.2). Task 19 requires
-the final threshold to be selected, recorded with an approval date, approved by the sponsor and locked
-before any held-out trial runs. This page is the evidence and the options, with the decision left blank.
+**Status: FROZEN at 0.35 (option A, rules version 1.2), on the Project Manager's report of 2026-11-30 that the
+Project Sponsor approved it.** Task 19 requires the final threshold to be selected, recorded with an approval date,
+approved by the sponsor and locked before any held-out trial runs. The decision record at the end of this page is
+filled in and `tests/test_threshold_freeze.py` pins the threshold and the rules version, so changing either now
+means editing that test and this record on purpose.
+
+**Two things this record does not yet contain**, and must before it is cited as the sponsor's approval: the
+sponsor's name, the date they approved and how (email or meeting), with the written confirmation; and the extra
+evidence the section "Recommended before freezing" asked for (steps 1 and 2 were **not** done before this freeze).
+The rest of the page is the evidence and the options as they stood when the decision was made.
 
 ## The evidence
 
@@ -57,14 +64,14 @@ their recorded decision and cause exactly (a test checks it).
 4. Lock it: a test that pins `ABSTAIN_THRESHOLD` and `CORRELATION_VERSION` to the recorded values, so changing
    either means editing the test and this record on purpose.
 
-## Decision record (to be completed; blank until then)
+## Decision record
 
 | | |
 |---|---|
-| Frozen threshold | |
-| Rules version it applies to | |
-| Chosen on | |
-| Evidence | sweep report at commit ... |
-| Reason, in one paragraph | |
-| Approved by (sponsor) and date | |
-| Locked in code (test) at commit | |
+| Frozen threshold | 0.35 |
+| Rules version it applies to | 1.2 |
+| Chosen on | Option A, reported to this record by the Project Manager on 2026-11-30; the date of the decision itself is to be added |
+| Evidence | the sweep report [threshold-sweep.md](../../apps/evaluation/reports_out/threshold-sweep.md) and the table above, at main 9e18d75 |
+| Reason, in one paragraph | Option A keeps the value already in the code and on the record since rules version 1.2, and costs one development fault (`TRIAL-0024` abstains at 0.35, 37/41 diagnosed against 38/41 inside the interval) with 0/7 control false positives. The data cannot say which value in the thin interval (0.2867, 0.3456] is best, so no change was made on the strength of it. The recommended extra negative controls and the CPU-throttling development trials were not run before this freeze: the evidence is the 7 controls and 41 faults above, and the choice is a judgement, not an optimum. |
+| Approved by (sponsor) and date | The Project Sponsor, as reported by the Project Manager on 2026-11-30; name, date of approval, form (email or meeting) and written confirmation still to be added |
+| Locked in code (test) at commit | `apps/core/incidentgpt/tests/test_threshold_freeze.py`, added in the commit that fills in this record |
