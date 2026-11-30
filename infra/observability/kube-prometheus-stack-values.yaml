@@ -40,7 +40,12 @@ alertmanager:
 
 grafana:
   enabled: true
-  adminPassword: admin
+  # The admin login comes from a Secret (created by scripts/k8s/create-secrets.ps1 in this namespace,
+  # BEFORE `helm install`), not from a password committed here (it used to be `admin`).
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
   # Loki and Tempo are deployed but were never registered with Grafana,
   # so logs and traces were only reachable by querying them directly.
   # The UIDs are pinned rather than generated because IncidentGPT builds

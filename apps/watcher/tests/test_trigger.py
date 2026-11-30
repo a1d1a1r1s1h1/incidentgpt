@@ -1,5 +1,7 @@
 import datetime
 import json
+import logging
+import types
 
 import pytest
 from watcher import mapping, trigger
@@ -65,11 +67,19 @@ def _oom(seconds_ago):
 
 
 class _Posts:
-    """What would have been sent to Core."""
+    """What would have been sent to Core, and what Core answers (`status`: None = the test does not care)."""
 
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch, status=None):
         self.sent: list[dict] = []
-        monkeypatch.setattr(trigger.httpx, "post", lambda url, json=None, timeout=None: self.sent.append(json))
+        self.headers: list[dict] = []
+        self.status = status
+
+        def post(url, json=None, headers=None, timeout=None):
+            self.sent.append(json)
+            self.headers.append(headers or {})
+            return types.SimpleNamespace(status_code=self.status) if self.status is not None else None
+
+        monkeypatch.setattr(trigger.httpx, "post", post)
 
 
 def test_a_termination_from_long_ago_does_not_open_an_incident(monkeypatch):
@@ -130,3 +140,56 @@ def test_the_row_records_when_the_termination_finished_in_a_form_the_database_ac
     state = row["observed_state"]["container_statuses"][0]
     assert state["last_terminated_finished_at"] == "2026-11-12T22:01:39+00:00"
     json.dumps(row["observed_state"])  # the column is jsonb: a datetime object would not serialize
+
+
+# --- the trigger is authenticated (Task 24) ------------------------------------------------------------------
+#
+# Core's /internal/incidents/trigger now requires the shared bearer token. A Watcher that sent no token would be
+# refused for every trigger, which looks like "nothing is wrong" from the outside, so a refusal must be loud.
+
+TOKEN = "internal-token-" + "x" * 30
+
+
+def _fresh_oom_row():
+    return mapping.pod_to_row("MODIFIED", _pod(terminated=_oom(seconds_ago=3)))
+
+
+def test_the_trigger_carries_the_internal_token(monkeypatch):
+    monkeypatch.setenv("INCIDENTGPT_INTERNAL_TOKEN", TOKEN)
+    posts = _Posts(monkeypatch)
+
+    trigger.maybe_send_trigger(_fresh_oom_row())
+
+    assert posts.headers == [{"Authorization": f"Bearer {TOKEN}"}]
+
+
+def test_without_a_token_the_trigger_says_so(monkeypatch, caplog):
+    monkeypatch.delenv("INCIDENTGPT_INTERNAL_TOKEN", raising=False)
+    posts = _Posts(monkeypatch)
+
+    with caplog.at_level(logging.WARNING, logger=trigger.logger.name):
+        trigger.maybe_send_trigger(_fresh_oom_row())
+
+    assert posts.headers == [{}]  # nothing is invented; Core will refuse it
+    assert "INCIDENTGPT_INTERNAL_TOKEN" in caplog.text
+
+
+@pytest.mark.parametrize("status", [401, 503])
+def test_a_trigger_that_core_refuses_is_logged_as_an_error(monkeypatch, caplog, status):
+    monkeypatch.setenv("INCIDENTGPT_INTERNAL_TOKEN", TOKEN)
+    _Posts(monkeypatch, status=status)
+
+    with caplog.at_level(logging.ERROR, logger=trigger.logger.name):
+        trigger.maybe_send_trigger(_fresh_oom_row())
+
+    assert str(status) in caplog.text and "INCIDENTGPT_INTERNAL_TOKEN" in caplog.text
+
+
+def test_an_accepted_trigger_is_not_logged_as_an_error(monkeypatch, caplog):
+    monkeypatch.setenv("INCIDENTGPT_INTERNAL_TOKEN", TOKEN)
+    _Posts(monkeypatch, status=200)
+
+    with caplog.at_level(logging.ERROR, logger=trigger.logger.name):
+        trigger.maybe_send_trigger(_fresh_oom_row())
+
+    assert caplog.text == ""

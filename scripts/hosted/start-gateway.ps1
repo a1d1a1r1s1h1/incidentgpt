@@ -11,8 +11,9 @@
     * the GATEWAY token  - generated here, stored in
         %LOCALAPPDATA%\IncidentGPT\gateway-token.txt  (outside the repo, never committed).
         The hosted frontend sends it. Put it in Lovable as INCIDENTGPT_API_TOKEN.
-    * the API's read token - read from the Kubernetes manifest (or $env:INCIDENTGPT_UPSTREAM_TOKEN
-        if you set it). It is passed to the gateway process only.
+    * the API's read token - read from the cluster's Secret `incidentgpt-core-secrets` (key
+        INCIDENTGPT_API_TOKENS; it is no longer in the manifest), or taken from
+        $env:INCIDENTGPT_UPSTREAM_TOKEN if you set it. It is passed to the gateway process only.
 
   Neither token is printed unless you pass -ShowToken.
 
@@ -30,6 +31,10 @@ param(
   [int]$Port = 8788,
   [string]$Upstream = 'http://127.0.0.1:8000',
   [string]$Python,
+  # Where to read the API token from when $env:INCIDENTGPT_UPSTREAM_TOKEN is not set: the cluster's own kubeconfig
+  # file (e.g. the AKS one) and/or a context. Default: whatever kubectl currently points at.
+  [string]$Kubeconfig,
+  [string]$Context,
   [switch]$ShowToken,
   [switch]$RotateToken,
   [switch]$DryRun
@@ -66,12 +71,25 @@ if ($gatewayToken.Length -lt 32) { Fail "The token in $file is too short. Run ag
 # --- the API's own read token (never leaves this machine) ---------------------------------
 $upstreamToken = $env:INCIDENTGPT_UPSTREAM_TOKEN
 if (-not $upstreamToken) {
-  $manifest = Join-Path $repo 'apps\core\incidentgpt\k8s\deployment.yaml'
-  $found = Select-String -Path $manifest -Pattern 'read:([0-9a-fA-F]{32,})' | Select-Object -First 1
-  if ($found) { $upstreamToken = $found.Matches[0].Groups[1].Value }
+  # The token lives in the cluster's Secret (scripts\k8s\create-secrets.ps1), not in the manifest.
+  $kubectl = @('kubectl')
+  if ($Kubeconfig) { $kubectl += @('--kubeconfig', $Kubeconfig) }
+  if ($Context) { $kubectl += @('--context', $Context) }
+  # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop': this lookup runs
+  # with 'Continue' and judges by the exit code, so a kubectl warning or a missing Secret does not abort it.
+  $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try {
+    $encoded = & $kubectl[0] @($kubectl[1..($kubectl.Count - 1)] + @('-n', 'incidentgpt', 'get', 'secret', 'incidentgpt-core-secrets', '-o', 'jsonpath={.data.INCIDENTGPT_API_TOKENS}')) 2>$null
+    $code = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $previous }
+  if ($code -eq 0 -and $encoded) {
+    $entries = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) -split ','
+    $read = $entries | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^read:([0-9a-fA-F]{32,})$' } | Select-Object -First 1
+    if ($read) { $upstreamToken = $read.Substring('read:'.Length) }
+  }
 }
 if (-not $upstreamToken) {
-  Fail 'Could not find the API read token. Set $env:INCIDENTGPT_UPSTREAM_TOKEN to it, then run again.'
+  Fail 'Could not find the API read token in the cluster Secret incidentgpt-core-secrets (pass -Kubeconfig / -Context if kubectl does not point at the right cluster). Or set $env:INCIDENTGPT_UPSTREAM_TOKEN to it, then run again.'
 }
 
 # --- is the API there? (the gateway still starts without it and answers 502 until it is) ---

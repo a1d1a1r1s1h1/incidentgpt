@@ -11,26 +11,32 @@ approval) execute → verify.
 
 The console (`/`, `/ui`, incident and workspace pages, `/docs`) sits behind
 a login, because its Approve button really executes actions against the
-cluster. The operator account is a dev-only credential set as
-`INCIDENTGPT_OPERATOR_USER` / `INCIDENTGPT_OPERATOR_PASSWORD` in
-[`apps/core/incidentgpt/k8s/deployment.yaml`](../apps/core/incidentgpt/k8s/deployment.yaml),
-next to `INCIDENTGPT_SESSION_SECRET` (which signs the session cookie). Read
-them from there; they are committed on purpose, like the Postgres dev
-password, and must be rotated and moved to a Kubernetes Secret before this
-runs anywhere shared.
+cluster. The operator account is `INCIDENTGPT_OPERATOR_USER` /
+`INCIDENTGPT_OPERATOR_PASSWORD`, next to `INCIDENTGPT_SESSION_SECRET` (which
+signs the session cookie). **None of them is in the repo**: they live in the
+Kubernetes Secret `incidentgpt-core-secrets`, which
+[`scripts/k8s/create-secrets.ps1`](../scripts/k8s/create-secrets.ps1)
+generates per cluster (section 1b below). Run it with `-ShowOperatorPassword`
+to see the console login once, or read the Secret.
 
 - Sessions last 8 hours; **Sign out** is in the top bar.
 - With any of the three settings missing the login refuses everyone (it
   fails closed) and says so on the sign-in screen.
-- `/health` and `/internal/*` stay open without a login, because the
-  Watcher, the Alertmanager webhook receiver and the evaluation harness
-  call them and cannot sign in. After changing a credential, apply the
-  manifest and let the pod restart:
-  `kubectl apply -f apps/core/incidentgpt/k8s/deployment.yaml`.
+- `/health` stays open without a login. `/internal/*` (the Watcher, the
+  Alertmanager webhook and the evaluation harness call it; none can sign in)
+  needs the shared bearer token `INCIDENTGPT_INTERNAL_TOKEN` instead, from
+  the same Secrets; with no token configured it answers 503 (fails closed).
+  The evaluation harness reads the token from `$env:INCIDENTGPT_INTERNAL_TOKEN`.
+  After changing a credential, restart the pods that read it:
+  `kubectl -n incidentgpt rollout restart deploy/incidentgpt-core deploy/watcher`.
 - This is one shared account over a port-forward, not multi-user
-  authentication: no per-person audit trail, no rate limiting beyond a
-  short delay on a failed attempt, and the session cookie travels over
-  plain HTTP. The Sprint 5 security review is where that gets hardened.
+  authentication: no rate limiting beyond a short delay on a failed attempt,
+  and the session cookie travels over plain HTTP. The approver's name is still
+  typed into the form (the reviewers sign by name), so each approval or
+  rejection also records the account that was really signed in
+  (`authenticated_as`). Per-person accounts are a finding in
+  [`docs/security/security-review.md`](security/security-review.md), not
+  something this setup provides.
 
 ## What you can look at right now
 
@@ -93,6 +99,36 @@ kind create cluster --config infra/kubernetes/kind-config.yaml
 Three nodes: one control-plane and two workers, so the topology graph
 has more than one node to resolve against.
 
+## 1b. Secrets
+
+No credential is committed. Create them once per cluster, **before** sections
+2, 4 and 7 (the Core, Watcher, Postgres and Grafana pods do not start without
+their Secrets):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\k8s\create-secrets.ps1 -ShowOperatorPassword
+```
+
+It generates the values and creates `postgres-credentials`,
+`incidentgpt-core-secrets` and `watcher-secrets` (namespace `incidentgpt`)
+and `alertmanager-internal-token` and `grafana-admin` (namespace
+`monitoring`). Nothing is written to disk or printed except the console login
+you asked for. Use `-Kubeconfig <file>` for another cluster (e.g. AKS) and
+`-DryRun` to validate against the API server without creating anything.
+
+- **Re-running is safe**: an existing Secret is kept. `-Rotate` replaces the
+  console password, session secret, API token, internal token and Grafana's
+  admin password; restart the pods that read them afterwards.
+- **The database password is never changed by the script.** A cluster that
+  already has `postgres-credentials` keeps its password (the script reads it
+  so Core's `DATABASE_URL` matches). To change it, run
+  `ALTER ROLE incidentgpt PASSWORD '...'` inside Postgres, then
+  `create-secrets.ps1 -DatabasePassword <the new value>`, then restart.
+- A cluster set up before this change still has the old committed values
+  (the database password `incidentgpt-dev-password`, the old console and
+  token values). Treat them as exposed: run the script, restart Core and the
+  Watcher, and change the database password as above.
+
 ## 2. Observability stack
 
 ```bash
@@ -136,12 +172,12 @@ kubectl apply -f infra/postgres/k8s/postgres.yaml
 kubectl -n incidentgpt rollout status deploy/postgres
 
 kubectl -n incidentgpt port-forward svc/postgres 5432:5432 &
-DATABASE_URL="postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt" \
+DATABASE_URL="$(kubectl -n incidentgpt get secret incidentgpt-core-secrets -o jsonpath='{.data.DATABASE_URL}' | base64 -d | sed 's/@postgres[^/]*\//@localhost:5432\//')" \
   python infra/postgres/migrate.py
 ```
 
-The password is a committed dev-only default; this cluster is local and
-disposable.
+The database URL (with its password) is in the Secret from section 1b; the
+`sed` swaps the in-cluster host for the port-forward.
 
 ## 5. Demo application
 
@@ -232,7 +268,7 @@ curl -sf http://localhost:8000/health && echo core ok
 
 ```bash
 .venv/Scripts/python -m evaluation.cli \
-  --database-url "postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt" \
+  --database-url "$DATABASE_URL" \
   --core-url "http://localhost:8000" \
   run all --target-per-experiment 1
 ```
@@ -335,8 +371,7 @@ ticks done, detected in the last two hours, no result yet) and prints the JSON:
 
 ```bash
 INCIDENTGPT_REASONING=shadow \
-DATABASE_URL="postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt" \
-  .venv/Scripts/python -m incidentgpt.reasoning.shadow --dry-run
+  .venv/Scripts/python -m incidentgpt.reasoning.shadow --dry-run   # with DATABASE_URL set, as in section 4
 ```
 
 A 7B model on the same laptop as the cluster is heavy: it holds about 9 GB while loaded and a dry run

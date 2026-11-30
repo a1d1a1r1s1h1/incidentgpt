@@ -15,10 +15,12 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import os
 import pathlib
 import re
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,6 +53,16 @@ LOOKBACK_MINUTES = 10
 STALL_MARGIN_SECONDS = 300
 
 _INVALID_NAME_CHARS = re.compile(r"[^a-z0-9.-]+")
+
+
+INTERNAL_TOKEN_ENV = "INCIDENTGPT_INTERNAL_TOKEN"
+
+
+def internal_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The bearer token Core's /internal/* routes require (Task 24), from the environment. Empty without one:
+    Core then refuses the call, which is the right outcome, not a default to invent."""
+    token = (os.environ if env is None else env).get(INTERNAL_TOKEN_ENV)
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def trial_budget_seconds(experiment: ExperimentDefinition) -> int:
@@ -392,7 +404,10 @@ class LiveHarness:
             "raw": {"negative_control": True},
         }
         response = httpx.post(
-            f"{self.config.core_url}/internal/incidents/trigger", json=payload, timeout=120.0
+            f"{self.config.core_url}/internal/incidents/trigger",
+            json=payload,
+            headers=internal_headers(),
+            timeout=120.0,
         )
         response.raise_for_status()
         return pod_name
@@ -668,7 +683,9 @@ class LiveHarness:
 
     def freeze_snapshot(self, incident_id: Any) -> dict[str, Any]:
         response = httpx.post(
-            f"{self.config.core_url}/internal/incidents/{incident_id}/snapshot", timeout=180.0
+            f"{self.config.core_url}/internal/incidents/{incident_id}/snapshot",
+            headers=internal_headers(),
+            timeout=180.0,
         )
         response.raise_for_status()
         return response.json()

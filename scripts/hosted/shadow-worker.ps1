@@ -32,7 +32,14 @@
   open fault-free incidents, which a polling worker would then pick up in turn.
 #>
 [CmdletBinding()]
-param([ValidateSet('shadow', 'ai')][string]$Mode = 'ai', [switch]$DryRun, [switch]$Once)
+param(
+  [ValidateSet('shadow', 'ai')][string]$Mode = 'ai',
+  [switch]$DryRun,
+  [switch]$Once,
+  # Where to read DATABASE_URL from when it is not set: a kubeconfig file (e.g. the AKS one) and/or a context.
+  [string]$Kubeconfig,
+  [string]$Context
+)
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repo
@@ -47,10 +54,26 @@ if ($Mode -eq 'ai') { $env:INCIDENTGPT_DIAGNOSIS_MODE = 'ai' } else { Remove-Ite
 Set-Default 'INCIDENTGPT_REASONING_BATCH' '1'
 Set-Default 'INCIDENTGPT_REASONING_POLL_SECONDS' '30'
 Set-Default 'INCIDENTGPT_REASONING_LOOKBACK_MINUTES' '90'
-# The local kind dev database, reached through the Postgres forward. This is the dev credential already
-# documented in docs/running-locally.md (moving it into a Secret is a Sprint 5 hardening task); set
-# DATABASE_URL yourself to use anything else.
-Set-Default 'DATABASE_URL' 'postgresql://incidentgpt:incidentgpt-dev-password@localhost:5432/incidentgpt'
+# The database URL carries the password, so it is not in this file. Set DATABASE_URL yourself to use anything
+# else; otherwise it is read from the cluster's Secret (scripts/k8s/create-secrets.ps1) with the in-cluster host
+# swapped for localhost, which is where the Postgres port-forward answers.
+if (-not $env:DATABASE_URL) {
+  $kubectlArgs = @()
+  if ($Kubeconfig) { $kubectlArgs += @('--kubeconfig', $Kubeconfig) }
+  if ($Context) { $kubectlArgs += @('--context', $Context) }
+  # Windows PowerShell 5.1 turns a native command's stderr into a terminating error under 'Stop': judge by the
+  # exit code instead.
+  $previous = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+  try {
+    $encoded = & kubectl @kubectlArgs -n incidentgpt get secret incidentgpt-core-secrets -o 'jsonpath={.data.DATABASE_URL}' 2>$null
+    $code = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $previous }
+  if ($code -ne 0 -or -not $encoded) {
+    throw 'DATABASE_URL is not set and the cluster Secret incidentgpt-core-secrets could not be read (pass -Kubeconfig / -Context if kubectl does not point at the right cluster, or set $env:DATABASE_URL).'
+  }
+  $url = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded))
+  $env:DATABASE_URL = $url -replace '@postgres\.incidentgpt\.svc\.cluster\.local:5432/', '@localhost:5432/'
+}
 
 # Wakes the local Ollama server if it is not running (it does not start by itself after a reboot). Not
 # `ollama list | Out-Null`: with the server down that CLI starts the Ollama app as a child that inherits the

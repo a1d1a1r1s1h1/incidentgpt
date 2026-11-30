@@ -29,9 +29,15 @@ spec:
           image: incidentgpt/core:local
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 8000}]
+          envFrom:
+            # Every credential comes from this Secret, created per cluster by
+            # scripts/k8s/create-secrets.ps1 (generated values, never committed):
+            #   DATABASE_URL, INCIDENTGPT_OPERATOR_USER, INCIDENTGPT_OPERATOR_PASSWORD,
+            #   INCIDENTGPT_SESSION_SECRET (console login), INCIDENTGPT_API_TOKENS (/api/v1),
+            #   INCIDENTGPT_INTERNAL_TOKEN (/internal/*: Watcher, Alertmanager, harness).
+            # Create it BEFORE applying this file: the pod does not start without it.
+            - secretRef: {name: incidentgpt-core-secrets}
           env:
-            - name: DATABASE_URL
-              value: "postgresql://incidentgpt:incidentgpt-dev-password@postgres.incidentgpt.svc.cluster.local:5432/incidentgpt"
             # Labels the dashboard's "Clusters up" strip: Kubernetes does not report its own name.
             - name: CLUSTER_NAME
               value: incidentgpt
@@ -43,21 +49,6 @@ spec:
               value: "http://tempo.monitoring.svc.cluster.local:3200"
             - name: SNAPSHOT_DIR
               value: "/data/snapshots"
-            # Console login -- dev-only credentials for this local, disposable
-            # cluster, committed on purpose like the Postgres dev password.
-            # Rotate them and move to a Kubernetes Secret before this runs
-            # anywhere shared (the Sprint 5 security review).
-            - name: INCIDENTGPT_OPERATOR_USER
-              value: "operator"
-            - name: INCIDENTGPT_OPERATOR_PASSWORD
-              value: "C3gRraa08U1ZcPkJfSt5fvXz"
-            - name: INCIDENTGPT_SESSION_SECRET
-              value: "9577d044ab5ec726b5135d93b61611ba88140cbba34dda8c16bcc70ae74b2fae"
-            # JSON API (/api/v1) service token for the frontend's server (never a
-            # browser). Dev-only, committed on purpose like the other dev credentials;
-            # rotate and move to a Kubernetes Secret before this runs anywhere shared.
-            - name: INCIDENTGPT_API_TOKENS
-              value: "read:402056ae77213038005b48c1bc2fc587dce51e6d93dc9f63"
           volumeMounts:
             - {name: snapshots, mountPath: /data/snapshots}
           resources:

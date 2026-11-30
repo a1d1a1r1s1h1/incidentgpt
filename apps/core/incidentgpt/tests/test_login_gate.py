@@ -53,6 +53,11 @@ def client():
     def trigger():
         return {"results": []}
 
+    @app.get("/whoami")
+    def whoami():
+        # A plain (sync) route, like the console's approve/reject routes: it runs in a worker thread.
+        return PlainTextResponse(str(auth.current_operator()))
+
     @app.get("/api/v1/ping")
     def api_ping():
         return {"ok": True}
@@ -103,8 +108,36 @@ def test_health_needs_no_session(client, path):
 
 def test_internal_endpoints_need_no_session(client):
     # The Watcher, the Alertmanager webhook receiver and the evaluation
-    # harness post here and cannot do a browser login.
+    # harness post here and cannot do a browser login. (They authenticate
+    # with the shared internal token instead: api/internal_auth.py.)
     assert client.post("/internal/incidents/trigger", json={}).status_code == 200
+
+
+# --- who is signed in, for the audit trail (Task 24) -------------------------------------------------------------
+#
+# The approve and reject forms take the approver's name from a text field, so the audit trail recorded whatever
+# was typed. The gate knows who really signed in; it hands that to the routes so the trail can record both.
+
+
+def test_the_gate_tells_a_route_who_is_signed_in(client):
+    assert sign_in(client).status_code == 303
+
+    assert client.get("/whoami").text == USER
+
+
+def test_the_signed_in_account_is_not_remembered_after_the_request(client):
+    sign_in(client)
+    client.get("/whoami")
+
+    assert auth.current_operator() is None  # nothing leaks into the next request on the same worker
+
+
+def test_one_operators_request_does_not_leak_into_the_next_visitors(client):
+    sign_in(client)
+    client.get("/whoami")
+    client.cookies.clear()
+
+    assert client.get("/whoami").status_code == 303  # signed out: the gate, not a stale identity, answers
 
 
 def test_the_json_api_is_not_behind_the_browser_login(client):

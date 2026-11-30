@@ -50,6 +50,19 @@ def failure_family_for_reason(reason: str | None) -> str | None:
     return TRIGGER_REASON_TO_FAILURE_FAMILY.get(reason)
 
 
+INTERNAL_TOKEN_ENV = "INCIDENTGPT_INTERNAL_TOKEN"
+
+
+def _auth_headers() -> dict[str, str]:
+    """Core's /internal/* routes require the shared bearer token (from a Kubernetes Secret). Without one every
+    trigger would be refused, which looks like "nothing is wrong" from outside, so say so loudly."""
+    token = os.environ.get(INTERNAL_TOKEN_ENV)
+    if not token:
+        logger.warning("%s is not set: Core will refuse this trigger", INTERNAL_TOKEN_ENV)
+        return {}
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _termination_is_stale(row: dict[str, Any]) -> bool:
     """True when the row's reason is a past termination that finished long before this update.
 
@@ -104,6 +117,10 @@ def maybe_send_trigger(row: dict[str, Any]) -> None:
         "raw": raw,
     }
     try:
-        httpx.post(CORE_TRIGGER_URL, json=payload, timeout=5.0)
+        response = httpx.post(CORE_TRIGGER_URL, json=payload, headers=_auth_headers(), timeout=5.0)
     except httpx.HTTPError:
         logger.exception("failed to POST trigger to Core")
+        return
+    status = getattr(response, "status_code", None)
+    if status in (401, 503):
+        logger.error("Core refused the trigger (HTTP %s): check %s", status, INTERNAL_TOKEN_ENV)

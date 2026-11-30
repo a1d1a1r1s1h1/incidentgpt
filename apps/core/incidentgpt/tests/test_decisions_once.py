@@ -34,6 +34,7 @@ class _Run:
         self.applied: list[str] = []
         self.rejected: list[str] = []
         self.verified: list[str] = []
+        self.authenticated: list[str | None] = []  # the signed-in account each decision was recorded with
         self.order: list[str] = []
         _patch_console(monkeypatch, None)
         monkeypatch.setattr(repository, "get_incident", self._read)
@@ -61,10 +62,12 @@ class _Run:
         self.applied.append(plan["action"])
         return {"applied": True, "executed_at": datetime.datetime.now(UTC).isoformat(), "action": plan["action"]}
 
-    def _record_execution(self, conn, incident_id, actor, plan, policy, outcome):
+    def _record_execution(self, conn, incident_id, actor, plan, policy, outcome, authenticated_as=None):
+        self.authenticated.append(authenticated_as)
         self._store(approval={"decision": "approved", "actor_id": actor}, execution=outcome)
 
-    def _record_rejection(self, conn, incident_id, actor, plan, policy):
+    def _record_rejection(self, conn, incident_id, actor, plan, policy, authenticated_as=None):
+        self.authenticated.append(authenticated_as)
         self.rejected.append(actor)
         self._store(approval={"decision": "rejected", "actor_id": actor})
 
@@ -178,6 +181,56 @@ def test_each_route_takes_the_lock_before_it_reads_the_incident(monkeypatch, rou
 
     # Reading first would let two requests both see "nothing decided" and both go on to act.
     assert run.order[:2] == ["lock", "read"]
+
+
+@pytest.mark.parametrize("route", [ui.approve_remediation, ui.reject_remediation])
+def test_a_decision_is_recorded_with_the_account_that_was_signed_in(monkeypatch, route):
+    # The approver's name is typed into the form; the account that really signed in is recorded beside it
+    # (Task 24), so the audit trail does not rest on a text field alone.
+    run = _Run(monkeypatch)
+    monkeypatch.setattr(ui.auth, "current_operator", lambda: "operator")
+
+    route("abc-123", actor="Adarsh Kumar")
+
+    assert run.authenticated == ["operator"]
+
+
+@pytest.mark.parametrize("route", [ui.approve_remediation, ui.reject_remediation])
+def test_a_decision_made_with_no_session_records_no_account(monkeypatch, route):
+    run = _Run(monkeypatch)
+
+    route("abc-123", actor="Adarsh Kumar")
+
+    assert run.authenticated == [None]
+
+
+# --- what must never reach the cluster (the security review, Task 24) ---------------------------------------------
+#
+# Approve is the one route that changes cluster state. These pin, at the route, what the policy tests pin in the
+# engine: a plan the policy denies, or no plan at all, is refused and nothing is applied or recorded.
+
+
+def test_a_plan_the_policy_denies_never_reaches_the_cluster(monkeypatch):
+    run = _Run(monkeypatch)
+    denied = {"allowed": False, "violations": ["target namespace 'prod' is not allowed"]}
+    monkeypatch.setattr(ui, "_plan_and_policy", lambda conn, incident: ({"action": "restart_pod", "target": "payment"}, denied, 0))
+
+    refused = _refused(ui.approve_remediation, "abc-123", actor="ops")
+
+    assert refused.status_code == 403
+    assert "target namespace 'prod' is not allowed" in refused.detail
+    assert run.applied == []  # the executor was never called
+    assert run.incident["remediation_outcome"] is None  # and no approval was recorded
+
+
+def test_an_incident_with_no_actionable_plan_cannot_be_approved(monkeypatch):
+    run = _Run(monkeypatch)
+    monkeypatch.setattr(ui, "_plan_and_policy", lambda conn, incident: ({"action": None}, {"allowed": True, "violations": []}, 0))
+
+    refused = _refused(ui.approve_remediation, "abc-123", actor="ops")
+
+    assert refused.status_code == 409
+    assert run.applied == []
 
 
 def test_verification_reads_where_each_pod_ended_up_and_starts_at_the_fix(monkeypatch):
