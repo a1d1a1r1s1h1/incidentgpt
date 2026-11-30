@@ -7,6 +7,9 @@ Secret created by `scripts/k8s/create-secrets.ps1` (values generated per cluster
 
 This is a guard, not a one-off check: it scans every manifest in the repo, so a credential added to any of them
 later fails here.
+
+It also holds one rollout guard that is not about credentials: a Deployment that mounts a ReadWriteOnce volume
+must use the Recreate strategy (see the last two tests).
 """
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ import yaml
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 SECRET_NAME = re.compile(r"(PASSWORD|SECRET|TOKEN|DATABASE_URL|API_KEY|CREDENTIAL)", re.IGNORECASE)
 WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"}
+# Access modes under which a volume is attached to one node (or one pod) at a time.
+SINGLE_ATTACH_MODES = {"ReadWriteOnce", "ReadWriteOncePod"}
 ALERTMANAGER_CONFIG = ROOT / "infra" / "observability" / "webhook-receiver" / "k8s" / "alertmanager-config.yaml"
 
 
@@ -47,6 +52,36 @@ def _rel(path: pathlib.Path) -> str:
 def _containers(document: dict[str, Any]) -> list[dict[str, Any]]:
     pod = ((document.get("spec") or {}).get("template") or {}).get("spec") or {}
     return list(pod.get("containers") or []) + list(pod.get("initContainers") or [])
+
+
+def _namespaced_name(document: dict[str, Any]) -> tuple[str, str]:
+    metadata = document.get("metadata") or {}
+    return metadata.get("namespace") or "default", metadata.get("name") or ""
+
+
+def _claim_access_modes() -> dict[tuple[str, str], set[str]]:
+    return {
+        _namespaced_name(document): set((document.get("spec") or {}).get("accessModes") or [])
+        for path in _manifest_files()
+        for document in _documents(path)
+        if document.get("kind") == "PersistentVolumeClaim"
+    }
+
+
+def _deployment_claims() -> list[tuple[pathlib.Path, dict[str, Any], tuple[str, str]]]:
+    """Every (file, Deployment, (namespace, claim name)) where the Deployment mounts a PersistentVolumeClaim."""
+    mounts = []
+    for path in _manifest_files():
+        for document in _documents(path):
+            if document.get("kind") != "Deployment":
+                continue
+            namespace = _namespaced_name(document)[0]
+            pod = ((document.get("spec") or {}).get("template") or {}).get("spec") or {}
+            for volume in pod.get("volumes") or []:
+                claim = (volume.get("persistentVolumeClaim") or {}).get("claimName")
+                if claim:
+                    mounts.append((path, document, (namespace, claim)))
+    return mounts
 
 
 def test_the_scan_actually_finds_manifests():
@@ -122,3 +157,27 @@ def test_the_alertmanager_webhook_sends_the_internal_token_from_a_secret():
         credentials = ((hook.get("httpConfig") or {}).get("authorization") or {}).get("credentials") or {}
         assert credentials.get("name") and credentials.get("key"), "the webhook must send Core's token from a Secret"
         assert "value" not in credentials
+
+
+def test_the_scan_sees_the_deployments_that_mount_a_volume_claim():
+    # Without this, the Recreate guard below passes for the wrong reason if the scan stops finding the mounts.
+    mounting = {document["metadata"]["name"] for _, document, _ in _deployment_claims()}
+    assert {"incidentgpt-core", "postgres"} <= mounting
+
+
+def test_a_deployment_mounting_a_read_write_once_volume_uses_the_recreate_strategy():
+    # The default RollingUpdate starts the new pod before the old one stops. A ReadWriteOnce disk (an Azure managed
+    # disk on AKS) is attached to one node at a time, so a surge pod scheduled on the other node sits in
+    # ContainerCreating with FailedAttachVolume until someone scales the Deployment to 0 and back to 1.
+    access_modes = _claim_access_modes()
+    offenders = []
+    for path, document, (namespace, claim) in _deployment_claims():
+        name = document["metadata"]["name"]
+        modes = access_modes.get((namespace, claim))
+        if modes is None:
+            offenders.append(f"{_rel(path)}: {name} mounts claim {claim}, which no scanned manifest defines")
+        elif modes & SINGLE_ATTACH_MODES:
+            strategy = ((document.get("spec") or {}).get("strategy") or {}).get("type") or "RollingUpdate"
+            if strategy != "Recreate":
+                offenders.append(f"{_rel(path)}: {name} mounts the {sorted(modes)} claim {claim} with strategy {strategy}")
+    assert offenders == [], "set `strategy: {type: Recreate}` on these Deployments:\n" + "\n".join(offenders)
