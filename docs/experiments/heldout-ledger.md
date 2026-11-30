@@ -25,6 +25,29 @@ before the first counted trial; the chunk runner refuses to start while any valu
 | Sequence (72 slots) | |
 | Snapshot backup folder | |
 
+The same header in a form the chunk runner can check (`evaluation.campaign.plan.read_header`). Every value is `null`
+until pre-registration, and the runner refuses to run a counted chunk while any is. `sequence` is the order of the 72
+cells, `sequence_digest` its sha256, and `sequence_seed` the seed that produced it.
+
+```json
+{
+  "design_commit": null,
+  "abstain_threshold": null,
+  "correlation_version": null,
+  "prompt_version": null,
+  "knowledge_versions": null,
+  "embedder": null,
+  "retrieval_store": null,
+  "model": null,
+  "core_image_id": null,
+  "watcher_image_id": null,
+  "memory_epoch_start": null,
+  "sequence_seed": null,
+  "sequence": null,
+  "sequence_digest": null
+}
+```
+
 ## Chunks
 
 | Chunk | Start | End | Trials (id: cell, outcome) | Excluded (id: reason) | Host events | Commit |
