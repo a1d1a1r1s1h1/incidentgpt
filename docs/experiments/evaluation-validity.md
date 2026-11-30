@@ -204,6 +204,38 @@ ran on. **Not done:** the version is not yet in each record's provider identity,
 catch a row that mixes versions; that is the next change to make, together with rerunning the two older rows.
 These local-model rows are development evidence either way; the table in the thesis is the Claude run, last.
 
+## 9. A target with no baseline
+
+Found in chunk 0 of the held-out campaign (2026-11-30), by a rehearsal trial that was not part of the dataset.
+
+Cleaning the demo namespace meant restarting `payment`, which gave it a new pod and so new metric series. Fifteen
+minutes later a development-condition memory fault was injected into it. The trial recorded **ABSTAINED**: the
+correlation scored every hypothesis 0.0 and every metric-derived feature in the evidence summary was empty. The fault
+had happened (kube-state-metrics shows `OOMKilled`), and the same recipe had passed 6 of 6 under rules version 1.2.
+
+Every headline feature is a delta against the ten minutes before detection (section 1). A pod that is a few minutes
+old has 6 to 9 samples in the last half hour where an older pod has about 105, so there is no baseline half to
+subtract. The quiet-window check looks for fault rows and incidents on the service, not for how old its series are,
+so it passed. An abstention caused by an empty baseline reads exactly like the system declining under weak evidence.
+
+**Guard.** The campaign preflight requires the target's metric history to be at least 15 minutes old, with Prometheus
+returning samples for it, before any trial. A pod is never restarted to "clean" it within 15 minutes of a trial.
+
+## 10. A degraded evidence source
+
+Found in the same rehearsal. `tempo-0` has been in `CrashLoopBackOff` (305 restarts): it is OOM-killed (exit 137,
+limit 1536Mi) about twenty seconds after each start, while it replays a leftover write-ahead log and flushes a block.
+Core logs `tempo baseline search failed: connection refused` every time it builds evidence, and the trace-derived
+features (`downstream_latency_share`, `downstream_error_origin`) come back empty.
+
+Memory, CPU and failed-deployment diagnoses do not use traces, so trials of those classes still pass with Tempo down.
+Latency and dependency outages are told apart by exactly those trace features (section 2 shows how much one of them
+decides), so a latency or dependency trial run while Tempo is down measures the outage of the apparatus and not the
+rules.
+
+**Guard.** The preflight requires Tempo to be Ready and to answer a trace search. The repair is not recorded here
+until it has been made and verified.
+
 ## What is kept, and why
 
 No trial is deleted. A trial excluded for a stated methodological

@@ -55,14 +55,17 @@ pre-registered (a pushed tag) before the first counted trial.
 | D2 | dependency_outage | `checkout` to `inventory` partition, 180 s | 5 | new duration | same |
 | F1 | failed_deployment | `checkout` rolled to a non-existent tag | 5 | new service | definition |
 | F2 | failed_deployment | `payment` rolled to an image on an unresolvable registry | 5 | new failure surface (a different pull error) | definition; pilot |
-| U1 | unknown fault | DNS partition, `inventory` | 4 | development used `checkout` | parameter; the pilot must show it differs |
-| U2 | unknown fault | DNS partition, `payment` | 4 | new service | same |
-| N1 | negative control | `payment`, nothing injected | 14 | new service; spread over at least four separate hours of the day | definition |
+| U1 | unknown fault | DNS partition of the demo namespace from `checkout`, 240 s | 4 | new duration (development: 300 s) | defined |
+| U2 | unknown fault | same, 180 s | 4 | new duration | defined |
+| N1 | negative control | `checkout`, nothing injected | 14 | `negative-control` is on `payment` and `negative-control-inventory` on `inventory`, so `checkout` is the one service no development control used; spread over at least four separate hours of the day | defined (`negative-control-checkout`) |
 
-Dependency outage and the unknown fault have only two possible targets in this demo, so their "new" is a new service or
-duration: if a pilot shows a cell is not really different from a development recipe, it is dropped or re-defined
-before pre-registration, not run under a false label. The unknown fault is reported **separately** from the known-class
-accuracy, as in the development reports.
+Corrections made while building the cells (code: branch `feat/heldout-cells`, `tests/test_catalog_heldout.py`): the
+control cannot be on `payment`, because the development control already is; and the unknown fault cannot move to
+`payment` or `inventory`, because a DNS partition only produces a visible fault on the service that resolves other
+services by name (`checkout`), so its new conditions are durations. Dependency outage has only two possible targets in
+this demo, so its "new" is a duration too. If a pilot shows a cell is not really different from a development recipe,
+it is dropped or re-defined before pre-registration, not run under a false label. The unknown fault is reported
+**separately** from the known-class accuracy, as in the development reports.
 
 The run order is a **seeded shuffle** of the 72 slots, so classes and times of day are mixed and no class runs in one
 unbroken block. The seed and the resulting sequence are in the ledger header before trial 1.
@@ -86,7 +89,10 @@ only runs on a trial whose snapshot is already backed up.
 1. **Preflight, minutes 0-5 (automated; the chunk stops if anything fails).** Cluster healthy; `chaos-daemon` on every
    node; no chaos object left in `demo`; the AI worker running with the frozen settings; no incident opened on the
    target in the last 10 minutes; keep-awake on; code at the design tag with a clean tree; every frozen value equal to
-   the ledger header; free disk.
+   the ledger header; free disk. **Added after chunk 0** (see [evaluation-validity.md](evaluation-validity.md) sections
+   9 and 10): the target pod's metric history is at least 15 minutes old, with Prometheus returning samples for it (a
+   restarted pod has no baseline, and every feature came back empty); Tempo is Ready and answers a trace search
+   (latency and dependency evidence needs traces); kube-state-metrics is up.
 2. **Trials, minutes 5-55.** The next unfinished slots of the sequence, one at a time, each through the harness's own
    quiet-window wait. After each trial the runner reads the record and notes whether it was good or excluded and why.
 3. **Checkpoint, minutes 55-60.** See below.
