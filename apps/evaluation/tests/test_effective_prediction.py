@@ -54,7 +54,8 @@ def incident(ai=None):
         "detected_at": NOW,
         "enrichment_ticks": 4,
         "correlation_result": RULES,
-        "evidence_summary": {},
+        # A real incident has evidence: one with none is an apparatus failure and is excluded (test_empty_evidence).
+        "evidence_summary": {"oom_killed_count": {"value": 5, "sources": []}},
         "status": "open",
         "scope": {"deployment": "payment"},
         "diagnosis": ai,

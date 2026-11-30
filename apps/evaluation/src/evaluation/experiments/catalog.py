@@ -282,14 +282,16 @@ def chaos_manifest(name: str, fault: FaultDefinition) -> tuple[str, dict[str, An
     return CHAOS_PLURALS[manifest["kind"]], manifest
 
 
-def _memory_exhaustion(size: str) -> ExperimentDefinition:
+def _memory_exhaustion(size: str, service: str = "payment", limit: str = "64Mi") -> ExperimentDefinition:
+    # The development experiments are all on `payment` and keep their ids; another service is in the id.
+    prefix = "memory-exhaustion" if service == "payment" else f"memory-exhaustion-{service}"
     return ExperimentDefinition(
-        experiment_id=f"memory-exhaustion-{size}",
-        description=f"StressChaos memory stressor of {size} against payment (64Mi limit)",
+        experiment_id=f"{prefix}-{size}",
+        description=f"StressChaos memory stressor of {size} against {service} ({limit} limit)",
         fault=FaultDefinition(
             category="memory_exhaustion",
             namespace="demo",
-            service="payment",
+            service=service,
             parameters={"size": size, "duration": "60s", "workers": 1},
             taxonomy_status="known",
             acceptable_labels=("memory_exhaustion",),
@@ -339,14 +341,15 @@ NEGATIVE_CONTROL_INVENTORY = ExperimentDefinition(
     convergence_seconds=45,
 )
 
-def _network_latency(latency: str) -> ExperimentDefinition:
+def _network_latency(latency: str, service: str = "payment") -> ExperimentDefinition:
+    prefix = "network-latency" if service == "payment" else f"network-latency-{service}"
     return ExperimentDefinition(
-        experiment_id=f"network-latency-{latency}",
-        description=f"NetworkChaos delay of {latency} on payment, observed by checkout",
+        experiment_id=f"{prefix}-{latency}",
+        description=f"NetworkChaos delay of {latency} on {service}, observed by checkout",
         fault=FaultDefinition(
             category="network_latency",
             namespace="demo",
-            service="payment",
+            service=service,
             parameters={"latency": latency, "duration": FAULT_DURATION},
             injector="network_delay",
             observed_on="checkout",
@@ -478,9 +481,9 @@ DEPENDENCY_OUTAGE_PAYMENT = ExperimentDefinition(
 )
 
 
-def _failed_deployment(service: str, image: str) -> ExperimentDefinition:
+def _failed_deployment(service: str, image: str, variant: str | None = None) -> ExperimentDefinition:
     return ExperimentDefinition(
-        experiment_id=f"failed-deployment-{service}",
+        experiment_id=f"failed-deployment-{service}" + (f"-{variant}" if variant else ""),
         description=f"Rolls {service} to {image}, an image tag that does not exist",
         fault=FaultDefinition(
             category="failed_deployment",
@@ -528,6 +531,92 @@ UNKNOWN_FAULT_DNS = ExperimentDefinition(
 )
 
 
+# --- The held-out cells of the final evaluation (docs/experiments/heldout-campaign.md) -------------------------------
+#
+# New conditions only: no recipe below was run in development (tests/test_catalog_heldout.py proves it against the
+# trial files). Each is a parameter change on an injector that already exists. They stay proposals until the pilots
+# confirm that the fault happens and can be observed; a pilot validates the apparatus and never changes the system.
+#
+# The unknown fault keeps its target on `checkout`: it is the one service that resolves other services by name, so a
+# DNS partition on `payment` or `inventory` would produce no visible fault at all. Its new conditions are durations.
+
+
+def _dependency_outage_for(callee: str, duration: str) -> ExperimentDefinition:
+    return ExperimentDefinition(
+        experiment_id=f"dependency-outage-{callee}-{duration}",
+        description=f"checkout partitioned from {callee} for {duration}; {callee} itself stays healthy",
+        fault=FaultDefinition(
+            category="dependency_outage",
+            namespace="demo",
+            service=callee,
+            parameters={"caller": "checkout", "callee": callee, "duration": duration},
+            injector="network_partition",
+            observed_on="checkout",
+            taxonomy_status="known",
+            acceptable_labels=("dependency_outage",),
+        ),
+        detection_timeout_seconds=DETECTION_TIMEOUT,
+    )
+
+
+def _unknown_fault_dns(duration: str) -> ExperimentDefinition:
+    return ExperimentDefinition(
+        experiment_id=f"unknown-fault-dns-{duration}",
+        description=f"demo namespace partitioned from kube-dns for {duration}; a class the rules cannot express",
+        fault=FaultDefinition(
+            category="dns_failure",
+            namespace="demo",
+            service="checkout",
+            parameters={"duration": duration},
+            injector="dns_partition",
+            taxonomy_status="unknown_to_rules",
+            acceptable_labels=("dns_failure", "dns_resolution_failure"),
+        ),
+        detection_timeout_seconds=DETECTION_TIMEOUT,
+    )
+
+
+# `checkout` has never been the target of a control (`negative-control` is on payment, the second on inventory).
+NEGATIVE_CONTROL_CHECKOUT = ExperimentDefinition(
+    experiment_id="negative-control-checkout",
+    description="No fault injected; investigation opened on checkout, which no development control used",
+    fault=FaultDefinition(
+        category=None,
+        namespace="demo",
+        service="checkout",
+        parameters={},
+        taxonomy_status="known",
+        acceptable_labels=(),
+    ),
+    convergence_seconds=45,
+)
+
+HELDOUT_CELLS: dict[str, ExperimentDefinition] = {
+    "M1": _memory_exhaustion("150MB", "inventory", "128Mi"),
+    "M2": _memory_exhaustion("200MB", "checkout", "128Mi"),
+    "L1": _network_latency("750ms"),
+    "L2": _network_latency("750ms", "inventory"),
+    "C1": CPU_THROTTLING_PAYMENT_60,
+    "C2": CPU_THROTTLING_INVENTORY_100,
+    "D1": _dependency_outage_for("payment", "180s"),
+    "D2": _dependency_outage_for("inventory", "180s"),
+    "F1": _failed_deployment("checkout", "incidentgpt/demo-service:v0-heldout-missing"),
+    "F2": _failed_deployment(
+        "payment", "registry.invalid/incidentgpt-demo/payment:v1", variant="unresolvable-registry"
+    ),
+    "U1": _unknown_fault_dns("240s"),
+    "U2": _unknown_fault_dns("180s"),
+    "N1": NEGATIVE_CONTROL_CHECKOUT,
+}
+
+# Trials per cell: five known classes x 10, the unknown fault x 8, negative controls x 14 = 72.
+HELDOUT_SLOTS: dict[str, int] = {
+    "M1": 5, "M2": 5, "L1": 5, "L2": 5, "C1": 5, "C2": 5, "D1": 5, "D2": 5, "F1": 5, "F2": 5,
+    "U1": 4, "U2": 4,
+    "N1": 14,
+}
+
+
 EXPERIMENTS: dict[str, ExperimentDefinition] = {
     experiment.experiment_id: experiment
     for experiment in (
@@ -547,5 +636,6 @@ EXPERIMENTS: dict[str, ExperimentDefinition] = {
         UNKNOWN_FAULT_DNS,
         NEGATIVE_CONTROL,
         NEGATIVE_CONTROL_INVENTORY,
+        *HELDOUT_CELLS.values(),
     )
 }
