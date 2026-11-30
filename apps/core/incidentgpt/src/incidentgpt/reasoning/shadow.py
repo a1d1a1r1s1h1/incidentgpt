@@ -42,7 +42,8 @@ from incidentgpt.memory import recall
 from incidentgpt.rag import retrieval as rag_retrieval
 from incidentgpt.rag.corpus import load_corpus
 from incidentgpt.rag.embeddings import HashingEmbedder
-from incidentgpt.rag.retrieval import KnowledgeIndex
+from incidentgpt.rag.pg_index import PgKnowledgeIndex
+from incidentgpt.rag.retrieval import KnowledgeIndex, RankedIndex
 from incidentgpt.reasoning import provider as providers
 from incidentgpt.reasoning import prompt, records, repository
 from incidentgpt.reasoning.engine import ReasoningEngine
@@ -52,6 +53,10 @@ logger = logging.getLogger(__name__)
 MODE_ENV = "INCIDENTGPT_REASONING"
 CONFIGURATION = "full"
 PROVIDERS = ("ollama", "claude", "lovable")
+# Where the runbooks are searched (T18, ADR-003): the files on disk, held in memory (the default), or the
+# `knowledge_chunks` table, ranked by pgvector (load it first with `python -m incidentgpt.rag.ingest`).
+STORE_ENV = "INCIDENTGPT_KNOWLEDGE_STORE"
+KNOWLEDGE_STORES = ("memory", "postgres")
 # How long the polling worker waits after the provider refuses (no credits, wrong token, rate limit).
 REFUSED_BACKOFF_SECONDS = 300
 
@@ -66,6 +71,7 @@ class Settings:
     lovable_url: str = providers.DEFAULT_LOVABLE_URL
     # Run from the repository root; the runbook corpus is knowledge/runbooks/<category>/runbook.md.
     knowledge_dir: pathlib.Path = pathlib.Path("knowledge/runbooks")
+    knowledge_store: str = "memory"
     poll_seconds: int = 15
     lookback_minutes: int = 120
     batch: int = 3
@@ -117,6 +123,10 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
     if provider not in PROVIDERS:
         raise ValueError(f"INCIDENTGPT_LLM_PROVIDER must be one of {PROVIDERS}, got {provider!r}")
     defaults = Settings()
+    store = (env.get(STORE_ENV) or defaults.knowledge_store).strip().lower()
+    if store not in KNOWLEDGE_STORES:
+        # Not "off" like a mistyped mode: a typo here would quietly serve a different corpus than intended.
+        raise ValueError(f"{STORE_ENV} must be one of {KNOWLEDGE_STORES}, got {store!r}")
     return Settings(
         mode=mode,
         provider=provider,
@@ -124,6 +134,7 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         ollama_url=(env.get("INCIDENTGPT_OLLAMA_URL") or defaults.ollama_url).strip(),
         lovable_url=(env.get("INCIDENTGPT_LOVABLE_URL") or defaults.lovable_url).strip(),
         knowledge_dir=pathlib.Path(env.get("INCIDENTGPT_KNOWLEDGE_DIR") or defaults.knowledge_dir),
+        knowledge_store=store,
         poll_seconds=_positive_int(env, "INCIDENTGPT_REASONING_POLL_SECONDS", defaults.poll_seconds),
         lookback_minutes=_positive_int(
             env, "INCIDENTGPT_REASONING_LOOKBACK_MINUTES", defaults.lookback_minutes
@@ -151,9 +162,26 @@ def build_provider(settings: Settings) -> providers.LLMProvider:
     return providers.ClaudeProvider(model=settings.model_name)
 
 
-def build_index(settings: Settings) -> tuple[KnowledgeIndex | None, int]:
+def build_index(
+    settings: Settings, connect: Callable[[], psycopg.Connection] | None = None
+) -> tuple[RankedIndex | None, int]:
     """The runbook index and how many chunks it holds. No corpus means no retrieval, not a failure:
-    the engine then reasons without runbooks and says so in its provenance."""
+    the engine then reasons without runbooks and says so in its provenance.
+
+    With INCIDENTGPT_KNOWLEDGE_STORE=postgres the index searches `knowledge_chunks` through `connect` (a way to
+    open a connection). If that table holds nothing for this embedder, the worker warns and uses the files, so a
+    forgotten ingest costs the database's ranking, not the runbooks."""
+    if settings.knowledge_store == "postgres":
+        if connect is None:
+            raise ValueError(f"{STORE_ENV}=postgres needs a database connection to open")
+        pg_index = PgKnowledgeIndex(connect, HashingEmbedder())
+        stored = pg_index.count()
+        if stored:
+            return pg_index, stored
+        logger.warning(
+            "knowledge_chunks is empty: searching the runbook files instead "
+            "(load the table with python -m incidentgpt.rag.ingest)"
+        )
     if not settings.knowledge_dir.is_dir():
         logger.warning("knowledge directory %s not found: reasoning without retrieval", settings.knowledge_dir)
         return None, 0
@@ -164,8 +192,10 @@ def build_index(settings: Settings) -> tuple[KnowledgeIndex | None, int]:
     return KnowledgeIndex(chunks, HashingEmbedder()), len(chunks)
 
 
-def build_engine(settings: Settings) -> tuple[ReasoningEngine, int]:
-    index, chunk_count = build_index(settings)
+def build_engine(
+    settings: Settings, connect: Callable[[], psycopg.Connection] | None = None
+) -> tuple[ReasoningEngine, int]:
+    index, chunk_count = build_index(settings, connect)
     return ReasoningEngine(build_provider(settings), knowledge_index=index), chunk_count
 
 
@@ -441,11 +471,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 3
 
-    engine, chunk_count = build_engine(settings)
+    engine, chunk_count = build_engine(settings, lambda: psycopg.connect(database_url))
     print(
         f"{'AI diagnosis' if settings.writes_diagnosis else 'Shadow reasoning'} ON: "
         f"{settings.provider}/{settings.model_name}, "
-        f"{chunk_count} runbook chunks, lookback {settings.lookback_minutes} min"
+        f"{chunk_count} runbook chunks (knowledge store: {settings.knowledge_store}), "
+        f"lookback {settings.lookback_minutes} min"
         + (" (dry run: nothing is written)" if args.dry_run else "")
     )
     if not settings.writes_diagnosis:
