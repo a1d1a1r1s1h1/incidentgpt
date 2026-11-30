@@ -204,6 +204,52 @@ ran on. **Not done:** the version is not yet in each record's provider identity,
 catch a row that mixes versions; that is the next change to make, together with rerunning the two older rows.
 These local-model rows are development evidence either way; the table in the thesis is the Claude run, last.
 
+## 9. An evidence source that is down, behind a stage that never ran
+
+Found in chunk 0 of the held-out campaign (2026-11-30), by two rehearsal trials that were not part of the dataset.
+
+A development-condition memory fault (100 MB on `payment`, which had passed 6 of 6 under rules version 1.2) was
+injected twice. Both trials recorded **ABSTAINED**: the correlation scored every hypothesis 0.0 and every feature in
+the evidence summary was empty, although the fault had happened (kube-state-metrics shows `OOMKilled`) and Prometheus
+had the samples.
+
+**Cause, verified in Core's log and code.** `tempo-0` was in `CrashLoopBackOff` (305 restarts): it is OOM-killed (exit
+137, limit 1536Mi) about twenty seconds after each start, while it replays a leftover write-ahead log and flushes a
+block. Core resolves an incident's scope (the pods and dependencies to query) with `compute_scope`, which calls
+`query_dependency_graph`, which queries Tempo. With Tempo refusing connections, `scope computation failed` for every
+incident, the incident has no scope, and the evidence builder has nothing to read. So **a Tempo outage empties the
+evidence of every failure class**, not only of the latency and dependency classes that use trace features.
+
+**What was ruled out.** The first suspicion was a restarted target with no metric baseline: the pod had been restarted
+shortly before the first trial, and a fresh pod does have far fewer samples. The second trial ran fifteen minutes
+later, after the harness had waited out its quiet window, and failed identically, so that is not the cause here (it
+remains a real risk in principle, and is not guarded against on that evidence).
+
+This is section 5 again in a new place: an incident that never reached the correlation engine with any evidence is
+scored as an abstention, which credits the system with a judgement it did not make. It would have entered the report as
+the system failing on memory exhaustion, in the direction that flatters nobody and misdirects everyone.
+
+**Guards.**
+
+- The preflight requires Tempo to be Ready and to answer a trace search, and requires that Core has logged no
+  `scope computation failed` in the last ten minutes.
+- A trial whose evidence summary has no feature with a value is not an abstention. It is excluded as an apparatus
+  failure with that reason (to be implemented as a distinct outcome in the harness, like `NO_DETECTION`, before the
+  first pilot).
+
+**Repair (2026-11-30, 22:34 UTC).** `tempo-0` was scaled to 0 and its volume mounted in a temporary pod. Its write-ahead
+log held one block dated 3 Nov (`780d6f44-...`), the exact block Tempo logged "completing block" on before every
+crash. That one directory was removed; the flushed traces and the fresh empty block were left. Tempo restarted Ready
+with no restarts and its trace search answered. **Verified** by an incident that opened afterwards (22:37 UTC, on
+`checkout`): six features with values, including the trace-derived `downstream_latency_share`, and the rules ranked
+`network_latency` at 0.61. The incident before the repair (22:33 UTC) had none.
+
+Every incident Core opened and every model call the AI worker made while Tempo was down worked from empty evidence;
+none of them is evidence about the system.
+
+**Guard implemented.** `evidence_is_empty()` in the harness excludes such a trial with the cause named (branch
+`feat/heldout-cells`, `tests/test_empty_evidence.py`).
+
 ## What is kept, and why
 
 No trial is deleted. A trial excluded for a stated methodological
