@@ -114,7 +114,7 @@ What survives an interruption, and where it lives:
 
 | What | Where | How it is protected |
 |---|---|---|
-| Trial records | `apps/evaluation/trials/*.json` (tracked) | Written at the end of each trial; an unfinished trial leaves no record and is rerun from the shortfall |
+| Trial records | `apps/evaluation/heldout_trials/*.json` (tracked; pilots in `pilot_trials/`, ids from 7001) | Written at the end of each trial; an unfinished trial leaves no record and is rerun from the shortfall. Kept apart from the development trials in `trials/` so no held-out record can be mistaken for one |
 | Evidence snapshots | the Core pod's `/data/snapshots`, copied to `datasets/snapshots/` (**git-ignored**) | Copied out of the pod and hash-checked against each record's `snapshot_hash` at every checkpoint, then zipped to a backup folder outside the repository. Replays cannot run without them |
 | Replay records | `apps/evaluation/replay_trials/<configuration>/` (tracked) | The replay runner already writes one record per trial and skips a trial that already has one |
 | Ledger | [heldout-ledger.md](heldout-ledger.md) (tracked) | One row per chunk |
@@ -140,6 +140,37 @@ using the same signals the harness already checks (`AllInjected`, pod restarts, 
 cannot be created is re-defined. A pilot that shows the system missing or misjudging the fault is **not** a reason to
 change the system: the rules, threshold, prompt and runbooks are frozen, and the result is simply what the held-out
 trial would show.
+
+## Running it
+
+`python -m evaluation.campaign <command>` (code in `apps/evaluation/src/evaluation/campaign/`).
+
+| Command | What it does |
+|---|---|
+| `status` | Reads files only. Progress per cell, the next slots, and any trial file the ledger does not mention yet |
+| `preflight --pilot --cells M1` | Runs the preflight checks above against the live system and stops |
+| `chunk --pilot --cells M1,L1 --label P1` | A pilot: the named cells, numbered from 7001, nothing counted, no header needed |
+| `chunk --label 3` | A counted chunk: the next slots of the pre-registered sequence. **Refuses to start while the ledger header is blank** |
+| `checkpoint --label 4 [--pilot]` | Secures trials whose chunk died before its own checkpoint (everything the ledger does not mention yet) |
+
+**Before a chunk**, in the shell that runs it: on the branch `data/heldout-campaign` with a clean tree (the runner commits
+to whatever is checked out, and never pushes); port-forwards to Core (`CORE_URL`, default `localhost:18000`) and
+Postgres (`DATABASE_URL`) started from a stable folder; `INCIDENTGPT_INTERNAL_TOKEN` and `INCIDENTGPT_DIAGNOSIS_MODE=ai`
+set; the AI worker running. The preflight names whichever of these is missing.
+
+**What it does that the harness does not.** It looks for the previous trial's fault in *every* trials folder (the harness
+only looks in the one it is given, so the first trial after switching between pilots and held-out trials would otherwise
+not wait for the old fault to leave the lookback). It stops at the first excluded trial, the first record made under
+other frozen values, a failed between-trial check or the time budget, and still checkpoints what finished. Ctrl-C does
+the same. A chunk label that already has a ledger row is refused before any trial runs.
+
+**Exit codes.** 0: ran as planned and everything was secured. 1: started but stopped early, or a snapshot could not be
+secured. 2: refused to start (blank header, taken label, failed preflight, bad arguments).
+
+**Not verified by machine.** The live comparison with the ledger header covers the threshold, rules version, prompt
+version, embedder and the image IDs of Core and the watcher. The model is checked on every trial record afterwards. The
+worker's own settings (`knowledge_versions`, `retrieval_store`) cannot be read from outside the worker: they are written
+in the header at pre-registration and are the owner's to leave unchanged.
 
 ## Replays (360)
 

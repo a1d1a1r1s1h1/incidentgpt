@@ -12,8 +12,11 @@ real one).
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import functools
 import json
+import math
+import pathlib
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, ParamSpec, Protocol
 
@@ -272,6 +275,40 @@ def code_matches_design(probe: Probe, design_commit: str | None) -> Check:
     except ProbeError as error:
         return Check(name, False, f"{design_commit} is not an ancestor of HEAD ({error})")
     return Check(name, True, f"clean, and contains {design_commit}")
+
+
+def previous_trial_aged_out(
+    trial_dirs: Sequence[pathlib.Path], now: datetime.datetime, lookback: datetime.timedelta
+) -> Check:
+    """The previous trial's fault must have left the lookback before the next trial's baseline is taken.
+
+    The harness works this out from the trial files in the one folder it was given. Pilots, held-out trials and the
+    older development trials live in separate folders, so the first trial after switching folders would not know that a
+    fault ended a few minutes ago, and its baseline would carry the tail of that fault. This looks in every folder."""
+    name = "previous trial's telemetry has aged out"
+    latest: tuple[datetime.datetime, str] | None = None
+    for directory in trial_dirs:
+        for path in sorted(directory.glob("TRIAL-*.json")):
+            try:
+                completed = json.loads(path.read_text(encoding="utf-8")).get("completed_at")
+                ended = datetime.datetime.fromisoformat(completed) if completed else None
+            except (OSError, ValueError, AttributeError):
+                continue  # unreadable or incomplete: ignored, exactly as the harness ignores it
+            if ended is None:
+                continue
+            if ended.tzinfo is None:
+                ended = ended.replace(tzinfo=datetime.timezone.utc)
+            if latest is None or ended > latest[0]:
+                latest = (ended, path.stem)
+    if latest is None:
+        return Check(name, True, "no earlier trial on record")
+    ended, trial_id = latest
+    remaining = ended + lookback - now
+    if remaining <= datetime.timedelta(0):
+        return Check(name, True, f"{trial_id} ended {int((now - ended).total_seconds() // 60)} minutes ago")
+    minutes = math.ceil(remaining.total_seconds() / 60)
+    ago = int((now - ended).total_seconds() // 60)
+    return Check(name, False, f"{trial_id} ended {ago} minutes ago and its fault is still inside the lookback: wait {minutes} more minutes")
 
 
 def frozen_values_match(

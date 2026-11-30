@@ -6,6 +6,7 @@ different diagnosis mode from Core, a dirty tree. A failed check stops the chunk
 """
 from __future__ import annotations
 
+import datetime
 import json
 
 import pytest
@@ -314,3 +315,56 @@ def test_all_ok_is_false_when_any_check_failed():
 @pytest.mark.parametrize("size", [10**9, 3 * 10**9])
 def test_disk_threshold_is_two_gigabytes(size):
     assert preflight.disk_has_room(FakeProbe(disk=size)).ok is (size >= 2 * 10**9)
+
+
+# --- the previous trial's fault must have left the lookback, whichever folder it was recorded in ----------------
+#
+# The harness works this out from the trial files in the one folder it was given. Pilots, held-out trials and the older
+# development trials live in separate folders, so the first trial after switching folders would not know that a fault
+# ended a few minutes ago, and its baseline would carry the tail of that fault.
+
+NOW = datetime.datetime(2026, 12, 1, 10, 0, tzinfo=datetime.timezone.utc)
+LOOKBACK = datetime.timedelta(minutes=10)
+
+
+def _trial_ended(directory, name, minutes_ago):
+    ended = NOW - datetime.timedelta(minutes=minutes_ago)
+    (directory / f"{name}.json").write_text(json.dumps({"trial_id": name, "completed_at": ended.isoformat()}), encoding="utf-8")
+
+
+def test_with_no_earlier_trial_there_is_nothing_to_wait_for(tmp_path):
+    assert preflight.previous_trial_aged_out([tmp_path, tmp_path / "missing"], NOW, LOOKBACK).ok
+
+
+def test_a_trial_that_ended_inside_the_lookback_blocks_and_says_how_much_longer(tmp_path):
+    _trial_ended(tmp_path, "TRIAL-7002", minutes_ago=4)
+
+    check = preflight.previous_trial_aged_out([tmp_path], NOW, LOOKBACK)
+
+    assert not check.ok
+    assert "TRIAL-7002" in check.detail and "wait 6 more minutes" in check.detail
+
+
+def test_a_trial_that_ended_before_the_lookback_does_not_block(tmp_path):
+    _trial_ended(tmp_path, "TRIAL-7002", minutes_ago=11)
+
+    assert preflight.previous_trial_aged_out([tmp_path], NOW, LOOKBACK).ok
+
+
+def test_the_latest_trial_in_any_folder_is_the_one_that_counts(tmp_path):
+    held_out, pilots = tmp_path / "heldout", tmp_path / "pilots"
+    held_out.mkdir()
+    pilots.mkdir()
+    _trial_ended(held_out, "TRIAL-5001", minutes_ago=300)
+    _trial_ended(pilots, "TRIAL-7004", minutes_ago=2)
+
+    check = preflight.previous_trial_aged_out([held_out, pilots], NOW, LOOKBACK)
+
+    assert not check.ok and "TRIAL-7004" in check.detail
+
+
+def test_a_record_that_cannot_be_read_is_ignored_as_the_harness_ignores_it(tmp_path):
+    (tmp_path / "TRIAL-1.json").write_text("{not json", encoding="utf-8")
+    (tmp_path / "TRIAL-2.json").write_text(json.dumps({"trial_id": "TRIAL-2"}), encoding="utf-8")
+
+    assert preflight.previous_trial_aged_out([tmp_path], NOW, LOOKBACK).ok
