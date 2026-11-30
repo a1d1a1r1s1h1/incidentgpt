@@ -17,10 +17,14 @@ import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+import httpx
+import psycopg
+
 from evaluation.campaign.preflight import ProbeError
 
 PROMETHEUS_PROXY = "/api/v1/namespaces/monitoring/services/kps-kube-prometheus-stack-prometheus:9090/proxy"
 COMMAND_TIMEOUT_SECONDS = 60.0
+HTTP_TIMEOUT_SECONDS = 10.0
 
 
 class SubprocessProbe:
@@ -34,6 +38,8 @@ class SubprocessProbe:
         platform: str = sys.platform,
         run: Callable[..., Any] = subprocess.run,
         timeout: float = COMMAND_TIMEOUT_SECONDS,
+        http_get: Callable[..., Any] = httpx.get,
+        connect: Callable[..., Any] = psycopg.connect,
     ) -> None:
         self._repo = repo
         self._disk_path = disk_path
@@ -41,6 +47,8 @@ class SubprocessProbe:
         self._platform = platform
         self._run = run
         self._timeout = timeout
+        self._http_get = http_get
+        self._connect = connect
         # What the harness itself will run with: it reads its own environment, not Core's.
         self.env: Mapping[str, str] = dict(os.environ if env is None else env)
 
@@ -106,6 +114,28 @@ class SubprocessProbe:
         if result.returncode == 1:  # pgrep's way of saying nothing matched
             return False
         raise ProbeError(f"pgrep: {(result.stderr or '').strip() or f'exit code {result.returncode}'}")
+
+    def http_status(self, url: str) -> int:
+        try:
+            return int(self._http_get(url, timeout=HTTP_TIMEOUT_SECONDS).status_code)
+        except httpx.HTTPError as error:
+            raise ProbeError(f"{url}: {error}") from error
+
+    def sql(self, database_url: str, query: str) -> list[tuple[Any, ...]]:
+        """A read-only query. The URL carries the password, so it is scrubbed from anything that is reported."""
+        try:
+            with (
+                self._connect(database_url, connect_timeout=int(HTTP_TIMEOUT_SECONDS)) as connection,
+                connection.cursor() as cursor,
+            ):
+                cursor.execute(query)
+                return [tuple(row) for row in cursor.fetchall()]
+        except Exception as error:  # the driver has its own hierarchy, and may quote the connection string
+            password = urllib.parse.urlsplit(database_url).password
+            message = str(error).replace(database_url, "<database url>")
+            if password:
+                message = message.replace(password, "***")
+            raise ProbeError(f"the database did not answer: {message}") from None
 
     def disk_free(self) -> int:
         try:

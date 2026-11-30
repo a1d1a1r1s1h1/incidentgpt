@@ -156,25 +156,39 @@ def ledger_row(
     return "| " + " | ".join(_cell(cell) for cell in cells) + " |"
 
 
-def append_ledger_row(ledger: pathlib.Path, row: str) -> None:
-    """Appends a row to the end of the chunk table. A chunk that already has a row is refused: rows are never
-    edited, and a correction is a new row that says what it corrects."""
-    text = ledger.read_bytes().decode("utf-8")
-    newline = "\r\n" if "\r\n" in text else "\n"
-    body = text.rstrip("\r\n")
-    _, marker, chunks_section = body.partition("## Chunks")
-    if not marker or not body.splitlines()[-1].lstrip().startswith("|"):
-        raise CheckpointError("the ledger does not end with the chunk table, so there is nowhere safe to append a row")
-    label = re.split(r"(?<!\\)\|", row)[1].strip()
-    existing = {
-        re.split(r"(?<!\\)\|", line)[1].strip()
+def _first_cell(line: str) -> str:
+    return re.split(r"(?<!\\)\|", line)[1].strip()
+
+
+def chunk_labels(ledger: pathlib.Path) -> set[str]:
+    """The chunk labels that already have a row in the ledger's chunk table."""
+    _, marker, chunks_section = ledger.read_bytes().decode("utf-8").partition("## Chunks")
+    if not marker:
+        return set()
+    return {
+        _first_cell(line)
         for line in chunks_section.splitlines()
         if line.lstrip().startswith("|") and not re.match(r"^\s*\|[\s|:-]*$", line)
     }
-    if label in existing:
+
+
+def refuse_taken_label(ledger: pathlib.Path, label: str) -> None:
+    """A chunk that already has a row is refused: rows are never edited, and a correction is a new row that says
+    what it corrects. Asked before a chunk runs, so the refusal does not come after an hour of trials."""
+    if label in chunk_labels(ledger):
         raise CheckpointError(
             f"chunk {label} already has a row in the ledger: rows are never edited, so a correction is a new row"
         )
+
+
+def append_ledger_row(ledger: pathlib.Path, row: str) -> None:
+    """Appends a row to the end of the chunk table, refusing a chunk label that already has one."""
+    text = ledger.read_bytes().decode("utf-8")
+    newline = "\r\n" if "\r\n" in text else "\n"
+    body = text.rstrip("\r\n")
+    if "## Chunks" not in body or not body.splitlines()[-1].lstrip().startswith("|"):
+        raise CheckpointError("the ledger does not end with the chunk table, so there is nowhere safe to append a row")
+    refuse_taken_label(ledger, _first_cell(row))
     ledger.write_bytes((body + newline + row + newline).encode("utf-8"))
 
 

@@ -49,6 +49,10 @@ class Probe(Protocol):
 
     def git(self, args: Sequence[str]) -> str: ...
 
+    def http_status(self, url: str) -> int: ...
+
+    def sql(self, database_url: str, query: str) -> list[tuple[Any, ...]]: ...
+
 
 @dataclasses.dataclass(frozen=True)
 class Check:
@@ -136,6 +140,29 @@ def no_alert_firing(probe: Probe) -> Check:
         return Check(name, True, "none")
     alerts = sorted({_alert_label(row.get("metric", {})) for row in firing})
     return Check(name, False, "firing now: " + ", ".join(alerts))
+
+
+# --- the harness's own connections ------------------------------------------------------------------------------
+#
+# The harness waits up to half an hour for old telemetry to age out before it first touches Core or Postgres, so a
+# port-forward that has dropped would cost half an hour per excluded trial if it were only found there.
+
+
+@_guarded("Core answers")
+def core_reachable(probe: Probe, core_url: str) -> Check:
+    name = "Core answers"
+    status = probe.http_status(f"{core_url.rstrip('/')}/health")
+    return Check(name, status == 200, f"/health returned {status}")
+
+
+@_guarded("Postgres answers")
+def database_answers(probe: Probe, database_url: str) -> Check:
+    """The URL carries the password, so it is used and never reported."""
+    name = "Postgres answers"
+    rows = probe.sql(database_url, "SELECT 1")
+    if [tuple(row) for row in rows] == [(1,)]:
+        return Check(name, True, "answers a query")
+    return Check(name, False, f"SELECT 1 returned {rows!r}")
 
 
 # --- the evidence sources work (validity section 9) -------------------------------------------------------------

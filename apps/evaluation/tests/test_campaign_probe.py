@@ -177,6 +177,100 @@ def test_elsewhere_pgrep_decides_and_exit_one_just_means_no_match():
         broken.process_running("worker")
 
 
+# --- HTTP and SQL -----------------------------------------------------------------------------------------------
+
+
+class FakeResponse:
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+
+def test_http_status_is_the_status_code_of_a_get():
+    seen = []
+
+    def get(url, timeout):
+        seen.append((url, timeout))
+        return FakeResponse(200)
+
+    probe = SubprocessProbe(repo=pathlib.Path("."), disk_path=pathlib.Path("."), http_get=get)
+
+    assert probe.http_status("http://localhost:18000/health") == 200
+    assert seen[0][0] == "http://localhost:18000/health" and seen[0][1] > 0
+
+
+def test_a_connection_failure_is_a_probe_error_not_an_httpx_error():
+    import httpx
+
+    def get(url, timeout):
+        raise httpx.ConnectError("refused")
+
+    probe = SubprocessProbe(repo=pathlib.Path("."), disk_path=pathlib.Path("."), http_get=get)
+
+    with pytest.raises(ProbeError, match="refused"):
+        probe.http_status("http://localhost:18000/health")
+
+
+class FakeCursor:
+    def __init__(self, rows):
+        self.rows = rows
+        self.executed = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, query):
+        self.executed.append(query)
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeConnection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return self._cursor
+
+
+def test_sql_runs_the_query_and_returns_the_rows():
+    cursor = FakeCursor([(1,)])
+    seen = []
+
+    def connect(url, **kwargs):
+        seen.append(url)
+        return FakeConnection(cursor)
+
+    probe = SubprocessProbe(repo=pathlib.Path("."), disk_path=pathlib.Path("."), connect=connect)
+
+    assert probe.sql("postgresql://u:p@h/d", "SELECT 1") == [(1,)]
+    assert cursor.executed == ["SELECT 1"] and seen == ["postgresql://u:p@h/d"]
+
+
+def test_a_database_error_is_a_probe_error_that_never_carries_the_password():
+    url = "postgresql://user:hunter2@localhost:55432/incidentgpt"
+
+    def connect(given, **kwargs):
+        raise RuntimeError(f"could not connect using {given}")
+
+    probe = SubprocessProbe(repo=pathlib.Path("."), disk_path=pathlib.Path("."), connect=connect)
+
+    with pytest.raises(ProbeError) as raised:
+        probe.sql(url, "SELECT 1")
+
+    assert "hunter2" not in str(raised.value)
+    assert "could not connect" in str(raised.value)
+
+
 # --- the disk and the environment -------------------------------------------------------------------------------
 
 

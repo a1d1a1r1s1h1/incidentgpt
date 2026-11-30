@@ -18,13 +18,31 @@ CHAOS_KINDS = ("stresschaos", "networkchaos", "podchaos", "dnschaos")
 class FakeProbe:
     """Answers canned kubectl, Prometheus, process, git and disk questions, so nothing here touches a cluster."""
 
-    def __init__(self, *, kubectl=None, prom=None, processes=(), env=None, disk=10**12, git=None):
+    def __init__(self, *, kubectl=None, prom=None, processes=(), env=None, disk=10**12, git=None, http=None, sql=None):
         self._kubectl = dict(kubectl or {})
         self._prom = dict(prom or {})
         self._processes = set(processes)
         self.env = dict(env or {})
         self._disk = disk
         self._git = dict(git or {})
+        self._http = dict(http or {})
+        self._sql = dict(sql or {})
+
+    def http_status(self, url):
+        if url not in self._http:
+            raise ProbeError(f"no answer for {url}")
+        answer = self._http[url]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def sql(self, database_url, query):
+        if query not in self._sql:
+            raise ProbeError(f"no answer for {query}")
+        answer = self._sql[query]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     def kubectl(self, args):
         key = " ".join(args)
@@ -145,6 +163,38 @@ def test_a_scope_computation_failure_in_cores_log_fails_the_check():
     broken = "ERROR:incidentgpt.api.app:scope computation failed for incident 1\n"
 
     assert not preflight.no_scope_failures(FakeProbe(kubectl={CORE_LOG: broken})).ok
+
+
+# --- the two port-forwards the harness needs --------------------------------------------------------------------
+#
+# The harness waits up to half an hour for old telemetry to age out before it first touches Core or Postgres, so a
+# port-forward that has dropped would cost half an hour per excluded trial if it were only found there.
+
+CORE_HEALTH = "http://localhost:18000/health"
+
+
+def test_core_must_answer_its_health_endpoint():
+    assert preflight.core_reachable(FakeProbe(http={CORE_HEALTH: 200}), "http://localhost:18000").ok
+
+    unwell = preflight.core_reachable(FakeProbe(http={CORE_HEALTH: 503}), "http://localhost:18000")
+    assert not unwell.ok and "503" in unwell.detail
+
+    down = preflight.core_reachable(FakeProbe(http={CORE_HEALTH: ProbeError("connection refused")}), "http://localhost:18000")
+    assert not down.ok and "connection refused" in down.detail
+
+
+def test_postgres_must_answer_a_query_and_its_url_with_the_password_is_never_reported():
+    url = "postgresql://user:hunter2@localhost:55432/incidentgpt"
+
+    assert preflight.database_answers(FakeProbe(sql={"SELECT 1": [(1,)]}), url).ok
+
+    down = preflight.database_answers(FakeProbe(sql={"SELECT 1": ProbeError("connection refused")}), url)
+    assert not down.ok and "connection refused" in down.detail
+    assert "hunter2" not in down.name + down.detail
+
+
+def test_postgres_answering_something_other_than_one_is_not_healthy():
+    assert not preflight.database_answers(FakeProbe(sql={"SELECT 1": []}), "postgresql://u:p@h/d").ok
 
 
 # --- metrics ----------------------------------------------------------------------------------------------------
