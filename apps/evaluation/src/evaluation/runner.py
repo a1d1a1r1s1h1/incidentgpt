@@ -65,6 +65,25 @@ def internal_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
+def evidence_is_empty(evidence_summary: Mapping[str, Any] | None) -> bool:
+    """True when the correlation engine was given nothing to judge: no feature has a value.
+
+    Found in chunk 0 of the held-out campaign (docs/experiments/evaluation-validity.md, section 9): with Tempo
+    down, scope computation failed for every incident, so the summary came back with every feature None, 0 or
+    False and the trial was scored ABSTAINED. An abstention is the system's judgement; this is the apparatus not
+    delivering evidence. `log_excerpts` does not count: the rules never score on it (it is for the AI to read), so
+    a summary with only excerpts is still empty to the correlation. A quiet, healthy pod is not empty: its ordinary
+    non-zero metrics are values.
+    """
+    for name, feature in (evidence_summary or {}).items():
+        if name == "log_excerpts":
+            continue
+        value = (feature or {}).get("value")
+        if value not in (None, False, 0):
+            return False
+    return True
+
+
 def trial_budget_seconds(experiment: ExperimentDefinition) -> int:
     """The longest a trial can legitimately take once the fault is in.
 
@@ -766,6 +785,16 @@ class LiveHarness:
             exclusion_reasons.append(
                 "the injected fault never reported AllInjected, so this trial "
                 "measured a cluster where nothing happened"
+            )
+
+        # An incident whose evidence is empty never gave the correlation engine anything to judge: an upstream
+        # source (Tempo, Prometheus) was down. That is the apparatus failing, so it is excluded with the reason and
+        # never scored as an abstention, which would credit or blame the system for a judgement it did not make.
+        if prediction_incident is not None and evidence_is_empty(prediction_incident.get("evidence_summary")):
+            exclusion_reasons.append(
+                "the incident's evidence summary was empty (no feature had a value), so the correlation engine "
+                "was never given the fault to judge: an apparatus failure upstream of it (scope computation, "
+                "Tempo or Prometheus), not an abstention"
             )
 
         if mode == "ai" and prediction_incident is not None and eff.state == "pending":
