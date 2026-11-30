@@ -204,37 +204,41 @@ ran on. **Not done:** the version is not yet in each record's provider identity,
 catch a row that mixes versions; that is the next change to make, together with rerunning the two older rows.
 These local-model rows are development evidence either way; the table in the thesis is the Claude run, last.
 
-## 9. A target with no baseline
+## 9. An evidence source that is down, behind a stage that never ran
 
-Found in chunk 0 of the held-out campaign (2026-11-30), by a rehearsal trial that was not part of the dataset.
+Found in chunk 0 of the held-out campaign (2026-11-30), by two rehearsal trials that were not part of the dataset.
 
-Cleaning the demo namespace meant restarting `payment`, which gave it a new pod and so new metric series. Fifteen
-minutes later a development-condition memory fault was injected into it. The trial recorded **ABSTAINED**: the
-correlation scored every hypothesis 0.0 and every metric-derived feature in the evidence summary was empty. The fault
-had happened (kube-state-metrics shows `OOMKilled`), and the same recipe had passed 6 of 6 under rules version 1.2.
+A development-condition memory fault (100 MB on `payment`, which had passed 6 of 6 under rules version 1.2) was
+injected twice. Both trials recorded **ABSTAINED**: the correlation scored every hypothesis 0.0 and every feature in
+the evidence summary was empty, although the fault had happened (kube-state-metrics shows `OOMKilled`) and Prometheus
+had the samples.
 
-Every headline feature is a delta against the ten minutes before detection (section 1). A pod that is a few minutes
-old has 6 to 9 samples in the last half hour where an older pod has about 105, so there is no baseline half to
-subtract. The quiet-window check looks for fault rows and incidents on the service, not for how old its series are,
-so it passed. An abstention caused by an empty baseline reads exactly like the system declining under weak evidence.
+**Cause, verified in Core's log and code.** `tempo-0` was in `CrashLoopBackOff` (305 restarts): it is OOM-killed (exit
+137, limit 1536Mi) about twenty seconds after each start, while it replays a leftover write-ahead log and flushes a
+block. Core resolves an incident's scope (the pods and dependencies to query) with `compute_scope`, which calls
+`query_dependency_graph`, which queries Tempo. With Tempo refusing connections, `scope computation failed` for every
+incident, the incident has no scope, and the evidence builder has nothing to read. So **a Tempo outage empties the
+evidence of every failure class**, not only of the latency and dependency classes that use trace features.
 
-**Guard.** The campaign preflight requires the target's metric history to be at least 15 minutes old, with Prometheus
-returning samples for it, before any trial. A pod is never restarted to "clean" it within 15 minutes of a trial.
+**What was ruled out.** The first suspicion was a restarted target with no metric baseline: the pod had been restarted
+shortly before the first trial, and a fresh pod does have far fewer samples. The second trial ran fifteen minutes
+later, after the harness had waited out its quiet window, and failed identically, so that is not the cause here (it
+remains a real risk in principle, and is not guarded against on that evidence).
 
-## 10. A degraded evidence source
+This is section 5 again in a new place: an incident that never reached the correlation engine with any evidence is
+scored as an abstention, which credits the system with a judgement it did not make. It would have entered the report as
+the system failing on memory exhaustion, in the direction that flatters nobody and misdirects everyone.
 
-Found in the same rehearsal. `tempo-0` has been in `CrashLoopBackOff` (305 restarts): it is OOM-killed (exit 137,
-limit 1536Mi) about twenty seconds after each start, while it replays a leftover write-ahead log and flushes a block.
-Core logs `tempo baseline search failed: connection refused` every time it builds evidence, and the trace-derived
-features (`downstream_latency_share`, `downstream_error_origin`) come back empty.
+**Guards.**
 
-Memory, CPU and failed-deployment diagnoses do not use traces, so trials of those classes still pass with Tempo down.
-Latency and dependency outages are told apart by exactly those trace features (section 2 shows how much one of them
-decides), so a latency or dependency trial run while Tempo is down measures the outage of the apparatus and not the
-rules.
+- The preflight requires Tempo to be Ready and to answer a trace search, and requires that Core has logged no
+  `scope computation failed` in the last ten minutes.
+- A trial whose evidence summary has no feature with a value is not an abstention. It is excluded as an apparatus
+  failure with that reason (to be implemented as a distinct outcome in the harness, like `NO_DETECTION`, before the
+  first pilot).
 
-**Guard.** The preflight requires Tempo to be Ready and to answer a trace search. The repair is not recorded here
-until it has been made and verified.
+The repair is not recorded here until it has been made and verified. Every incident Core opened and every model call
+the AI worker made while Tempo was down worked from empty evidence; none of them is evidence about the system.
 
 ## What is kept, and why
 

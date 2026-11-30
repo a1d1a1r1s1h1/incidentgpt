@@ -89,10 +89,11 @@ only runs on a trial whose snapshot is already backed up.
 1. **Preflight, minutes 0-5 (automated; the chunk stops if anything fails).** Cluster healthy; `chaos-daemon` on every
    node; no chaos object left in `demo`; the AI worker running with the frozen settings; no incident opened on the
    target in the last 10 minutes; keep-awake on; code at the design tag with a clean tree; every frozen value equal to
-   the ledger header; free disk. **Added after chunk 0** (see [evaluation-validity.md](evaluation-validity.md) sections
-   9 and 10): the target pod's metric history is at least 15 minutes old, with Prometheus returning samples for it (a
-   restarted pod has no baseline, and every feature came back empty); Tempo is Ready and answers a trace search
-   (latency and dependency evidence needs traces); kube-state-metrics is up.
+   the ledger header; free disk. **Added after chunk 0** (see [evaluation-validity.md](evaluation-validity.md) section
+   9): Tempo is Ready and answers a trace search, and Core has logged no `scope computation failed` in the last ten
+   minutes (with Tempo down every incident gets an empty evidence summary, whatever the class); Prometheus returns
+   samples for the target; kube-state-metrics is up. A trial whose evidence summary is entirely empty is excluded as an
+   apparatus failure, never scored as an abstention.
 2. **Trials, minutes 5-55.** The next unfinished slots of the sequence, one at a time, each through the harness's own
    quiet-window wait. After each trial the runner reads the record and notes whether it was good or excluded and why.
 3. **Checkpoint, minutes 55-60.** See below.

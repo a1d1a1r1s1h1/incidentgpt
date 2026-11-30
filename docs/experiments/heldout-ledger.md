@@ -29,3 +29,4 @@ before the first counted trial; the chunk runner refuses to start while any valu
 
 | Chunk | Start | End | Trials (id: cell, outcome) | Excluded (id: reason) | Host events | Commit |
 |---|---|---|---|---|---|---|
+| 0 | 2026-11-30 22:12 | 2026-11-30 22:35 | None counted. Two rehearsals on a development condition (`memory-exhaustion-100MB`; records kept outside the repository): TRIAL-9001 and TRIAL-9002, both ABSTAINED | Both are apparatus failures, not results: the evidence summary was empty (Tempo down, so scope computation failed for every incident; validity section 9) | `tempo-0` crash-looping since the Docker restart. Baseline cleaned: 3 finished chaos objects removed, `payment` scaled to 1 and rolled. Checkpoint mechanics verified: snapshot copied out of the pod, hash equal to the record's, zipped | the commit that adds this row |
