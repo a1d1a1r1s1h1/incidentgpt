@@ -4,6 +4,13 @@
 Proposed (2026-10-22). Nothing in this ADR is built. The hosted app stays read-only until it is accepted,
 implemented and reviewed. Planned for Sprint 5 (security hardening), not for the M2 gate.
 
+**Scope (2026-11-30).** The Project Manager reports that the Project Sponsor approved the scope change this design
+depends on: a closed group of named operators who sign in, see incidents and approve fixes (the charter's Table 12
+excludes this unless the sponsor approves it). The sponsor's name, the date, the form of the approval and the written
+one-line confirmation, which is the charter's record of a scope change, are still to be added. This changes the
+scope, not this ADR's status: the design stays Proposed and nothing is built, and it must still verify the approver's
+identity before the hosted app can approve anything (finding F3 in `docs/security/security-review.md`).
+
 ## Context
 - **Approving is only possible in the backend console today.** The Approve button (and "Verify now") exist
   only in the backend's own console (`/ui/incidents/{id}`), on the laptop, behind one operator login. The
