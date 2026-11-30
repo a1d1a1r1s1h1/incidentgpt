@@ -208,7 +208,7 @@ def _start_main(monkeypatch, mode: str) -> None:
     monkeypatch.setenv("INCIDENTGPT_LLM_PROVIDER", "lovable")
     monkeypatch.setenv(shadow.providers.LOVABLE_TOKEN_ENV, "token")
     monkeypatch.setenv("DATABASE_URL", "postgresql://example/none")
-    monkeypatch.setattr(shadow, "build_engine", lambda settings: (object(), 25))
+    monkeypatch.setattr(shadow, "build_engine", lambda settings, connect=None: (object(), 25))
     monkeypatch.setattr(shadow, "process_once", lambda *args, **kwargs: 0)
     monkeypatch.setattr(shadow.psycopg, "connect", lambda url: contextlib.nullcontext(object()))
 
@@ -405,7 +405,9 @@ def test_once_says_why_it_stopped_and_exits_with_4(monkeypatch, capsys):
     monkeypatch.setenv("INCIDENTGPT_LLM_PROVIDER", "lovable")
     monkeypatch.setenv("INCIDENTGPT_REASONING_PROXY_TOKEN", "t")
     monkeypatch.setattr(shadow.psycopg, "connect", lambda url: RecordingConnection())
-    monkeypatch.setattr(shadow, "build_engine", lambda settings: (ReasoningEngine(_Counting(_refused())), 25))
+    monkeypatch.setattr(
+        shadow, "build_engine", lambda settings, connect=None: (ReasoningEngine(_Counting(_refused())), 25)
+    )
     monkeypatch.setattr(repository, "list_eligible", lambda conn, **kwargs: [INCIDENT])
     assert shadow.main(["--once"]) == 4
     err = capsys.readouterr().err

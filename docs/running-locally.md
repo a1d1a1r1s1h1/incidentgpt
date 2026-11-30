@@ -391,6 +391,21 @@ Run from the repository root (it reads `knowledge/runbooks`). Drop `--dry-run` t
 `reasoning_shadow` row in `incident_events`; a failure is a `reasoning_shadow_failed` row, and after two
 the worker leaves that incident alone. Nothing else is written.
 
+**Runbooks in Postgres (T18, [ADR-003](adr/003-pgvector-for-rag.md)).** By default the worker reads the runbook
+files into memory. To rank them in pgvector instead, apply migration `0005_knowledge_chunks.sql`, load the table,
+and start the worker with `INCIDENTGPT_KNOWLEDGE_STORE=postgres`:
+
+```bash
+DATABASE_URL="postgresql://incidentgpt:...@localhost:5432/incidentgpt" \
+  .venv/Scripts/python -m incidentgpt.rag.ingest --dry-run   # what would be written; drop --dry-run to write
+```
+
+Run it from the repository root. It is safe to repeat: chunks already stored are skipped. Editing a runbook
+without raising its `knowledge_version` is refused (exit 3, nothing written, the changed chunk ids are listed), because
+a stored diagnosis cites the version that informed it: raise `knowledge_version` in the runbook's front matter and
+ingest again; the old version stays in the table and the new one is searched. The worker's start-up line shows
+which store it uses.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `INCIDENTGPT_REASONING` | off | `shadow` runs the worker beside the pipeline; `ai` makes its answer the diagnosis ([ADR-010](adr/010-ai-makes-the-diagnosis.md), needs `INCIDENTGPT_DIAGNOSIS_MODE=ai` too, see below); anything else is off |
@@ -402,6 +417,7 @@ the worker leaves that incident alone. Nothing else is written.
 | `INCIDENTGPT_LOVABLE_URL` | `https://incidentgpt.lovable.app/api/reason` | the Lovable app's reasoning route (only for `lovable`) |
 | `INCIDENTGPT_LLM_TIMEOUT_SECONDS` | 900 | how long one model call may take before it counts as a failure (the worker is in the background, so a long wait is fine; with the GPU shared with another program, 300 s was not enough) |
 | `INCIDENTGPT_KNOWLEDGE_DIR` | `knowledge/runbooks` | runbook corpus |
+| `INCIDENTGPT_KNOWLEDGE_STORE` | `memory` | where the runbooks are searched: `memory` reads the files above; `postgres` searches the `knowledge_chunks` table with pgvector (load it first, see above). Anything else stops the worker at start-up. If the table is empty the worker warns and uses the files |
 | `INCIDENTGPT_REASONING_LOOKBACK_MINUTES` | 120 | ignore incidents older than this |
 | `INCIDENTGPT_REASONING_BATCH` | 3 | incidents per poll |
 | `INCIDENTGPT_REASONING_POLL_SECONDS` | 15 | poll interval |

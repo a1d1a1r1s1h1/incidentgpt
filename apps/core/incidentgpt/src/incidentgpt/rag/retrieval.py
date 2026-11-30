@@ -30,22 +30,22 @@ class RetrievedChunk:
     path: str  # "hypothesis_guided" or "global_fallback"
 
 
-class KnowledgeIndex:
-    def __init__(self, chunks: list[KnowledgeChunk], embedder: EmbeddingProvider) -> None:
+class RankedIndex:
+    """The two-path retrieval, over any store that can rank its chunks best-first against a query vector.
+
+    A store implements `_ranked` and nothing else: the in-memory `KnowledgeIndex` here, and `PgKnowledgeIndex`
+    (rag/pg_index.py), which asks Postgres. Both therefore make the same choices about which chunks are
+    returned and under which path."""
+
+    def __init__(self, embedder: EmbeddingProvider) -> None:
         self.embedder = embedder
-        self.chunks = chunks
-        self.vectors = [embedder.embed(chunk.embedding_text()) for chunk in chunks]
 
     def _ranked(
-        self, query_vector: list[float], categories: set[str] | None
+        self, query_vector: list[float], categories: set[str] | None, limit: int
     ) -> list[tuple[float, KnowledgeChunk]]:
-        scored = []
-        for chunk, vector in zip(self.chunks, self.vectors):
-            if categories is not None and chunk.failure_category not in categories:
-                continue
-            scored.append((cosine_similarity(query_vector, vector), chunk))
-        scored.sort(key=lambda item: (-item[0], item[1].chunk_id))
-        return scored
+        """The best `limit` chunks (all of them when `categories` is None, else only those categories),
+        highest score first, ties by chunk id."""
+        raise NotImplementedError
 
     def retrieve(
         self,
@@ -59,12 +59,15 @@ class KnowledgeIndex:
         seen: set[str] = set()
 
         if categories:
-            for score, chunk in self._ranked(query_vector, set(categories))[:hypothesis_limit]:
+            for score, chunk in self._ranked(query_vector, set(categories), hypothesis_limit):
                 results.append(RetrievedChunk(chunk, score, "hypothesis_guided"))
                 seen.add(chunk.chunk_id)
 
-        for score, chunk in self._ranked(query_vector, None):
-            if len(results) >= (hypothesis_limit if categories else 0) + global_limit:
+        # The result is topped up to this many, so the global ranking must offer that many: at most as many of
+        # them are already taken by the guided path as there are results so far.
+        target = (hypothesis_limit if categories else 0) + global_limit
+        for score, chunk in self._ranked(query_vector, None, target):
+            if len(results) >= target:
                 break
             if chunk.chunk_id in seen:
                 continue
@@ -72,6 +75,24 @@ class KnowledgeIndex:
             seen.add(chunk.chunk_id)
 
         return results
+
+
+class KnowledgeIndex(RankedIndex):
+    def __init__(self, chunks: list[KnowledgeChunk], embedder: EmbeddingProvider) -> None:
+        super().__init__(embedder)
+        self.chunks = chunks
+        self.vectors = [embedder.embed(chunk.embedding_text()) for chunk in chunks]
+
+    def _ranked(
+        self, query_vector: list[float], categories: set[str] | None, limit: int
+    ) -> list[tuple[float, KnowledgeChunk]]:
+        scored = []
+        for chunk, vector in zip(self.chunks, self.vectors):
+            if categories is not None and chunk.failure_category not in categories:
+                continue
+            scored.append((cosine_similarity(query_vector, vector), chunk))
+        scored.sort(key=lambda item: (-item[0], item[1].chunk_id))
+        return scored[:limit]
 
 
 def build_query(

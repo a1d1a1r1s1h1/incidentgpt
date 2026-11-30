@@ -69,3 +69,10 @@ def l2_normalize(vector: list[float]) -> list[float]:
 
 def cosine_similarity(left: list[float], right: list[float]) -> float:
     return sum(a * b for a, b in zip(left, right))
+
+
+def vector_literal(vector: list[float]) -> str:
+    """pgvector's text form of a vector. Nine significant digits round-trip a float32, which is what the
+    `vector` type stores, so nothing is lost on the way in. (rag cannot borrow the memory module's helper:
+    memory imports rag.)"""
+    return "[" + ",".join(format(value, ".9g") for value in vector) + "]"
