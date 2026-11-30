@@ -93,7 +93,14 @@ only runs on a trial whose snapshot is already backed up.
    9): Tempo is Ready and answers a trace search, and Core has logged no `scope computation failed` in the last ten
    minutes (with Tempo down every incident gets an empty evidence summary, whatever the class); Prometheus returns
    samples for the target; kube-state-metrics is up. A trial whose evidence summary is entirely empty is excluded as an
-   apparatus failure, never scored as an abstention.
+   apparatus failure, never scored as an abstention. **Also learned in chunk 0:** (a) no alert is firing in `demo` and
+   none has fired for the target service in the last 10 minutes: `DemoHighRequestLatency` was firing on `checkout`
+   continuously, its p95 (0.256 s) sitting on the alert's 250 ms boundary, which opened a `latency_degradation` incident
+   every four to five minutes and would keep the quiet window from ever clearing for any cell that targets or observes
+   `checkout` (whether that is the laptop being busy or the true baseline is not yet known: it is a pilot question, and
+   the alert rule is apparatus that must not be changed to make it go away without a validity entry); (b) the harness
+   process runs with `INCIDENTGPT_DIAGNOSIS_MODE=ai`, because it reads its own environment and not Core's: the
+   rehearsals recorded `rules_only` only because it was unset.
 2. **Trials, minutes 5-55.** The next unfinished slots of the sequence, one at a time, each through the harness's own
    quiet-window wait. After each trial the runner reads the record and notes whether it was good or excluded and why.
 3. **Checkpoint, minutes 55-60.** See below.

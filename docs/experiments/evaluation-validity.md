@@ -237,8 +237,18 @@ the system failing on memory exhaustion, in the direction that flatters nobody a
   failure with that reason (to be implemented as a distinct outcome in the harness, like `NO_DETECTION`, before the
   first pilot).
 
-The repair is not recorded here until it has been made and verified. Every incident Core opened and every model call
-the AI worker made while Tempo was down worked from empty evidence; none of them is evidence about the system.
+**Repair (2026-11-30, 22:34 UTC).** `tempo-0` was scaled to 0 and its volume mounted in a temporary pod. Its write-ahead
+log held one block dated 3 Nov (`780d6f44-...`), the exact block Tempo logged "completing block" on before every
+crash. That one directory was removed; the flushed traces and the fresh empty block were left. Tempo restarted Ready
+with no restarts and its trace search answered. **Verified** by an incident that opened afterwards (22:37 UTC, on
+`checkout`): six features with values, including the trace-derived `downstream_latency_share`, and the rules ranked
+`network_latency` at 0.61. The incident before the repair (22:33 UTC) had none.
+
+Every incident Core opened and every model call the AI worker made while Tempo was down worked from empty evidence;
+none of them is evidence about the system.
+
+**Guard implemented.** `evidence_is_empty()` in the harness excludes such a trial with the cause named (branch
+`feat/heldout-cells`, `tests/test_empty_evidence.py`).
 
 ## What is kept, and why
 
