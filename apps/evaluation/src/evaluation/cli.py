@@ -14,7 +14,7 @@ import logging
 import os
 import pathlib
 
-from evaluation.experiments.catalog import EXPERIMENTS
+from evaluation.experiments.catalog import EXPERIMENTS, HELDOUT_CELLS
 from evaluation.replay import configurations as replay_configurations
 from evaluation.replay import runner as replay_runner
 from evaluation.reports import compare as reports_compare
@@ -209,6 +209,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def expand_experiments(requested: list[str]) -> list[str]:
+    """The experiment ids a `run` command means. `all` is the development experiments.
+
+    The held-out cells (docs/experiments/heldout-campaign.md) are left out of `all` on purpose: a held-out
+    condition run once as a development trial is used up and can no longer be held out. They are run only by name,
+    which is how the campaign's chunk runner asks for them.
+    """
+    if requested == ["all"]:
+        heldout = {experiment.experiment_id for experiment in HELDOUT_CELLS.values()}
+        return [experiment_id for experiment_id in EXPERIMENTS if experiment_id not in heldout]
+    return list(requested)
+
+
 def threshold_grid(lowest: float, highest: float, step: float) -> list[float]:
     """The thresholds to try, `lowest` to `highest` inclusive, rounded so 0.35 stays 0.35."""
     if step <= 0 or highest < lowest:
@@ -347,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 0
 
-    selected_ids = list(EXPERIMENTS) if args.experiments == ["all"] else args.experiments
+    selected_ids = expand_experiments(args.experiments)
     unknown = [name for name in selected_ids if name not in EXPERIMENTS]
     if unknown:
         raise SystemExit(f"unknown experiment(s): {', '.join(unknown)}")

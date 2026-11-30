@@ -10,6 +10,7 @@ import json
 import pathlib
 
 import pytest
+from evaluation import cli
 from evaluation.experiments import catalog
 
 TRIALS = pathlib.Path(__file__).resolve().parents[1] / "trials"
@@ -119,6 +120,23 @@ def test_the_control_is_on_a_service_no_development_control_used():
         catalog.NEGATIVE_CONTROL.fault.service,
         catalog.NEGATIVE_CONTROL_INVENTORY.fault.service,
     }
+
+
+def test_run_all_never_includes_a_held_out_cell():
+    # `run all` is a development command: running a held-out cell there would use the condition up before the
+    # campaign is pre-registered, and it could not be held out afterwards.
+    selected = cli.expand_experiments(["all"])
+    heldout = {experiment.experiment_id for experiment in catalog.HELDOUT_CELLS.values()}
+    assert selected
+    assert not heldout & set(selected)
+    # Everything that is not held out is still in it.
+    assert set(selected) == set(catalog.EXPERIMENTS) - heldout
+
+
+def test_a_held_out_cell_can_still_be_named_explicitly():
+    # The chunk runner names the cell it is about to run.
+    name = catalog.HELDOUT_CELLS["M1"].experiment_id
+    assert cli.expand_experiments([name]) == [name]
 
 
 def test_every_alerted_fault_outlives_the_alert_that_has_to_catch_it():
