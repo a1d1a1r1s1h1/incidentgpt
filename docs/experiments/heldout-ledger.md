@@ -4,26 +4,27 @@ The record of the campaign in [heldout-campaign.md](heldout-campaign.md): a head
 row per chunk, appended at that chunk's checkpoint. A row is never edited afterwards; a correction is a new row that says
 what it corrects. Times are UTC.
 
-**Status: not started. The header below is still blank.** It is filled in, committed and tagged (`heldout-design`)
-before the first counted trial; the chunk runner refuses to start while any value here differs from the running system.
+**Status: pre-registered on 2026-12-01 (tag `heldout-design`); no counted trial has run yet.** The header below was
+filled in, committed and tagged before the first counted trial; the chunk runner refuses to start while any value here
+differs from the running system.
 
 ## Header (fixed at pre-registration)
 
 | | |
 |---|---|
-| Design tag and commit | |
+| Design tag and commit | `heldout-design` (the commit that adds this header), on code `936e01579245` |
 | Frozen threshold, rules version | 0.35, 1.2 (tag `freeze-threshold-0.35`) |
 | Reasoning prompt version | 1.1 |
 | Runbook knowledge versions | 2026.09.1 (cpu, failed deployment, memory, latency); 2026.09.2 (dependency outage) |
 | Retrieval store, embedder | `postgres`, `hashing-v1` |
 | Model | `google/gemini-3.8-flash` via Lovable |
-| Core image ID | |
-| Watcher image ID | |
+| Core image ID | `docker.io/library/import-2026-11-30@sha256:e667eae81b9ab78aa6d4766aa7f52e17601dc4aadeac01cf72987d7a763c2f32` |
+| Watcher image ID | `docker.io/library/import-2026-11-30@sha256:3795df75dc99d801c94642f3bf77ae7f845a2d2942d889111ade6efe8be217d0` |
 | Worker settings | `INCIDENTGPT_REASONING=ai`, lookback 20 min, batch 1 |
-| Memory epoch start | |
-| Shuffle seed | |
-| Sequence (72 slots) | |
-| Snapshot backup folder | |
+| Memory epoch start | 2026-11-02 |
+| Shuffle seed | 20261130 (the first seed from 20261130 whose order never runs one class more than 4 times in a row) |
+| Sequence (72 slots) | L2 F2 N1 U2 L1 M2 N1 C1 L1 F1 N1 N1 F2 L1 N1 N1 N1 F2 M2 M2 C2 F2 D1 L1 D1 C2 N1 M2 C1 U1 D2 U2 D2 N1 C2 F1 N1 N1 U2 U1 M1 F1 F2 D1 N1 C1 U1 L2 L1 L2 C1 D2 F1 M1 U1 D2 N1 M1 M2 N1 C2 D1 U2 C1 L2 F1 D1 L2 M1 M1 C2 D2 (sha256 `06aa6dfdabb01f6f...`) |
+| Snapshot backup folder | `Z:\incidentgpt-workspace\heldout-backups` |
 
 The same header in a form the chunk runner can check (`evaluation.campaign.plan.read_header`). Every value is `null`
 until pre-registration, and the runner refuses to run a counted chunk while any is. `sequence` is the order of the 72
@@ -31,20 +32,20 @@ cells, `sequence_digest` its sha256, and `sequence_seed` the seed that produced 
 
 ```json
 {
-  "design_commit": null,
-  "abstain_threshold": null,
-  "correlation_version": null,
-  "prompt_version": null,
-  "knowledge_versions": null,
-  "embedder": null,
-  "retrieval_store": null,
-  "model": null,
-  "core_image_id": null,
-  "watcher_image_id": null,
-  "memory_epoch_start": null,
-  "sequence_seed": null,
-  "sequence": null,
-  "sequence_digest": null
+  "design_commit": "936e015792453174eadc5b6e835a88c49ef93a69",
+  "abstain_threshold": 0.35,
+  "correlation_version": "1.2",
+  "prompt_version": "1.1",
+  "knowledge_versions": "2026.09.1 (cpu_throttling, failed_deployment, memory_exhaustion, network_latency); 2026.09.2 (dependency_outage)",
+  "embedder": "hashing-v1",
+  "retrieval_store": "postgres",
+  "model": "google/gemini-3.8-flash",
+  "core_image_id": "docker.io/library/import-2026-11-30@sha256:e667eae81b9ab78aa6d4766aa7f52e17601dc4aadeac01cf72987d7a763c2f32",
+  "watcher_image_id": "docker.io/library/import-2026-11-30@sha256:3795df75dc99d801c94642f3bf77ae7f845a2d2942d889111ade6efe8be217d0",
+  "memory_epoch_start": "2026-11-02",
+  "sequence_seed": 20261130,
+  "sequence": ["L2", "F2", "N1", "U2", "L1", "M2", "N1", "C1", "L1", "F1", "N1", "N1", "F2", "L1", "N1", "N1", "N1", "F2", "M2", "M2", "C2", "F2", "D1", "L1", "D1", "C2", "N1", "M2", "C1", "U1", "D2", "U2", "D2", "N1", "C2", "F1", "N1", "N1", "U2", "U1", "M1", "F1", "F2", "D1", "N1", "C1", "U1", "L2", "L1", "L2", "C1", "D2", "F1", "M1", "U1", "D2", "N1", "M1", "M2", "N1", "C2", "D1", "U2", "C1", "L2", "F1", "D1", "L2", "M1", "M1", "C2", "D2"],
+  "sequence_digest": "06aa6dfdabb01f6f3b466789319bedab6fb4de0630fafdb654342410178bae96"
 }
 ```
 
