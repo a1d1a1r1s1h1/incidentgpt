@@ -1,0 +1,432 @@
+{
+  "trial_id": "TRIAL-7007",
+  "started_at": "2026-12-01T06:54:53.239805+00:00",
+  "completed_at": "2026-12-01T06:59:27.409684+00:00",
+  "experiment": {
+    "experiment_id": "dependency-outage-inventory-180s",
+    "description": "checkout partitioned from inventory for 180s; inventory itself stays healthy"
+  },
+  "ground_truth": {
+    "category": "dependency_outage",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "dependency_outage"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "inventory",
+    "parameters": {
+      "caller": "checkout",
+      "callee": "inventory",
+      "duration": "180s"
+    },
+    "chaos_resource": "dependency-outage-inventory-180s-6d0ff398",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-5ddddb6955-522f5",
+        "ready": true,
+        "restart_count": 29
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 598,
+    "previous_trial_ended_at": "2026-12-01T06:44:53.151350+00:00"
+  },
+  "timing": {
+    "wall_clock_seconds": 274,
+    "expected_budget_seconds": 675,
+    "stalled": false
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "full",
+    "diagnosis_mode": "ai",
+    "diagnosis_source": "ai",
+    "diagnosis_label": "AI abstained",
+    "fallback_reason": null,
+    "provider": "lovable-gateway",
+    "model": "google/gemini-3.8-flash",
+    "correlation_version": "1.2",
+    "abstain_threshold": 0.35,
+    "case_library": {
+      "memory": true,
+      "offered": [
+        "c5dd0e39-3c6d-49da-8c56-a8469a690e00:4060",
+        "32448c03-a711-4a92-8121-64c12c79ddff:4030",
+        "c9182cab-0347-472f-93ea-e884398f9994:3896"
+      ],
+      "unavailable": null,
+      "as_of": "2026-12-01T06:56:40.118000+00:00",
+      "available": 0
+    }
+  },
+  "incidents_opened": 2,
+  "incident_ids": [
+    "9df6ae54-3bcd-4680-9c8b-928fdbf880f1",
+    "8a71d083-af3c-4b09-8a9e-5b0e3861513c"
+  ],
+  "prediction_incident_id": "9df6ae54-3bcd-4680-9c8b-928fdbf880f1",
+  "evidence_snapshot_id": "EVT-9df6ae54-3bcd-4680-9c8b-928fdbf880f1-v1",
+  "snapshot_hash": "1d59df5ecf73657821b2b185251e9d717f3b8d5a8c753628e0ab1cda994bf49c",
+  "correlation_result": {
+    "decision": "no_diagnosis",
+    "top_score": 0.2173,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "memory_pressure",
+            "activation": 0.6207,
+            "contribution": 0.2173
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.2173,
+        "supporting_evidence_refs": [
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": null,
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2"
+  },
+  "evidence_summary": {
+    "log_excerpts": {
+      "value": 30,
+      "detail": {
+        "lines": [
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107905983138508",
+            "ts": "2026-12-01T06:51:45.983139+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:52418 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107907009333334",
+            "ts": "2026-12-01T06:51:47.009333+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:52424 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107908035829514",
+            "ts": "2026-12-01T06:51:48.035830+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:52428 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107909065495650",
+            "ts": "2026-12-01T06:51:49.065495+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:52432 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107910094362390",
+            "ts": "2026-12-01T06:51:50.094362+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:52446 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107911118119543",
+            "ts": "2026-12-01T06:51:51.118119+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:52460 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107912151617768",
+            "ts": "2026-12-01T06:51:52.151618+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:56104 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107912537251015",
+            "ts": "2026-12-01T06:51:52.537251+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:55636 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107913179973387",
+            "ts": "2026-12-01T06:51:53.179973+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:56110 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796107914210382512",
+            "ts": "2026-12-01T06:51:54.210383+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:56124 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107907007269681",
+            "ts": "2026-12-01T06:51:47.007270+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:60698 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107907390274839",
+            "ts": "2026-12-01T06:51:47.390275+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.13:34394 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107908033887279",
+            "ts": "2026-12-01T06:51:48.033887+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:60706 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107909063351643",
+            "ts": "2026-12-01T06:51:49.063352+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:60722 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107910091988286",
+            "ts": "2026-12-01T06:51:50.091988+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:60724 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107911116150845",
+            "ts": "2026-12-01T06:51:51.116151+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:60732 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107912149629990",
+            "ts": "2026-12-01T06:51:52.149630+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:54456 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107913177158048",
+            "ts": "2026-12-01T06:51:53.177158+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:54462 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107914208065328",
+            "ts": "2026-12-01T06:51:54.208065+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:54478 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796107915236166194",
+            "ts": "2026-12-01T06:51:55.236166+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.15:54482 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107907000827376",
+            "ts": "2026-12-01T06:51:47.000827+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:52062 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107908028078960",
+            "ts": "2026-12-01T06:51:48.028079+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:52072 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107909057424856",
+            "ts": "2026-12-01T06:51:49.057425+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:52088 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107910085048891",
+            "ts": "2026-12-01T06:51:50.085049+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:52094 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107911110828041",
+            "ts": "2026-12-01T06:51:51.110828+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:52100 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107912143963273",
+            "ts": "2026-12-01T06:51:52.143963+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:45676 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107913032732517",
+            "ts": "2026-12-01T06:51:53.032732+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.13:40132 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107913170934138",
+            "ts": "2026-12-01T06:51:53.170934+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:45690 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107914199189215",
+            "ts": "2026-12-01T06:51:54.199189+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:45692 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796107915230316367",
+            "ts": "2026-12-01T06:51:55.230316+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.15:45694 - \"POST /charge HTTP/1.1\" 200 OK"
+          }
+        ],
+        "limits": {
+          "lead": 10,
+          "chars": 300,
+          "total": 120,
+          "per_pod": 40
+        },
+        "truncated": false
+      },
+      "evidence_refs": [
+        "log:checkout-5ddddb6955-522f5:1796107905983138508",
+        "log:checkout-5ddddb6955-522f5:1796107907009333334",
+        "log:checkout-5ddddb6955-522f5:1796107908035829514",
+        "log:checkout-5ddddb6955-522f5:1796107909065495650",
+        "log:checkout-5ddddb6955-522f5:1796107910094362390",
+        "log:checkout-5ddddb6955-522f5:1796107911118119543",
+        "log:checkout-5ddddb6955-522f5:1796107912151617768",
+        "log:checkout-5ddddb6955-522f5:1796107912537251015",
+        "log:checkout-5ddddb6955-522f5:1796107913179973387",
+        "log:checkout-5ddddb6955-522f5:1796107914210382512",
+        "log:inventory-8cb96fb9-pzqjf:1796107907007269681",
+        "log:inventory-8cb96fb9-pzqjf:1796107907390274839",
+        "log:inventory-8cb96fb9-pzqjf:1796107908033887279",
+        "log:inventory-8cb96fb9-pzqjf:1796107909063351643",
+        "log:inventory-8cb96fb9-pzqjf:1796107910091988286",
+        "log:inventory-8cb96fb9-pzqjf:1796107911116150845",
+        "log:inventory-8cb96fb9-pzqjf:1796107912149629990",
+        "log:inventory-8cb96fb9-pzqjf:1796107913177158048",
+        "log:inventory-8cb96fb9-pzqjf:1796107914208065328",
+        "log:inventory-8cb96fb9-pzqjf:1796107915236166194",
+        "log:payment-8b6c6c7c-zwstf:1796107907000827376",
+        "log:payment-8b6c6c7c-zwstf:1796107908028078960",
+        "log:payment-8b6c6c7c-zwstf:1796107909057424856",
+        "log:payment-8b6c6c7c-zwstf:1796107910085048891",
+        "log:payment-8b6c6c7c-zwstf:1796107911110828041",
+        "log:payment-8b6c6c7c-zwstf:1796107912143963273",
+        "log:payment-8b6c6c7c-zwstf:1796107913032732517",
+        "log:payment-8b6c6c7c-zwstf:1796107913170934138",
+        "log:payment-8b6c6c7c-zwstf:1796107914199189215",
+        "log:payment-8b6c6c7c-zwstf:1796107915230316367"
+      ]
+    },
+    "restart_delta": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "cpu_usage_ratio": {
+      "value": 0.11719444698145469,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.07391304347826087,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.8741455078125,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": null,
+      "detail": {
+        "p99_baseline_ms": null,
+        "p99_incident_ms": null
+      },
+      "evidence_refs": []
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "downstream_error_origin": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "container_start_failures": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "downstream_latency_share": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "ABSTAINED",
+    "rca_correct": false,
+    "abstained": true,
+    "false_positive": false,
+    "predicted_category": null
+  }
+}
