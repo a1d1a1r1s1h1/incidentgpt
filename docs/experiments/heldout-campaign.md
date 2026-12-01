@@ -77,12 +77,12 @@ unbroken block. The seed and the resulting sequence are in the ledger header bef
 | 0 | 1 | Clean the baseline; build the new definitions and the chunk runner; one rehearsal pilot through the whole cycle |
 | P1-P4 | 4 | Pilots: one per new cell (12), three per chunk. They validate the **apparatus only** (did the fault happen, did an incident open). Not counted. Nothing from a pilot may change a rule, the threshold, the prompt or a runbook |
 | (pre-registration) | - | Final cells, sequence, ledger header and a pushed `heldout-design` tag. No trial before it |
-| L1-L24 | 24-26 | Three live trials each. About 17 minutes per trial (5-minute fault, 10-minute quiet window, convergence); AI mode may add a little. Chunk size is set from the pilot's measured time: two per chunk if a trial runs past 19 minutes. About two extra chunks absorb excluded trials |
+| L1-L15 | 14-16 | Five live trials each. **Measured in pilots P1 and P2: 10-13 minutes per trial** (150-250 s of fault, incident and diagnosis, then the harness's 10-minute wait for the previous fault to leave the lookback), not the 17 first assumed (which counted a full 5-minute fault; the harness removes the fault as soon as the incident has converged). Chunk size is set from the measured time: `--trials 5 --minutes 60`. About two extra chunks absorb excluded trials |
 | R1-R8 | 6-8 | 360 replays. R1 measures seconds per replay and Lovable credits per replay; the rest is planned from that |
 | A | 1 | Analysis, tables, graphs and findings (Task 29) |
 
-About 37-41 chunks, roughly 37-41 hours of laptop time. Live chunks and replay chunks can be interleaved, but a replay
-only runs on a trial whose snapshot is already backed up.
+About 30 chunks, roughly 30 hours of laptop time (the first estimate, from 17-minute trials, was 37-41). Live chunks and
+replay chunks can be interleaved, but a replay only runs on a trial whose snapshot is already backed up.
 
 ## One live chunk (60 minutes)
 
@@ -100,13 +100,17 @@ only runs on a trial whose snapshot is already backed up.
    `checkout` (whether that is the laptop being busy or the true baseline is not yet known: it is a pilot question, and
    the alert rule is apparatus that must not be changed to make it go away without a validity entry); (b) the harness
    process runs with `INCIDENTGPT_DIAGNOSIS_MODE=ai`, because it reads its own environment and not Core's: the
-   rehearsals recorded `rules_only` only because it was unset.
+   rehearsals recorded `rules_only` only because it was unset. **Also learned in pilot P2** (validity section 10): Tempo
+   can fail *during* a trial, after a preflight that passed it: it was killed for failing its probe while its memory
+   spiked, Core dropped the trace-derived features, and a trial was recorded ABSTAINED on three features of thirteen.
+   The harness now excludes any trial in whose window Core logged a Tempo search failure or a scope-computation
+   failure, or whose log it cannot read, and Tempo has 3 GiB, 2 cores and patient probes.
 2. **Trials, minutes 5-55.** The next unfinished slots of the sequence, one at a time, each through the harness's own
    quiet-window wait. After each trial the runner reads the record and notes whether it was good or excluded and why.
 3. **Checkpoint, minutes 55-60.** See below.
 4. **Stop rules.** No new trial is started if one was flagged as stalled (the host slept), Docker restarted, an
-   unexplained incident appeared on a target service, or the cluster went unhealthy. The chunk is closed with what
-   it has.
+   unexplained incident appeared on a target service, Tempo stopped answering, or the cluster went unhealthy. The chunk
+   is closed with what it has.
 
 ## Checkpointing
 

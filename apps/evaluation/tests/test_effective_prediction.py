@@ -12,7 +12,7 @@ import json
 import uuid
 
 import pytest
-from evaluation import runner
+from evaluation import runner, trace_store
 from evaluation.experiments import catalog
 from evaluation.replay.configurations import _from_diagnosis
 from evaluation.runner import HarnessConfig, LiveHarness
@@ -86,6 +86,8 @@ def make_harness(monkeypatch, tmp_path, incidents, *, wait=0, reread=None):
         "_incidents_since": lambda started, namespace, service: incidents,
         "cleanup": lambda name, namespace: None,
         "freeze_snapshot": lambda incident_id: {"evidence_snapshot_id": "EVT-1", "snapshot_hash": "h"},
+        # These tests are about the diagnosis, not the trace store: it stayed up.
+        "watch_trace_store": lambda since: trace_store.TraceStoreWatch(),
         "_incident_row": lambda incident_id: reread,
     }
     for name, stub in stubs.items():

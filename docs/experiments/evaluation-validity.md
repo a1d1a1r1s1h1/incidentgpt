@@ -250,6 +250,59 @@ none of them is evidence about the system.
 **Guard implemented.** `evidence_is_empty()` in the harness excludes such a trial with the cause named (branch
 `feat/heldout-cells`, `tests/test_empty_evidence.py`).
 
+## 10. An evidence source that fails halfway through a trial
+
+Found in pilot P2 of the held-out campaign (2026-12-01), in TRIAL-7007: a 180 s dependency outage on `inventory`. A
+pilot validates the apparatus and counts for nothing, which is what made this the place to find it.
+
+The trial recorded **ABSTAINED** (top score 0.2173, threshold 0.35). Its sibling TRIAL-7006, the same fault on `payment`,
+passed with the AI naming `dependency_outage`. The difference was in the evidence: TRIAL-7007 had 3 of 13 features with
+a value (`cpu_throttled_pct`, `cpu_usage_ratio`, `memory_peak_ratio`), and was missing exactly the trace-derived ones
+TRIAL-7006 had (`downstream_error_origin` 1.0, `downstream_latency_share` 0.9986, `p99_latency_delta` 0.2475). The AI
+abstained on thin evidence, which is the right behaviour. The result still would not have been the system's.
+
+**Cause, verified in Prometheus, the kubelet's events and Core's log (all times UTC).** Tempo's working set went from
+272 MiB at 06:57:00 to 1259 MiB thirty seconds later and then sat at 1534 MiB, against a limit of 1536 MiB. As it fought
+for memory it was throttled (22% of CPU periods at 06:57:30, 54%, 85%, 96%, 98% at 06:59:30) and used its whole core.
+Its `/ready` probe, with the chart's default 5 s timeout, failed three times from 06:58:35; the kubelet killed it
+(exit 137) at 06:59:05, its third restart of the day, and it was Ready again about a minute later. Core logged 15
+failure lines between 06:57:50 and 06:59:27 (`tempo baseline search failed`, `tempo incident search failed`, and a
+`scope computation failed` for the trial's second incident), and **none during TRIAL-7001 to 7006**. The trial ran from
+06:54:53 to 06:59:27, so the failure covered its last ninety seconds, where the evidence was being enriched and the
+snapshot frozen.
+
+The likely trigger is two incidents enriching at the same moment as the harness's snapshot freeze, all searching Tempo
+together. That is consistent with the timing and has not been isolated.
+
+**What was ruled out.** CPU as the cause: it saturated, but only after memory hit its limit, so it is the consequence.
+A damaged write-ahead log, the cause in section 9: it replayed cleanly on this restart.
+
+**Why nothing caught it.** Section 9's guard excludes a trial only when *every* feature is empty, and three had values.
+The preflight checked that Tempo was Ready before the chunk, and it was. Core's context builder logs a failed search and
+carries on without the trace features, so neither the incident nor its evidence summary records that it happened. The
+between-trial check did stop the chunk afterwards (it found Tempo without endpoints), which saved the next trial, not
+this one.
+
+**Guards.**
+
+- A trial is excluded, as an apparatus failure with the cause named, if Core logged a Tempo search failure or a
+  scope-computation failure at any point in the trial's own window (`evaluation.trace_store`,
+  `LiveHarness.watch_trace_store`, `tests/test_trace_store_failure.py`). It reads Core's log with timestamps over the
+  trial's window. **A log that cannot be read excludes the trial too**: completeness cannot then be confirmed, and an
+  unverified trial is not one to score. An excluded trial is run again, so exclusion does not shrink the sample.
+- Tempo itself is given room and patience (`infra/observability/tempo-values.yaml`, `tests/test_tempo_values.py`): memory
+  limit 1536 MiB to 3072 MiB, CPU limit 1 to 2 cores, and liveness and readiness timeouts 5 s to 15 s with a failure
+  threshold of 6 instead of 3, so a busy Tempo is neither killed nor taken out of the Service for a slow answer. Requests
+  and the endpoint probed are unchanged. This is the first line of defence; the exclusion is the second.
+
+**What the pilot record shows.** TRIAL-7007 stays in the record as it ran, with a correction row in the ledger saying it
+is not a result; D2 is piloted again. TRIAL-7001 to 7006 are unaffected (no failure lines in any of their windows).
+One of seven pilot trials hit this, so it is not rare enough to leave to the 72 counted trials.
+
+**Not guarded.** A Tempo failure that begins and ends between two enrichment ticks leaves no log line; each tick re-queries
+and the next one succeeds, so it does not change the final evidence. A failure outside every trial's window is not a
+trial's problem, and the preflight covers the start.
+
 ## What is kept, and why
 
 No trial is deleted. A trial excluded for a stated methodological
