@@ -13,7 +13,7 @@ import datetime
 import uuid
 
 import pytest
-from evaluation import runner
+from evaluation import runner, trace_store
 from evaluation.experiments import catalog
 from evaluation.runner import HarnessConfig, LiveHarness, evidence_is_empty
 from incidentgpt import diagnosis
@@ -108,6 +108,8 @@ def _trial(monkeypatch, tmp_path, incidents):
         "_incidents_since": lambda started, namespace, service: incidents,
         "cleanup": lambda name, namespace: None,
         "freeze_snapshot": lambda incident_id: {"evidence_snapshot_id": "EVT-1", "snapshot_hash": "h"},
+        # These tests are about empty evidence, not the trace store: it stayed up.
+        "watch_trace_store": lambda since: trace_store.TraceStoreWatch(),
     }
     for name, stub in stubs.items():
         monkeypatch.setattr(harness, name, stub, raising=False)

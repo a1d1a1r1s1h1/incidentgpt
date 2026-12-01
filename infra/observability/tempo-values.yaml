@@ -7,9 +7,39 @@ tempo:
   # was restarting". Trace-shape features are what separate the three
   # latency-raising failure classes, so this is not an optional
   # nicety; without headroom here those classes cannot be evaluated.
+  #
+  # Raised again, from 1536Mi, after pilot P2 of the held-out campaign
+  # (docs/experiments/evaluation-validity.md, section 10). Two incidents
+  # enriching at once plus the harness's snapshot freeze all searched Tempo
+  # together: its working set went from 272 MiB to the 1536 MiB limit in
+  # about a minute, it was throttled to the 1-CPU limit while it fought
+  # for memory, `/ready` took longer than 5 s, and the kubelet killed it
+  # (exit 137). Its searches failed for ninety seconds. So: room for the
+  # burst (memory 3 GiB, CPU 2 cores), and probes that tolerate a slow
+  # answer instead of killing or de-registering a busy Tempo. Requests are
+  # unchanged, so nothing is re-scheduled. The same condition now also
+  # excludes the trial (evaluation.trace_store): this is the first line of
+  # defence, that is the second.
   resources:
     requests: {cpu: "100m", memory: "512Mi"}
-    limits: {cpu: "1000m", memory: "1536Mi"}
+    limits: {cpu: "2000m", memory: "3072Mi"}
+  # The chart's defaults were timeoutSeconds 5, failureThreshold 3: a
+  # 30-second stall was enough to be killed. Same endpoint and port; only
+  # the patience changes, so a real hang is still caught (after ~60 s).
+  livenessProbe:
+    httpGet: {path: /ready, port: 3200}
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    timeoutSeconds: 15
+    failureThreshold: 6
+    successThreshold: 1
+  readinessProbe:
+    httpGet: {path: /ready, port: 3200}
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 15
+    failureThreshold: 6
+    successThreshold: 1
   # Single-binary mode with local filesystem storage -- same rationale
   # as Loki, no object-store dependency needed for a dev/eval cluster.
   storage:

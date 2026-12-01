@@ -31,6 +31,7 @@ from kubernetes import config as k8s_config
 from incidentgpt import diagnosis
 from psycopg.rows import dict_row
 
+from evaluation import trace_store
 from evaluation.experiments.catalog import SCRIPTED_INJECTORS, chaos_manifest, load_surge_job_manifest
 from evaluation.schemas import ExperimentDefinition, to_jsonable
 from evaluation.scoring import trial as trial_scoring
@@ -56,6 +57,16 @@ _INVALID_NAME_CHARS = re.compile(r"[^a-z0-9.-]+")
 
 
 INTERNAL_TOKEN_ENV = "INCIDENTGPT_INTERNAL_TOKEN"
+
+CORE_NAMESPACE = "incidentgpt"
+CORE_POD_PREFIX = "incidentgpt-core-"
+# Extra seconds of Core's log read before a trial's start, so a clock difference between this host and the cluster
+# can never hide a failure at the edge of the window (lines before the start are filtered out by timestamp anyway).
+LOG_WINDOW_MARGIN_SECONDS = 120
+
+
+def _utcnow() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
 
 
 def internal_headers(env: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -179,6 +190,32 @@ class LiveHarness:
 
     def _pods_for_service(self, namespace: str, service: str) -> list[Any]:
         return self.core_v1.list_namespaced_pod(namespace, label_selector=f"app={service}").items
+
+    def watch_trace_store(self, since: datetime.datetime) -> trace_store.TraceStoreWatch:
+        """Whether Core logged a trace store failure since `since`.
+
+        Read from Core's own log: its context builder swallows a failed Tempo search and carries on without the
+        trace-derived features, so nothing in the incident or the evidence summary says it happened. A log that
+        cannot be read is not reported as clean: completeness cannot then be confirmed, and the trial says so."""
+        try:
+            pods = self.core_v1.list_namespaced_pod(CORE_NAMESPACE).items
+            running = [
+                pod.metadata.name
+                for pod in pods
+                if pod.metadata.name.startswith(CORE_POD_PREFIX)
+                and pod.status.phase == "Running"
+                and not pod.metadata.deletion_timestamp
+            ]
+            if len(running) != 1:
+                return trace_store.TraceStoreWatch(unreadable=f"expected one running Core pod, found {len(running)}")
+            seconds = int((_utcnow() - since).total_seconds()) + LOG_WINDOW_MARGIN_SECONDS
+            log = self.core_v1.read_namespaced_pod_log(
+                running[0], CORE_NAMESPACE, since_seconds=max(seconds, 1), timestamps=True
+            )
+        except Exception as error:
+            logger.exception("could not read Core's log to confirm the trace store stayed up")
+            return trace_store.TraceStoreWatch(unreadable=f"{type(error).__name__}: {error}")
+        return trace_store.TraceStoreWatch(failures=trace_store.failures_since(str(log), since))
 
     def baseline_health_check(self, namespace: str, service: str) -> dict[str, Any]:
         """A trial that starts on an already-broken pod proves nothing,
@@ -796,6 +833,13 @@ class LiveHarness:
                 "was never given the fault to judge: an apparatus failure upstream of it (scope computation, "
                 "Tempo or Prometheus), not an abstention"
             )
+
+        # The other way the evidence can be incomplete: Tempo failed mid-trial. Core logs it and drops the trace
+        # features, so some metric features still have values and the guard above cannot see it (pilot P2,
+        # TRIAL-7007; validity section 10). Read from Core's log over the trial's own window.
+        trace_reason = trace_store.exclusion_reason(self.watch_trace_store(started_at))
+        if trace_reason:
+            exclusion_reasons.append(trace_reason)
 
         if mode == "ai" and prediction_incident is not None and eff.state == "pending":
             exclusion_reasons.append(
