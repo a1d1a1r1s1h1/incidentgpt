@@ -141,7 +141,8 @@ def render(
     section = section[: block.start()] + "```json\n" + _json_block(header) + "\n```" + section[block.end() :]
     for label, value in _table_rows(header, backup_dir, seed_start, max_run).items():
         section = re.sub(
-            rf"^\|\s*{re.escape(label)}\s*\|\s*\|\s*$",
+            # [ \t], not \s: \s also matches a newline, so a trailing \s* ate the blank line that ends the table.
+            rf"^\|[ \t]*{re.escape(label)}[ \t]*\|[ \t]*\|[ \t]*$",
             lambda _match, label=label, value=value: f"| {label} | {value} |",
             section,
             flags=re.M,

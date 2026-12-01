@@ -142,6 +142,19 @@ def test_nothing_outside_the_header_section_changes():
     assert text.split("## Header", 1)[0] == original.split("## Header", 1)[0]
 
 
+def test_the_blank_line_after_the_table_is_kept_so_the_next_paragraph_is_not_read_as_a_table_row():
+    # In GitHub-flavoured markdown a line directly under a table is another row of it. The header section is the one
+    # place the text is rewritten, so the blank line that ends the table has to survive being filled.
+    _, text = _rendered()
+    lines = text.split("## Header", 1)[1].split("## Chunks", 1)[0].split("\n")
+
+    last_row = max(index for index, line in enumerate(lines) if line.startswith("|"))
+
+    assert lines[last_row].startswith("| Snapshot backup folder |")
+    assert lines[last_row + 1] == ""
+    assert lines[last_row + 2].startswith("The same header in a form")
+
+
 def test_a_ledger_with_no_header_block_is_refused():
     with pytest.raises(preregister.PreregistrationError, match="header"):
         preregister.render("# Ledger\n\nnothing\n", _build(), backup_dir="x")
