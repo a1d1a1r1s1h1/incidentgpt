@@ -24,7 +24,7 @@ import sys
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from evaluation.campaign import chunk, plan
+from evaluation.campaign import chunk, plan, preregister
 from evaluation.campaign.checkpoint import CheckpointError, refuse_taken_label
 from evaluation.campaign.chunk import ChunkConfig, ChunkResult, NamedCheck, Services
 from evaluation.campaign.plan import Slot
@@ -243,6 +243,22 @@ def build_parser() -> argparse.ArgumentParser:
     checkpoint = commands.add_parser("checkpoint", help="secure trials the ledger does not mention yet")
     chunky(checkpoint, label_required=True)
     checkpoint.add_argument("trial_ids", nargs="*", help="default: every trial file the ledger does not mention")
+
+    pre = commands.add_parser("preregister", help="fill in the ledger header before the first counted trial")
+    pre.add_argument("--ledger", type=pathlib.Path, default=DEFAULT_LEDGER)
+    pre.add_argument("--backup-dir", type=pathlib.Path, default=DEFAULT_BACKUP_DIR)
+    pre.add_argument("--model", default=preregister.DEFAULT_MODEL)
+    pre.add_argument("--retrieval-store", default=preregister.DEFAULT_RETRIEVAL_STORE)
+    pre.add_argument("--knowledge-versions", default=preregister.DEFAULT_KNOWLEDGE_VERSIONS)
+    pre.add_argument("--memory-epoch-start", default=preregister.DEFAULT_MEMORY_EPOCH_START)
+    pre.add_argument("--seed-start", type=int, default=preregister.SEED_START)
+    pre.add_argument("--max-class-run", type=int, default=preregister.MAX_CLASS_RUN)
+    pre.add_argument(
+        "--kube-context",
+        default=None,
+        help="the kubectl context to read the running system from (the default context may be another cluster)",
+    )
+    pre.add_argument("--write", action="store_true", help="write the header into the ledger (default: a dry run)")
     return parser
 
 
@@ -386,11 +402,57 @@ def _checkpoint(args: argparse.Namespace, build_services: BuildServices) -> int:
     return 0 if all(copy.ok for copy in outcome.copies) else 1
 
 
-def main(argv: Sequence[str] | None = None, *, build_services: BuildServices | None = None) -> int:
+def _preregister(args: argparse.Namespace, make_probe: Callable[[], Probe] | None) -> int:
+    probe = (
+        make_probe()
+        if make_probe
+        else SubprocessProbe(repo=REPO_ROOT, disk_path=REPO_ROOT, kube_context=args.kube_context)
+    )
+    result = preregister.preregister(
+        probe,
+        args.ledger,
+        backup_dir=args.backup_dir,
+        write=args.write,
+        model=args.model,
+        retrieval_store=args.retrieval_store,
+        knowledge_versions=args.knowledge_versions,
+        memory_epoch_start=args.memory_epoch_start,
+        seed_start=args.seed_start,
+        max_run=args.max_class_run,
+    )
+    header = result.header
+    print("Pre-registration " + ("WRITTEN to the ledger" if result.written else "(dry run: nothing written)"))
+    print(f"  design commit    {header['design_commit'][:12]} (the code the campaign runs on)")
+    print(
+        f"  frozen values    threshold {header['abstain_threshold']}, rules {header['correlation_version']}, "
+        f"prompt {header['prompt_version']}, embedder {header['embedder']}"
+    )
+    print(f"  Core image       {header['core_image_id']}")
+    print(f"  watcher image    {header['watcher_image_id']}")
+    print(f"  model, store     {header['model']}, {header['retrieval_store']}; memory epoch {header['memory_epoch_start']}")
+    print(f"  shuffle          seed {header['sequence_seed']}, digest {header['sequence_digest'][:16]}")
+    print(f"  order            {' '.join(header['sequence'])}")
+    if not result.written:
+        print("This was a dry run. Re-run with --write to fill the ledger (a filled header is never overwritten).")
+        return 0
+    print("Nothing was committed or tagged. Next, by hand:")
+    for step in result.next_steps:
+        print(f"  {step}")
+    return 0
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    build_services: BuildServices | None = None,
+    make_probe: Callable[[], Probe] | None = None,
+) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = build_parser().parse_args(argv)
     builder = build_services or default_services
     try:
+        if args.command == "preregister":
+            return _preregister(args, make_probe)
         if args.command == "status":
             return _status(args)
         if args.command == "preflight":
@@ -398,6 +460,6 @@ def main(argv: Sequence[str] | None = None, *, build_services: BuildServices | N
         if args.command == "chunk":
             return _chunk(args, builder)
         return _checkpoint(args, builder)
-    except (UsageError, CheckpointError, plan.HeaderError) as error:
+    except (UsageError, CheckpointError, plan.HeaderError, preregister.PreregistrationError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 2
