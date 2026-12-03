@@ -1,0 +1,715 @@
+{
+  "trial_id": "TRIAL-5052",
+  "started_at": "2026-12-03T16:43:07.847302+00:00",
+  "completed_at": "2026-12-03T16:47:13.086495+00:00",
+  "experiment": {
+    "experiment_id": "dependency-outage-inventory-180s",
+    "description": "checkout partitioned from inventory for 180s; inventory itself stays healthy"
+  },
+  "ground_truth": {
+    "category": "dependency_outage",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "dependency_outage"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "inventory",
+    "parameters": {
+      "caller": "checkout",
+      "callee": "inventory",
+      "duration": "180s"
+    },
+    "chaos_resource": "dependency-outage-inventory-180s-23dff978",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-5ddddb6955-522f5",
+        "ready": true,
+        "restart_count": 40
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 1075,
+    "previous_trial_ended_at": "2026-12-03T16:24:39.128314+00:00"
+  },
+  "timing": {
+    "wall_clock_seconds": 245,
+    "expected_budget_seconds": 675,
+    "stalled": false
+  },
+  "excluded": false,
+  "excluded_reason": null,
+  "pipeline": {
+    "configuration": "full",
+    "diagnosis_mode": "ai",
+    "diagnosis_source": "ai",
+    "diagnosis_label": "AI diagnosis",
+    "fallback_reason": null,
+    "provider": "lovable-gateway",
+    "model": "google/gemini-3.8-flash",
+    "correlation_version": "1.2",
+    "abstain_threshold": 0.35,
+    "case_library": {
+      "memory": true,
+      "offered": [],
+      "unavailable": null,
+      "as_of": "2026-12-03T16:44:10.118000+00:00",
+      "available": 0
+    }
+  },
+  "incidents_opened": 1,
+  "incident_ids": [
+    "abddec6b-8907-4b32-8329-dd734067cd0d"
+  ],
+  "prediction_incident_id": "abddec6b-8907-4b32-8329-dd734067cd0d",
+  "evidence_snapshot_id": "EVT-abddec6b-8907-4b32-8329-dd734067cd0d-v1",
+  "snapshot_hash": "60078ddb074877057a24dc511d73bbac4c634edbacc6d6023b832661bb5199e6",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.7,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "downstream_errors_dominate",
+            "activation": 1.0,
+            "contribution": 0.45
+          },
+          {
+            "name": "error_rate_spike",
+            "activation": 1.0,
+            "contribution": 0.25
+          }
+        ],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.7,
+        "supporting_evidence_refs": [
+          "tempo:fe224d74cefb0f0403cb1b78f3f4ac7d",
+          "tempo:8a9a575db421c343d58112e831f13bac",
+          "tempo:2dd775606660d7b84677640f30c3b7a2",
+          "tempo:2ee37e48475f3761b9931a81635563e6",
+          "tempo:1af480446ffca89a01c00b3e22d67baf",
+          "loki:demo"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "wait_dominates_compute",
+            "activation": 1.0,
+            "contribution": 0.35
+          }
+        ],
+        "category": "network_latency",
+        "hypothesis_score": 0.35,
+        "supporting_evidence_refs": [
+          "tempo:fe224d74cefb0f0403cb1b78f3f4ac7d",
+          "tempo:8a9a575db421c343d58112e831f13bac",
+          "tempo:2dd775606660d7b84677640f30c3b7a2",
+          "tempo:2ee37e48475f3761b9931a81635563e6",
+          "tempo:1af480446ffca89a01c00b3e22d67baf"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "memory_pressure",
+            "activation": 0.163,
+            "contribution": 0.057
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.057,
+        "supporting_evidence_refs": [
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "dependency_outage",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2"
+  },
+  "evidence_summary": {
+    "log_excerpts": {
+      "value": 60,
+      "detail": {
+        "lines": [
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316221234067249",
+            "ts": "2026-12-03T16:43:41.234067+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316232259855295",
+            "ts": "2026-12-03T16:43:52.259855+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:49814 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316232261739107",
+            "ts": "2026-12-03T16:43:52.261739+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316232261765999",
+            "ts": "2026-12-03T16:43:52.261766+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316232261894827",
+            "ts": "2026-12-03T16:43:52.261895+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316232261901650",
+            "ts": "2026-12-03T16:43:52.261902+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316232262198854",
+            "ts": "2026-12-03T16:43:52.262199+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243287248250",
+            "ts": "2026-12-03T16:44:03.287248+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:46274 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243288811051",
+            "ts": "2026-12-03T16:44:03.288811+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243288841490",
+            "ts": "2026-12-03T16:44:03.288841+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243288997673",
+            "ts": "2026-12-03T16:44:03.288998+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289007843",
+            "ts": "2026-12-03T16:44:03.289008+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289371048",
+            "ts": "2026-12-03T16:44:03.289371+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289379244",
+            "ts": "2026-12-03T16:44:03.289379+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "response = await self._transport.handle_async_request("
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289384534",
+            "ts": "2026-12-03T16:44:03.289384+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289388882",
+            "ts": "2026-12-03T16:44:03.289389+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "File \"/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py\", line 376, in handle_async_request"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289393622",
+            "ts": "2026-12-03T16:44:03.289394+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "with map_httpcore_exceptions():"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289397900",
+            "ts": "2026-12-03T16:44:03.289398+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "^^^^^^^^^^^^^^^^^^^^^^^^^"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289402258",
+            "ts": "2026-12-03T16:44:03.289402+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "File \"/usr/local/lib/python3.12/contextlib.py\", line 158, in __exit__"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289406717",
+            "ts": "2026-12-03T16:44:03.289407+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "self.gen.throw(value)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289411206",
+            "ts": "2026-12-03T16:44:03.289411+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "File \"/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py\", line 89, in map_httpcore_exceptions"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289415955",
+            "ts": "2026-12-03T16:44:03.289416+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise mapped_exc(message) from exc"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316243289420494",
+            "ts": "2026-12-03T16:44:03.289421+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "httpx.ConnectTimeout"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316254314465693",
+            "ts": "2026-12-03T16:44:14.314466+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:34788 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316254317760453",
+            "ts": "2026-12-03T16:44:14.317760+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316254317813150",
+            "ts": "2026-12-03T16:44:14.317813+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316254318064718",
+            "ts": "2026-12-03T16:44:14.318065+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316254318079255",
+            "ts": "2026-12-03T16:44:14.318079+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316254318722228",
+            "ts": "2026-12-03T16:44:14.318722+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316265343323129",
+            "ts": "2026-12-03T16:44:25.343323+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:37174 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316265347704072",
+            "ts": "2026-12-03T16:44:25.347704+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316265347792726",
+            "ts": "2026-12-03T16:44:25.347793+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316265348191275",
+            "ts": "2026-12-03T16:44:25.348191+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316265348208057",
+            "ts": "2026-12-03T16:44:25.348208+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316265348819761",
+            "ts": "2026-12-03T16:44:25.348820+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316276467482196",
+            "ts": "2026-12-03T16:44:36.467482+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:49522 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316276470734860",
+            "ts": "2026-12-03T16:44:36.470735+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316276470794586",
+            "ts": "2026-12-03T16:44:36.470794+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316276471067092",
+            "ts": "2026-12-03T16:44:36.471067+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796316276471082121",
+            "ts": "2026-12-03T16:44:36.471082+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316185954668949",
+            "ts": "2026-12-03T16:43:05.954669+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:47260 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316186979200908",
+            "ts": "2026-12-03T16:43:06.979201+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:49330 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316188071209658",
+            "ts": "2026-12-03T16:43:08.071210+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:49336 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316189467217691",
+            "ts": "2026-12-03T16:43:09.467218+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:53568 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316199466245366",
+            "ts": "2026-12-03T16:43:19.466245+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:43162 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316209464463410",
+            "ts": "2026-12-03T16:43:29.464463+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:33684 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316219463997469",
+            "ts": "2026-12-03T16:43:39.463997+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:33974 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316229462997354",
+            "ts": "2026-12-03T16:43:49.462997+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:49336 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316239462158809",
+            "ts": "2026-12-03T16:43:59.462159+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:53100 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796316249462378957",
+            "ts": "2026-12-03T16:44:09.462379+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:57024 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316200121930292",
+            "ts": "2026-12-03T16:43:20.121930+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:34966 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316206369906371",
+            "ts": "2026-12-03T16:43:26.369906+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.3:40676 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316211224153639",
+            "ts": "2026-12-03T16:43:31.224154+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39290 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316216369259218",
+            "ts": "2026-12-03T16:43:36.369259+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.3:40506 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316222256264594",
+            "ts": "2026-12-03T16:43:42.256265+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:60480 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316226368947422",
+            "ts": "2026-12-03T16:43:46.368948+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.3:53052 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316233281979598",
+            "ts": "2026-12-03T16:43:53.281980+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:48490 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316236368375372",
+            "ts": "2026-12-03T16:43:56.368375+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.3:33126 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316244305541449",
+            "ts": "2026-12-03T16:44:04.305541+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:46518 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796316246367758135",
+            "ts": "2026-12-03T16:44:06.367758+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.3:48858 - \"GET /metrics HTTP/1.1\" 200 OK"
+          }
+        ],
+        "limits": {
+          "lead": 10,
+          "chars": 300,
+          "total": 120,
+          "per_pod": 40
+        },
+        "truncated": true
+      },
+      "evidence_refs": [
+        "log:checkout-5ddddb6955-522f5:1796316221234067249",
+        "log:checkout-5ddddb6955-522f5:1796316232259855295",
+        "log:checkout-5ddddb6955-522f5:1796316232261739107",
+        "log:checkout-5ddddb6955-522f5:1796316232261765999",
+        "log:checkout-5ddddb6955-522f5:1796316232261894827",
+        "log:checkout-5ddddb6955-522f5:1796316232261901650",
+        "log:checkout-5ddddb6955-522f5:1796316232262198854",
+        "log:checkout-5ddddb6955-522f5:1796316243287248250",
+        "log:checkout-5ddddb6955-522f5:1796316243288811051",
+        "log:checkout-5ddddb6955-522f5:1796316243288841490",
+        "log:checkout-5ddddb6955-522f5:1796316243288997673",
+        "log:checkout-5ddddb6955-522f5:1796316243289007843",
+        "log:checkout-5ddddb6955-522f5:1796316243289371048",
+        "log:checkout-5ddddb6955-522f5:1796316243289379244",
+        "log:checkout-5ddddb6955-522f5:1796316243289384534",
+        "log:checkout-5ddddb6955-522f5:1796316243289388882",
+        "log:checkout-5ddddb6955-522f5:1796316243289393622",
+        "log:checkout-5ddddb6955-522f5:1796316243289397900",
+        "log:checkout-5ddddb6955-522f5:1796316243289402258",
+        "log:checkout-5ddddb6955-522f5:1796316243289406717",
+        "log:checkout-5ddddb6955-522f5:1796316243289411206",
+        "log:checkout-5ddddb6955-522f5:1796316243289415955",
+        "log:checkout-5ddddb6955-522f5:1796316243289420494",
+        "log:checkout-5ddddb6955-522f5:1796316254314465693",
+        "log:checkout-5ddddb6955-522f5:1796316254317760453",
+        "log:checkout-5ddddb6955-522f5:1796316254317813150",
+        "log:checkout-5ddddb6955-522f5:1796316254318064718",
+        "log:checkout-5ddddb6955-522f5:1796316254318079255",
+        "log:checkout-5ddddb6955-522f5:1796316254318722228",
+        "log:checkout-5ddddb6955-522f5:1796316265343323129",
+        "log:checkout-5ddddb6955-522f5:1796316265347704072",
+        "log:checkout-5ddddb6955-522f5:1796316265347792726",
+        "log:checkout-5ddddb6955-522f5:1796316265348191275",
+        "log:checkout-5ddddb6955-522f5:1796316265348208057",
+        "log:checkout-5ddddb6955-522f5:1796316265348819761",
+        "log:checkout-5ddddb6955-522f5:1796316276467482196",
+        "log:checkout-5ddddb6955-522f5:1796316276470734860",
+        "log:checkout-5ddddb6955-522f5:1796316276470794586",
+        "log:checkout-5ddddb6955-522f5:1796316276471067092",
+        "log:checkout-5ddddb6955-522f5:1796316276471082121",
+        "log:inventory-8cb96fb9-pzqjf:1796316185954668949",
+        "log:inventory-8cb96fb9-pzqjf:1796316186979200908",
+        "log:inventory-8cb96fb9-pzqjf:1796316188071209658",
+        "log:inventory-8cb96fb9-pzqjf:1796316189467217691",
+        "log:inventory-8cb96fb9-pzqjf:1796316199466245366",
+        "log:inventory-8cb96fb9-pzqjf:1796316209464463410",
+        "log:inventory-8cb96fb9-pzqjf:1796316219463997469",
+        "log:inventory-8cb96fb9-pzqjf:1796316229462997354",
+        "log:inventory-8cb96fb9-pzqjf:1796316239462158809",
+        "log:inventory-8cb96fb9-pzqjf:1796316249462378957",
+        "log:payment-8b6c6c7c-zwstf:1796316200121930292",
+        "log:payment-8b6c6c7c-zwstf:1796316206369906371",
+        "log:payment-8b6c6c7c-zwstf:1796316211224153639",
+        "log:payment-8b6c6c7c-zwstf:1796316216369259218",
+        "log:payment-8b6c6c7c-zwstf:1796316222256264594",
+        "log:payment-8b6c6c7c-zwstf:1796316226368947422",
+        "log:payment-8b6c6c7c-zwstf:1796316233281979598",
+        "log:payment-8b6c6c7c-zwstf:1796316236368375372",
+        "log:payment-8b6c6c7c-zwstf:1796316244305541449",
+        "log:payment-8b6c6c7c-zwstf:1796316246367758135"
+      ]
+    },
+    "restart_delta": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "cpu_usage_ratio": {
+      "value": 0.06900004486920856,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": 4.487202230515429,
+      "detail": {
+        "baseline_errors": 30,
+        "incident_errors": 17,
+        "baseline_rate_per_s": 0.05,
+        "incident_rate_per_s": 0.27436011152577144
+      },
+      "evidence_refs": [
+        "loki:demo"
+      ]
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.06557377049180328,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.7825927734375,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": 0.00853586434362727,
+      "detail": {
+        "p99_baseline_ms": 10023.016345600001,
+        "p99_incident_ms": 10108.571453440001
+      },
+      "evidence_refs": [
+        "tempo:7c90a58844f46701607250a139d287d1",
+        "tempo:7d08054af745f0ad3bc414b48722ef05",
+        "tempo:f00890d61edf3c86e81008ce7bd1c81d",
+        "tempo:9063a3488c5dbb4fec60966341212024",
+        "tempo:78b4df14ad3d620948f4ab152d624670",
+        "tempo:34b2e46cf784bc32e5aa0070abf80c09",
+        "tempo:4ddc9511ff5a24df519dd1f5ba4257e7",
+        "tempo:83a28a89a7cde6e35ae0e279a9f19d5d",
+        "tempo:45931867011f66c42b50d1a4ff6cd9f7",
+        "tempo:1391e4868c6ad0edfc55bde18e1ca51b",
+        "tempo:c7223eb543599119daebac55d2740291",
+        "tempo:b045685ec15c9c1c10dc0a696fd06062",
+        "tempo:85e7508a0f8659383906e08043f1d7a9",
+        "tempo:e2c609782b934a2c88f155763f05deb5",
+        "tempo:74f2a440ab85ce1643be635d8b25ea62",
+        "tempo:dc3080d688056867b9d39e6de05d6849",
+        "tempo:6d8ee112b9d859e604d25c5431a83652",
+        "tempo:903fd25c0609a6ba36e0429a2b685f51",
+        "tempo:c8b573d5ad9f9ee2d5d4432c8ba27f9d",
+        "tempo:ea464274449868ffe4561182fc2fc249",
+        "tempo:fe224d74cefb0f0403cb1b78f3f4ac7d",
+        "tempo:8a9a575db421c343d58112e831f13bac",
+        "tempo:2dd775606660d7b84677640f30c3b7a2",
+        "tempo:2ee37e48475f3761b9931a81635563e6",
+        "tempo:1af480446ffca89a01c00b3e22d67baf",
+        "tempo:d1da35b00f0544dcde640dc03045ad55"
+      ]
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "downstream_error_origin": {
+      "value": 1.0,
+      "detail": {
+        "erroring_traces": 5,
+        "downstream_origin": 5
+      },
+      "evidence_refs": [
+        "tempo:fe224d74cefb0f0403cb1b78f3f4ac7d",
+        "tempo:8a9a575db421c343d58112e831f13bac",
+        "tempo:2dd775606660d7b84677640f30c3b7a2",
+        "tempo:2ee37e48475f3761b9931a81635563e6",
+        "tempo:1af480446ffca89a01c00b3e22d67baf"
+      ]
+    },
+    "container_start_failures": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "downstream_latency_share": {
+      "value": 0.9968982498625728,
+      "detail": {
+        "traces_measured": 5
+      },
+      "evidence_refs": [
+        "tempo:fe224d74cefb0f0403cb1b78f3f4ac7d",
+        "tempo:8a9a575db421c343d58112e831f13bac",
+        "tempo:2dd775606660d7b84677640f30c3b7a2",
+        "tempo:2ee37e48475f3761b9931a81635563e6",
+        "tempo:1af480446ffca89a01c00b3e22d67baf"
+      ]
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "PASS",
+    "rca_correct": true,
+    "abstained": false,
+    "false_positive": false,
+    "predicted_category": "dependency_outage"
+  }
+}
