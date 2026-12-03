@@ -1,0 +1,664 @@
+{
+  "trial_id": "TRIAL-5057",
+  "started_at": "2026-12-03T17:57:06.738889+00:00",
+  "completed_at": "2026-12-03T17:59:53.903903+00:00",
+  "experiment": {
+    "experiment_id": "failed-deployment-checkout",
+    "description": "Rolls checkout to incidentgpt/demo-service:v0-heldout-missing, an image tag that does not exist"
+  },
+  "ground_truth": {
+    "category": "failed_deployment",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "failed_deployment"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "checkout",
+    "parameters": {
+      "image": "incidentgpt/demo-service:v0-heldout-missing"
+    },
+    "chaos_resource": "failed-deployment-checkout-b824693b",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "checkout-5ddddb6955-522f5",
+        "ready": true,
+        "restart_count": 40
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 0,
+    "previous_trial_ended_at": "2026-12-03T17:45:56.022736+00:00"
+  },
+  "timing": {
+    "wall_clock_seconds": 167,
+    "expected_budget_seconds": 495,
+    "stalled": false
+  },
+  "excluded": true,
+  "excluded_reason": "the trace store (Tempo) failed during the trial: Core logged 1 failure line(s) between 17:58:03 and 17:58:03 UTC (tempo incident search failed x1). The trace-derived evidence is missing or partial, so the diagnosis was made on incomplete evidence: an apparatus failure, not an abstention",
+  "pipeline": {
+    "configuration": "full",
+    "diagnosis_mode": "ai",
+    "diagnosis_source": "ai",
+    "diagnosis_label": "AI diagnosis",
+    "fallback_reason": null,
+    "provider": "lovable-gateway",
+    "model": "google/gemini-3.8-flash",
+    "correlation_version": "1.2",
+    "abstain_threshold": 0.35,
+    "case_library": {
+      "memory": true,
+      "offered": [
+        "a9a4538e-2571-4cd3-8daa-c4a71552f1f5:4150"
+      ],
+      "unavailable": null,
+      "as_of": "2026-12-03T17:57:08.908254+00:00",
+      "available": 0
+    }
+  },
+  "incidents_opened": 2,
+  "incident_ids": [
+    "25062e87-8b57-4b82-84b0-3ce0ab14b4b7",
+    "23d82064-99e6-42ed-805e-d1a8eab144fc"
+  ],
+  "prediction_incident_id": "25062e87-8b57-4b82-84b0-3ce0ab14b4b7",
+  "evidence_snapshot_id": "EVT-25062e87-8b57-4b82-84b0-3ce0ab14b4b7-v1",
+  "snapshot_hash": "65e4d3b1a63e08154d31ddfad3c18c2ef8ef0b5b2ab7326231ddcbbb478b17d8",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.825,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "deploy_in_incident_window",
+            "activation": 0.3,
+            "contribution": 0.075
+          },
+          {
+            "name": "deploy_precedes_symptom",
+            "activation": 1.0,
+            "contribution": 0.4
+          },
+          {
+            "name": "container_start_failures",
+            "activation": 1.0,
+            "contribution": 0.35
+          }
+        ],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.825,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:7527",
+          "k8s_resource_event:7539",
+          "k8s_resource_event:7529",
+          "k8s_resource_event:7543",
+          "k8s_resource_event:7545",
+          "k8s_resource_event:7548",
+          "k8s_resource_event:7550",
+          "k8s_resource_event:7553"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "latency_degraded_without_errors",
+            "activation": 1.0,
+            "contribution": 0.4
+          },
+          {
+            "name": "wait_dominates_compute",
+            "activation": 0.1771,
+            "contribution": 0.062
+          },
+          {
+            "name": "downstream_slow_but_healthy",
+            "activation": 1.0,
+            "contribution": 0.25
+          }
+        ],
+        "category": "network_latency",
+        "hypothesis_score": 0.712,
+        "supporting_evidence_refs": [
+          "tempo:319736ef263c75582f8e82b5ddf0cb78",
+          "tempo:392b195201d57b95b4b71fdac05dbe15",
+          "tempo:30bbc19e04e5ec4dde4e7b9fea63cc6f",
+          "tempo:2b63034cf3a5e2ad032da4017d9fb110",
+          "tempo:2263c781c7e62467108eee35f522f540",
+          "tempo:6433e9d16753795f95a8518ae5f3e1a4",
+          "tempo:25a48fbb67b7dae8f31592bffc658c10",
+          "tempo:9f8170939ce1274556917b8d186012c0",
+          "tempo:4fb2aebbe4ac992e4802b91c0629951d",
+          "tempo:39ea63b3fa03d4d89115ee7f1fa8c730",
+          "tempo:a5f48c30f4376aed275d669655f7aa6c",
+          "tempo:2ca55238b9d9b5bbaef973c6f31fa06b",
+          "tempo:ab4b39e7965b8b5ba0b4ba7ebaa4b271",
+          "tempo:1b8592a6dc5230615f6baec232899515",
+          "tempo:5bba1c7c6a8a80e3417f41db8c9b2486",
+          "tempo:4f266f5ab5e075ffc91ae67f9799a4ae",
+          "tempo:4e2f6fc5c10e2d38413ee3751a0a0c9b",
+          "tempo:230c3a0a157778eebe849a35c5f76f41",
+          "tempo:6fefb784b376581bac2ef14f0a0f4c8f",
+          "tempo:a5a0b25a8e8bb4d9a0ebc48ba3781642",
+          "tempo:8c25a9567cb6a498b5a1a3cab0e4e9ca",
+          "tempo:3c60505fb9d622b8773b63e04a28e7c5",
+          "tempo:45d8f8bb371bd5d6bbfe511cad3d6d39",
+          "tempo:8a8617e4651b18cef4272fe0085194",
+          "tempo:62c1a7fadc2be183529e32944e86426",
+          "tempo:af4320b3a866de791bb9ac4f233c62c",
+          "tempo:563796d208be361d0639208c71dcc774",
+          "tempo:297b70877ada527fbc570f843d7ce6f",
+          "tempo:37b8e3dd0e3647e6aeab982613dc8b7f",
+          "tempo:955dba4006bc5802da14f80e9ae61069",
+          "tempo:21cc59170c373d64bd3d28a9902b9efc",
+          "tempo:695dc62ae1931750b35b03394f951daf",
+          "tempo:e9d7dcdc4731806a23d3f217bfe7b779",
+          "tempo:7ec860567335cc47796113facd298b37",
+          "tempo:379629b5be72a08d25fb7533c782e85",
+          "tempo:32d2a094455ecfa692247d2f44f124e9",
+          "tempo:e74d443cc2d94cd251b2ddec29bf6eb4",
+          "tempo:a0684285c5c18702e726eebe2ca2b4ca",
+          "tempo:b239fcfc573aea6ac3e7d8eaafad4931",
+          "tempo:f3171d41b7e8e8a9ec59fa6464f38c18"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "latency_degraded_without_errors",
+            "activation": 1.0,
+            "contribution": 0.2
+          }
+        ],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.2,
+        "supporting_evidence_refs": [
+          "tempo:319736ef263c75582f8e82b5ddf0cb78",
+          "tempo:392b195201d57b95b4b71fdac05dbe15",
+          "tempo:30bbc19e04e5ec4dde4e7b9fea63cc6f",
+          "tempo:2b63034cf3a5e2ad032da4017d9fb110",
+          "tempo:2263c781c7e62467108eee35f522f540",
+          "tempo:6433e9d16753795f95a8518ae5f3e1a4",
+          "tempo:25a48fbb67b7dae8f31592bffc658c10",
+          "tempo:9f8170939ce1274556917b8d186012c0",
+          "tempo:4fb2aebbe4ac992e4802b91c0629951d",
+          "tempo:39ea63b3fa03d4d89115ee7f1fa8c730",
+          "tempo:a5f48c30f4376aed275d669655f7aa6c",
+          "tempo:2ca55238b9d9b5bbaef973c6f31fa06b",
+          "tempo:ab4b39e7965b8b5ba0b4ba7ebaa4b271",
+          "tempo:1b8592a6dc5230615f6baec232899515",
+          "tempo:5bba1c7c6a8a80e3417f41db8c9b2486",
+          "tempo:4f266f5ab5e075ffc91ae67f9799a4ae",
+          "tempo:4e2f6fc5c10e2d38413ee3751a0a0c9b",
+          "tempo:230c3a0a157778eebe849a35c5f76f41",
+          "tempo:6fefb784b376581bac2ef14f0a0f4c8f",
+          "tempo:a5a0b25a8e8bb4d9a0ebc48ba3781642",
+          "tempo:8c25a9567cb6a498b5a1a3cab0e4e9ca",
+          "tempo:3c60505fb9d622b8773b63e04a28e7c5",
+          "tempo:45d8f8bb371bd5d6bbfe511cad3d6d39",
+          "tempo:8a8617e4651b18cef4272fe0085194",
+          "tempo:62c1a7fadc2be183529e32944e86426",
+          "tempo:af4320b3a866de791bb9ac4f233c62c",
+          "tempo:563796d208be361d0639208c71dcc774",
+          "tempo:297b70877ada527fbc570f843d7ce6f",
+          "tempo:37b8e3dd0e3647e6aeab982613dc8b7f",
+          "tempo:955dba4006bc5802da14f80e9ae61069",
+          "tempo:21cc59170c373d64bd3d28a9902b9efc",
+          "tempo:695dc62ae1931750b35b03394f951daf",
+          "tempo:e9d7dcdc4731806a23d3f217bfe7b779",
+          "tempo:7ec860567335cc47796113facd298b37",
+          "tempo:379629b5be72a08d25fb7533c782e85",
+          "tempo:32d2a094455ecfa692247d2f44f124e9",
+          "tempo:e74d443cc2d94cd251b2ddec29bf6eb4",
+          "tempo:a0684285c5c18702e726eebe2ca2b4ca",
+          "tempo:b239fcfc573aea6ac3e7d8eaafad4931",
+          "tempo:f3171d41b7e8e8a9ec59fa6464f38c18"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "memory_pressure",
+            "activation": 0.1645,
+            "contribution": 0.0576
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.0576,
+        "supporting_evidence_refs": [
+          "prometheus:memory_ratio"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "failed_deployment",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2"
+  },
+  "evidence_summary": {
+    "log_excerpts": {
+      "value": 30,
+      "detail": {
+        "lines": [
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320328636992987",
+            "ts": "2026-12-03T17:52:08.636993+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:38982 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320329659960507",
+            "ts": "2026-12-03T17:52:09.659961+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:38988 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320330678263746",
+            "ts": "2026-12-03T17:52:10.678264+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:38998 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320331698297026",
+            "ts": "2026-12-03T17:52:11.698297+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:39010 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320332666043390",
+            "ts": "2026-12-03T17:52:12.666043+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.3:38344 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320332714530606",
+            "ts": "2026-12-03T17:52:12.714530+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:39022 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320333738961995",
+            "ts": "2026-12-03T17:52:13.738962+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:39038 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320334756237284",
+            "ts": "2026-12-03T17:52:14.756237+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:39052 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320335775268471",
+            "ts": "2026-12-03T17:52:15.775268+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:39058 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796320336793232363",
+            "ts": "2026-12-03T17:52:16.793232+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.13:36280 - \"POST /checkout HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320328635249828",
+            "ts": "2026-12-03T17:52:08.635250+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36372 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320329236465050",
+            "ts": "2026-12-03T17:52:09.236465+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.3:38032 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320329658278960",
+            "ts": "2026-12-03T17:52:09.658279+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36374 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320330675992311",
+            "ts": "2026-12-03T17:52:10.675992+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36386 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320331696095437",
+            "ts": "2026-12-03T17:52:11.696095+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36398 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320332712884139",
+            "ts": "2026-12-03T17:52:12.712884+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36410 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320333737174336",
+            "ts": "2026-12-03T17:52:13.737174+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36422 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320334754966050",
+            "ts": "2026-12-03T17:52:14.754966+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36432 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320335773848717",
+            "ts": "2026-12-03T17:52:15.773849+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:36436 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796320336791753403",
+            "ts": "2026-12-03T17:52:16.791754+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.7:45872 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320329649466856",
+            "ts": "2026-12-03T17:52:09.649467+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39426 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320330671313909",
+            "ts": "2026-12-03T17:52:10.671314+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39438 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320331691528607",
+            "ts": "2026-12-03T17:52:11.691529+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39440 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320332709382510",
+            "ts": "2026-12-03T17:52:12.709382+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39446 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320333728175545",
+            "ts": "2026-12-03T17:52:13.728176+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39458 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320334751484611",
+            "ts": "2026-12-03T17:52:14.751485+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39460 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320335769779104",
+            "ts": "2026-12-03T17:52:15.769779+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:39466 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320336140619116",
+            "ts": "2026-12-03T17:52:16.140619+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.3:44254 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320336786895749",
+            "ts": "2026-12-03T17:52:16.786896+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:54472 - \"POST /charge HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:payment-8b6c6c7c-zwstf:1796320337816731694",
+            "ts": "2026-12-03T17:52:17.816732+00:00",
+            "pod": "payment-8b6c6c7c-zwstf",
+            "text": "INFO: 10.244.1.7:54478 - \"POST /charge HTTP/1.1\" 200 OK"
+          }
+        ],
+        "limits": {
+          "lead": 10,
+          "chars": 300,
+          "total": 120,
+          "per_pod": 40
+        },
+        "truncated": false
+      },
+      "evidence_refs": [
+        "log:checkout-5ddddb6955-522f5:1796320328636992987",
+        "log:checkout-5ddddb6955-522f5:1796320329659960507",
+        "log:checkout-5ddddb6955-522f5:1796320330678263746",
+        "log:checkout-5ddddb6955-522f5:1796320331698297026",
+        "log:checkout-5ddddb6955-522f5:1796320332666043390",
+        "log:checkout-5ddddb6955-522f5:1796320332714530606",
+        "log:checkout-5ddddb6955-522f5:1796320333738961995",
+        "log:checkout-5ddddb6955-522f5:1796320334756237284",
+        "log:checkout-5ddddb6955-522f5:1796320335775268471",
+        "log:checkout-5ddddb6955-522f5:1796320336793232363",
+        "log:inventory-8cb96fb9-pzqjf:1796320328635249828",
+        "log:inventory-8cb96fb9-pzqjf:1796320329236465050",
+        "log:inventory-8cb96fb9-pzqjf:1796320329658278960",
+        "log:inventory-8cb96fb9-pzqjf:1796320330675992311",
+        "log:inventory-8cb96fb9-pzqjf:1796320331696095437",
+        "log:inventory-8cb96fb9-pzqjf:1796320332712884139",
+        "log:inventory-8cb96fb9-pzqjf:1796320333737174336",
+        "log:inventory-8cb96fb9-pzqjf:1796320334754966050",
+        "log:inventory-8cb96fb9-pzqjf:1796320335773848717",
+        "log:inventory-8cb96fb9-pzqjf:1796320336791753403",
+        "log:payment-8b6c6c7c-zwstf:1796320329649466856",
+        "log:payment-8b6c6c7c-zwstf:1796320330671313909",
+        "log:payment-8b6c6c7c-zwstf:1796320331691528607",
+        "log:payment-8b6c6c7c-zwstf:1796320332709382510",
+        "log:payment-8b6c6c7c-zwstf:1796320333728175545",
+        "log:payment-8b6c6c7c-zwstf:1796320334751484611",
+        "log:payment-8b6c6c7c-zwstf:1796320335769779104",
+        "log:payment-8b6c6c7c-zwstf:1796320336140619116",
+        "log:payment-8b6c6c7c-zwstf:1796320336786895749",
+        "log:payment-8b6c6c7c-zwstf:1796320337816731694"
+      ]
+    },
+    "restart_delta": {
+      "value": 0,
+      "detail": {
+        "max": 0,
+        "min": 0
+      },
+      "evidence_refs": [
+        "k8s_resource_event:7538"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": 0.0928256433471491,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": null,
+      "detail": {
+        "baseline_errors": 0,
+        "incident_errors": 0,
+        "baseline_rate_per_s": 0.0,
+        "incident_rate_per_s": 0.0
+      },
+      "evidence_refs": []
+    },
+    "oom_killed_count": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "cpu_throttled_pct": {
+      "value": 0.020491803278688523,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": 0.78289794921875,
+      "evidence_refs": [
+        "prometheus:memory_ratio"
+      ]
+    },
+    "p99_latency_delta": {
+      "value": 2.079165393703978,
+      "detail": {
+        "p99_baseline_ms": 24.6354432,
+        "p99_incident_ms": 75.85660415999999
+      },
+      "evidence_refs": [
+        "tempo:319736ef263c75582f8e82b5ddf0cb78",
+        "tempo:392b195201d57b95b4b71fdac05dbe15",
+        "tempo:30bbc19e04e5ec4dde4e7b9fea63cc6f",
+        "tempo:2b63034cf3a5e2ad032da4017d9fb110",
+        "tempo:2263c781c7e62467108eee35f522f540",
+        "tempo:6433e9d16753795f95a8518ae5f3e1a4",
+        "tempo:25a48fbb67b7dae8f31592bffc658c10",
+        "tempo:9f8170939ce1274556917b8d186012c0",
+        "tempo:4fb2aebbe4ac992e4802b91c0629951d",
+        "tempo:39ea63b3fa03d4d89115ee7f1fa8c730",
+        "tempo:a5f48c30f4376aed275d669655f7aa6c",
+        "tempo:2ca55238b9d9b5bbaef973c6f31fa06b",
+        "tempo:ab4b39e7965b8b5ba0b4ba7ebaa4b271",
+        "tempo:1b8592a6dc5230615f6baec232899515",
+        "tempo:5bba1c7c6a8a80e3417f41db8c9b2486",
+        "tempo:4f266f5ab5e075ffc91ae67f9799a4ae",
+        "tempo:4e2f6fc5c10e2d38413ee3751a0a0c9b",
+        "tempo:230c3a0a157778eebe849a35c5f76f41",
+        "tempo:6fefb784b376581bac2ef14f0a0f4c8f",
+        "tempo:a5a0b25a8e8bb4d9a0ebc48ba3781642",
+        "tempo:8c25a9567cb6a498b5a1a3cab0e4e9ca",
+        "tempo:3c60505fb9d622b8773b63e04a28e7c5",
+        "tempo:45d8f8bb371bd5d6bbfe511cad3d6d39",
+        "tempo:8a8617e4651b18cef4272fe0085194",
+        "tempo:62c1a7fadc2be183529e32944e86426",
+        "tempo:af4320b3a866de791bb9ac4f233c62c",
+        "tempo:563796d208be361d0639208c71dcc774",
+        "tempo:297b70877ada527fbc570f843d7ce6f",
+        "tempo:37b8e3dd0e3647e6aeab982613dc8b7f",
+        "tempo:955dba4006bc5802da14f80e9ae61069",
+        "tempo:21cc59170c373d64bd3d28a9902b9efc",
+        "tempo:695dc62ae1931750b35b03394f951daf",
+        "tempo:e9d7dcdc4731806a23d3f217bfe7b779",
+        "tempo:7ec860567335cc47796113facd298b37",
+        "tempo:379629b5be72a08d25fb7533c782e85",
+        "tempo:32d2a094455ecfa692247d2f44f124e9",
+        "tempo:e74d443cc2d94cd251b2ddec29bf6eb4",
+        "tempo:a0684285c5c18702e726eebe2ca2b4ca",
+        "tempo:b239fcfc573aea6ac3e7d8eaafad4931",
+        "tempo:f3171d41b7e8e8a9ec59fa6464f38c18"
+      ]
+    },
+    "recent_deploy_diff": {
+      "value": true,
+      "detail": {
+        "changed": {
+          "images": {
+            "to": [
+              "incidentgpt/demo-service:v0-heldout-missing"
+            ],
+            "from": [
+              "incidentgpt-demo/checkout:local"
+            ]
+          }
+        },
+        "changed_at": "2026-12-03T17:57:06.882703+00:00",
+        "within_incident_window": false
+      },
+      "evidence_refs": [
+        "k8s_resource_event:7527",
+        "k8s_resource_event:7539"
+      ]
+    },
+    "downstream_error_origin": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "container_start_failures": {
+      "value": 5,
+      "detail": {
+        "reasons": [
+          "ErrImagePull",
+          "ImagePullBackOff"
+        ]
+      },
+      "evidence_refs": [
+        "k8s_resource_event:7543",
+        "k8s_resource_event:7545",
+        "k8s_resource_event:7548",
+        "k8s_resource_event:7550",
+        "k8s_resource_event:7553"
+      ]
+    },
+    "downstream_latency_share": {
+      "value": 0.5619761245280105,
+      "detail": {
+        "traces_measured": 19
+      },
+      "evidence_refs": [
+        "tempo:8c25a9567cb6a498b5a1a3cab0e4e9ca",
+        "tempo:3c60505fb9d622b8773b63e04a28e7c5",
+        "tempo:45d8f8bb371bd5d6bbfe511cad3d6d39",
+        "tempo:8a8617e4651b18cef4272fe0085194",
+        "tempo:62c1a7fadc2be183529e32944e86426",
+        "tempo:af4320b3a866de791bb9ac4f233c62c",
+        "tempo:563796d208be361d0639208c71dcc774",
+        "tempo:297b70877ada527fbc570f843d7ce6f",
+        "tempo:37b8e3dd0e3647e6aeab982613dc8b7f",
+        "tempo:955dba4006bc5802da14f80e9ae61069",
+        "tempo:21cc59170c373d64bd3d28a9902b9efc",
+        "tempo:695dc62ae1931750b35b03394f951daf",
+        "tempo:e9d7dcdc4731806a23d3f217bfe7b779",
+        "tempo:7ec860567335cc47796113facd298b37",
+        "tempo:379629b5be72a08d25fb7533c782e85",
+        "tempo:32d2a094455ecfa692247d2f44f124e9",
+        "tempo:e74d443cc2d94cd251b2ddec29bf6eb4",
+        "tempo:a0684285c5c18702e726eebe2ca2b4ca",
+        "tempo:b239fcfc573aea6ac3e7d8eaafad4931"
+      ]
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": 2.142267,
+      "detail": {
+        "first_symptom_at": "2026-12-03T17:57:08.908254+00:00",
+        "deploy_changed_at": "2026-12-03T17:57:06.765987+00:00",
+        "first_symptom_reason": "ErrImagePull"
+      },
+      "evidence_refs": [
+        "k8s_resource_event:7529",
+        "k8s_resource_event:7543"
+      ]
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "PASS",
+    "rca_correct": true,
+    "abstained": false,
+    "false_positive": false,
+    "predicted_category": "failed_deployment"
+  }
+}
