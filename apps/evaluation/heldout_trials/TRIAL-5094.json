@@ -1,0 +1,776 @@
+{
+  "trial_id": "TRIAL-5094",
+  "started_at": "2026-12-04T19:21:32.989785+00:00",
+  "completed_at": "2026-12-04T19:25:44.262590+00:00",
+  "experiment": {
+    "experiment_id": "memory-exhaustion-inventory-150MB",
+    "description": "StressChaos memory stressor of 150MB against inventory (128Mi limit)"
+  },
+  "ground_truth": {
+    "category": "memory_exhaustion",
+    "taxonomy_status": "known",
+    "acceptable_labels": [
+      "memory_exhaustion"
+    ]
+  },
+  "fault": {
+    "injected": true,
+    "namespace": "demo",
+    "service": "inventory",
+    "parameters": {
+      "size": "150MB",
+      "duration": "60s",
+      "workers": 1
+    },
+    "chaos_resource": "memory-exhaustion-inventory-150mb-142088d6",
+    "investigated_pod": null
+  },
+  "baseline": {
+    "healthy": true,
+    "pods": [
+      {
+        "pod": "inventory-8cb96fb9-pzqjf",
+        "ready": true,
+        "restart_count": 39
+      }
+    ]
+  },
+  "evidence_window": {
+    "clean": true,
+    "recent_fault_rows": 0,
+    "recent_incidents": 0,
+    "waited_seconds": 0,
+    "previous_trial_ended_at": "2026-12-04T16:18:32.966989+00:00"
+  },
+  "timing": {
+    "wall_clock_seconds": 251,
+    "expected_budget_seconds": 495,
+    "stalled": false
+  },
+  "excluded": true,
+  "excluded_reason": "the trace store (Tempo) failed during the trial: Core logged 1 failure line(s) between 19:21:36 and 19:21:36 UTC (tempo incident search failed x1). The trace-derived evidence is missing or partial, so the diagnosis was made on incomplete evidence: an apparatus failure, not an abstention",
+  "pipeline": {
+    "configuration": "full",
+    "diagnosis_mode": "ai",
+    "diagnosis_source": "ai",
+    "diagnosis_label": "AI diagnosis",
+    "fallback_reason": null,
+    "provider": "lovable-gateway",
+    "model": "google/gemini-3.8-flash",
+    "correlation_version": "1.2",
+    "abstain_threshold": 0.35,
+    "case_library": {
+      "memory": true,
+      "offered": [
+        "c5dd0e39-3c6d-49da-8c56-a8469a690e00:4060",
+        "32448c03-a711-4a92-8121-64c12c79ddff:4030",
+        "315c233d-0e90-480c-9da8-44e447880aed:3991"
+      ],
+      "unavailable": null,
+      "as_of": "2026-12-04T19:21:35.170780+00:00",
+      "available": 0
+    }
+  },
+  "incidents_opened": 2,
+  "incident_ids": [
+    "6595e9f9-3139-4b2e-ba76-3afe90b8fa18",
+    "2fa0773e-ebdd-4d21-807f-684a4fadfe41"
+  ],
+  "prediction_incident_id": "6595e9f9-3139-4b2e-ba76-3afe90b8fa18",
+  "evidence_snapshot_id": "EVT-6595e9f9-3139-4b2e-ba76-3afe90b8fa18-v1",
+  "snapshot_hash": "5fb1804a38b6904901aeb4a0d8d33146d6accd84faed8e2b5b4773b2277036e2",
+  "correlation_result": {
+    "decision": "candidate",
+    "top_score": 0.7,
+    "hypotheses": [
+      {
+        "signals": [
+          {
+            "name": "downstream_errors_dominate",
+            "activation": 1.0,
+            "contribution": 0.45
+          },
+          {
+            "name": "error_rate_spike",
+            "activation": 1.0,
+            "contribution": 0.25
+          }
+        ],
+        "category": "dependency_outage",
+        "hypothesis_score": 0.7,
+        "supporting_evidence_refs": [
+          "tempo:78339bd6bf86384d6f2189ac26171b3d",
+          "tempo:80fee4f5d7ac7aa489cdcc981c888d94",
+          "tempo:9f109a66ed3947ac38632d468e0e86c0",
+          "tempo:ddc1ea5ffa12cf4bc93a56febb2eea9c",
+          "tempo:f9c7703d8ebb04efeea0ce7aae73f662",
+          "tempo:b3e798393f557e78774cc8c768934cd6",
+          "tempo:b3d9a3d5bcc97ae019459e3b219c6908",
+          "tempo:7fd47adb088acd309ff774035d7d29ee",
+          "tempo:bd2ca83df12c00eff9a920f5d9578da7",
+          "tempo:9da5d24c3630cd8287b385e358784e73",
+          "tempo:6212b1b69f2e071a8acebb5fd583ae8e",
+          "tempo:96902c3f57fc2a34539c5f2e9ffba6d2",
+          "tempo:9cfd11adc1694625be7b9d770e33601",
+          "tempo:2d8e066975816de3d213264d998cd85e",
+          "tempo:7939e28c5fc6508c21f97ad7757ad5dd",
+          "tempo:1dcbca0970341ad9a1416c94cafa85b",
+          "loki:demo"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "oom_killed",
+            "activation": 1.0,
+            "contribution": 0.45
+          },
+          {
+            "name": "restart_spike",
+            "activation": 1.0,
+            "contribution": 0.2
+          }
+        ],
+        "category": "memory_exhaustion",
+        "hypothesis_score": 0.65,
+        "supporting_evidence_refs": [
+          "k8s_resource_event:8417",
+          "k8s_resource_event:8420",
+          "k8s_resource_event:8316",
+          "k8s_resource_event:8382"
+        ]
+      },
+      {
+        "signals": [
+          {
+            "name": "cpu_throttling",
+            "activation": 0.0287,
+            "contribution": 0.0143
+          }
+        ],
+        "category": "cpu_throttling",
+        "hypothesis_score": 0.0143,
+        "supporting_evidence_refs": [
+          "prometheus:cpu_throttled_pct"
+        ]
+      },
+      {
+        "signals": [],
+        "category": "network_latency",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      },
+      {
+        "signals": [],
+        "category": "failed_deployment",
+        "hypothesis_score": 0.0,
+        "supporting_evidence_refs": []
+      }
+    ],
+    "top_category": "dependency_outage",
+    "abstain_threshold": 0.35,
+    "correlation_version": "1.2"
+  },
+  "evidence_summary": {
+    "log_excerpts": {
+      "value": 59,
+      "detail": {
+        "lines": [
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796411686355861963",
+            "ts": "2026-12-04T19:14:46.355862+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 8s."
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796411694358853166",
+            "ts": "2026-12-04T19:14:54.358853+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 16s."
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796411949735098795",
+            "ts": "2026-12-04T19:19:09.735099+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 1s."
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796411950736546689",
+            "ts": "2026-12-04T19:19:10.736547+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 2s."
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796411952737746865",
+            "ts": "2026-12-04T19:19:12.737747+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 4s."
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796411956738921603",
+            "ts": "2026-12-04T19:19:16.738922+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 8s."
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094587970942",
+            "ts": "2026-12-04T19:21:34.587971+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:59038 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094604586487",
+            "ts": "2026-12-04T19:21:34.604587+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094604643987",
+            "ts": "2026-12-04T19:21:34.604644+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094604843798",
+            "ts": "2026-12-04T19:21:34.604844+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094604877232",
+            "ts": "2026-12-04T19:21:34.604877+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605511291",
+            "ts": "2026-12-04T19:21:34.605511+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605527973",
+            "ts": "2026-12-04T19:21:34.605528+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "response = await self._transport.handle_async_request("
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605536479",
+            "ts": "2026-12-04T19:21:34.605536+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605562349",
+            "ts": "2026-12-04T19:21:34.605562+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "File \"/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py\", line 376, in handle_async_request"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605571165",
+            "ts": "2026-12-04T19:21:34.605571+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "with map_httpcore_exceptions():"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605579772",
+            "ts": "2026-12-04T19:21:34.605580+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "^^^^^^^^^^^^^^^^^^^^^^^^^"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605588518",
+            "ts": "2026-12-04T19:21:34.605588+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "File \"/usr/local/lib/python3.12/contextlib.py\", line 158, in __exit__"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605597916",
+            "ts": "2026-12-04T19:21:34.605598+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "self.gen.throw(value)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605608507",
+            "ts": "2026-12-04T19:21:34.605608+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "File \"/usr/local/lib/python3.12/site-packages/httpx/_transports/default.py\", line 89, in map_httpcore_exceptions"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605617544",
+            "ts": "2026-12-04T19:21:34.605618+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise mapped_exc(message) from exc"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412094605625840",
+            "ts": "2026-12-04T19:21:34.605626+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "httpx.ConnectError: All connection attempts failed"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412095632412507",
+            "ts": "2026-12-04T19:21:35.632412+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:59044 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412095636092921",
+            "ts": "2026-12-04T19:21:35.636093+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412095636163375",
+            "ts": "2026-12-04T19:21:35.636163+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412095636551766",
+            "ts": "2026-12-04T19:21:35.636552+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412095636565302",
+            "ts": "2026-12-04T19:21:35.636565+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412095637156480",
+            "ts": "2026-12-04T19:21:35.637156+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412096665234000",
+            "ts": "2026-12-04T19:21:36.665234+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:59054 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412096681709247",
+            "ts": "2026-12-04T19:21:36.681709+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412096681772257",
+            "ts": "2026-12-04T19:21:36.681772+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412096682023666",
+            "ts": "2026-12-04T19:21:36.682024+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412096682037292",
+            "ts": "2026-12-04T19:21:36.682037+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412096682589766",
+            "ts": "2026-12-04T19:21:36.682590+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "raise exception.with_traceback(exception.__traceback__)"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412097702307606",
+            "ts": "2026-12-04T19:21:37.702308+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:59066 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412097704809556",
+            "ts": "2026-12-04T19:21:37.704809+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "ERROR: Exception in ASGI application"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412097704841527",
+            "ts": "2026-12-04T19:21:37.704841+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412097705044394",
+            "ts": "2026-12-04T19:21:37.705045+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "The above exception was the direct cause of the following exception:"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412097705054995",
+            "ts": "2026-12-04T19:21:37.705055+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "Traceback (most recent call last):"
+          },
+          {
+            "id": "log:checkout-5ddddb6955-522f5:1796412098735780770",
+            "ts": "2026-12-04T19:21:38.735781+00:00",
+            "pod": "checkout-5ddddb6955-522f5",
+            "text": "INFO: 10.244.1.14:59080 - \"POST /checkout HTTP/1.1\" 500 Internal Server Error"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411678594233450",
+            "ts": "2026-12-04T19:14:38.594233+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 1s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411679596518572",
+            "ts": "2026-12-04T19:14:39.596519+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 2s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411681598559762",
+            "ts": "2026-12-04T19:14:41.598560+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 4s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411685597096582",
+            "ts": "2026-12-04T19:14:45.597097+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 8s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411693598565174",
+            "ts": "2026-12-04T19:14:53.598565+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 16s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411949651095786",
+            "ts": "2026-12-04T19:19:09.651096+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 1s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411950652578326",
+            "ts": "2026-12-04T19:19:10.652578+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 2s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411952653377270",
+            "ts": "2026-12-04T19:19:12.653377+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 4s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796411956654379752",
+            "ts": "2026-12-04T19:19:16.654380+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "Transient error StatusCode.UNAVAILABLE encountered while exporting traces to tempo.monitoring.svc.cluster.local:4317, retrying in 8s."
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412085070367178",
+            "ts": "2026-12-04T19:21:25.070367+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33474 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412086167802196",
+            "ts": "2026-12-04T19:21:26.167802+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33484 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412087202073781",
+            "ts": "2026-12-04T19:21:27.202074+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33488 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412088283663536",
+            "ts": "2026-12-04T19:21:28.283664+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33496 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412088539668527",
+            "ts": "2026-12-04T19:21:28.539669+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.18:39602 - \"GET /metrics HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412089321541222",
+            "ts": "2026-12-04T19:21:29.321541+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33500 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412090410366933",
+            "ts": "2026-12-04T19:21:30.410367+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33510 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412091436654624",
+            "ts": "2026-12-04T19:21:31.436655+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33520 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412092467853041",
+            "ts": "2026-12-04T19:21:32.467853+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33528 - \"POST /reserve HTTP/1.1\" 200 OK"
+          },
+          {
+            "id": "log:inventory-8cb96fb9-pzqjf:1796412093523389492",
+            "ts": "2026-12-04T19:21:33.523389+00:00",
+            "pod": "inventory-8cb96fb9-pzqjf",
+            "text": "INFO: 10.244.1.6:33544 - \"POST /reserve HTTP/1.1\" 200 OK"
+          }
+        ],
+        "limits": {
+          "lead": 10,
+          "chars": 300,
+          "total": 120,
+          "per_pod": 40
+        },
+        "truncated": true
+      },
+      "evidence_refs": [
+        "log:checkout-5ddddb6955-522f5:1796411686355861963",
+        "log:checkout-5ddddb6955-522f5:1796411694358853166",
+        "log:checkout-5ddddb6955-522f5:1796411949735098795",
+        "log:checkout-5ddddb6955-522f5:1796411950736546689",
+        "log:checkout-5ddddb6955-522f5:1796411952737746865",
+        "log:checkout-5ddddb6955-522f5:1796411956738921603",
+        "log:checkout-5ddddb6955-522f5:1796412094587970942",
+        "log:checkout-5ddddb6955-522f5:1796412094604586487",
+        "log:checkout-5ddddb6955-522f5:1796412094604643987",
+        "log:checkout-5ddddb6955-522f5:1796412094604843798",
+        "log:checkout-5ddddb6955-522f5:1796412094604877232",
+        "log:checkout-5ddddb6955-522f5:1796412094605511291",
+        "log:checkout-5ddddb6955-522f5:1796412094605527973",
+        "log:checkout-5ddddb6955-522f5:1796412094605536479",
+        "log:checkout-5ddddb6955-522f5:1796412094605562349",
+        "log:checkout-5ddddb6955-522f5:1796412094605571165",
+        "log:checkout-5ddddb6955-522f5:1796412094605579772",
+        "log:checkout-5ddddb6955-522f5:1796412094605588518",
+        "log:checkout-5ddddb6955-522f5:1796412094605597916",
+        "log:checkout-5ddddb6955-522f5:1796412094605608507",
+        "log:checkout-5ddddb6955-522f5:1796412094605617544",
+        "log:checkout-5ddddb6955-522f5:1796412094605625840",
+        "log:checkout-5ddddb6955-522f5:1796412095632412507",
+        "log:checkout-5ddddb6955-522f5:1796412095636092921",
+        "log:checkout-5ddddb6955-522f5:1796412095636163375",
+        "log:checkout-5ddddb6955-522f5:1796412095636551766",
+        "log:checkout-5ddddb6955-522f5:1796412095636565302",
+        "log:checkout-5ddddb6955-522f5:1796412095637156480",
+        "log:checkout-5ddddb6955-522f5:1796412096665234000",
+        "log:checkout-5ddddb6955-522f5:1796412096681709247",
+        "log:checkout-5ddddb6955-522f5:1796412096681772257",
+        "log:checkout-5ddddb6955-522f5:1796412096682023666",
+        "log:checkout-5ddddb6955-522f5:1796412096682037292",
+        "log:checkout-5ddddb6955-522f5:1796412096682589766",
+        "log:checkout-5ddddb6955-522f5:1796412097702307606",
+        "log:checkout-5ddddb6955-522f5:1796412097704809556",
+        "log:checkout-5ddddb6955-522f5:1796412097704841527",
+        "log:checkout-5ddddb6955-522f5:1796412097705044394",
+        "log:checkout-5ddddb6955-522f5:1796412097705054995",
+        "log:checkout-5ddddb6955-522f5:1796412098735780770",
+        "log:inventory-8cb96fb9-pzqjf:1796411678594233450",
+        "log:inventory-8cb96fb9-pzqjf:1796411679596518572",
+        "log:inventory-8cb96fb9-pzqjf:1796411681598559762",
+        "log:inventory-8cb96fb9-pzqjf:1796411685597096582",
+        "log:inventory-8cb96fb9-pzqjf:1796411693598565174",
+        "log:inventory-8cb96fb9-pzqjf:1796411949651095786",
+        "log:inventory-8cb96fb9-pzqjf:1796411950652578326",
+        "log:inventory-8cb96fb9-pzqjf:1796411952653377270",
+        "log:inventory-8cb96fb9-pzqjf:1796411956654379752",
+        "log:inventory-8cb96fb9-pzqjf:1796412085070367178",
+        "log:inventory-8cb96fb9-pzqjf:1796412086167802196",
+        "log:inventory-8cb96fb9-pzqjf:1796412087202073781",
+        "log:inventory-8cb96fb9-pzqjf:1796412088283663536",
+        "log:inventory-8cb96fb9-pzqjf:1796412088539668527",
+        "log:inventory-8cb96fb9-pzqjf:1796412089321541222",
+        "log:inventory-8cb96fb9-pzqjf:1796412090410366933",
+        "log:inventory-8cb96fb9-pzqjf:1796412091436654624",
+        "log:inventory-8cb96fb9-pzqjf:1796412092467853041",
+        "log:inventory-8cb96fb9-pzqjf:1796412093523389492"
+      ]
+    },
+    "restart_delta": {
+      "value": 5,
+      "detail": {
+        "max": 43,
+        "min": 38
+      },
+      "evidence_refs": [
+        "k8s_resource_event:8316",
+        "k8s_resource_event:8382"
+      ]
+    },
+    "cpu_usage_ratio": {
+      "value": 0.16304904999999997,
+      "evidence_refs": [
+        "prometheus:cpu_usage_ratio"
+      ]
+    },
+    "error_rate_delta": {
+      "value": 6.172893120449516,
+      "detail": {
+        "baseline_errors": 24,
+        "incident_errors": 18,
+        "baseline_rate_per_s": 0.04,
+        "incident_rate_per_s": 0.28691572481798067
+      },
+      "evidence_refs": [
+        "loki:demo"
+      ]
+    },
+    "oom_killed_count": {
+      "value": 2,
+      "evidence_refs": [
+        "k8s_resource_event:8417",
+        "k8s_resource_event:8420"
+      ]
+    },
+    "cpu_throttled_pct": {
+      "value": 0.511463267833768,
+      "evidence_refs": [
+        "prometheus:cpu_throttled_pct"
+      ]
+    },
+    "memory_peak_ratio": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "p99_latency_delta": {
+      "value": 0.25027554088155446,
+      "detail": {
+        "p99_baseline_ms": 71.92950783999999,
+        "p99_incident_ms": 89.93170432
+      },
+      "evidence_refs": [
+        "tempo:2e083b1ae4f4ed8a4522b0c64d1ffa0d",
+        "tempo:4217de18c3192614ec9e8b2ac63e9e9e",
+        "tempo:3e1e7eb421c6c742793b20bc84c8176",
+        "tempo:2090e6b2328e23c85c37c57ea9b71ede",
+        "tempo:2f0af7acf91cb3b8a2d6db885770d78d",
+        "tempo:a914d05912003592a4ca121b20236b2",
+        "tempo:238c6dbc89acbd23a774651e7a9be6e",
+        "tempo:14466128c602c94c299a64a9a4fe0a2a",
+        "tempo:2fc1ff51558a5c8fb39c39065d741663",
+        "tempo:2a462426a93658a595769cab5dd56985",
+        "tempo:2d4840f499aba33a3f2763535ffabb0f",
+        "tempo:5e5f9f98f250c467c7b16500bee2b55",
+        "tempo:382c895de43f0890b78c7b6ca3cc211f",
+        "tempo:ef8ba91dfec4402cba34e7cdf148724",
+        "tempo:20ca407d8de368c8bd73244f0435e281",
+        "tempo:1fa6795ba8e7cbdb4396ab54c5fcc4ae",
+        "tempo:2a5281cc4fb9438dc38f9f816bc6be30",
+        "tempo:2c09b32105f889d3185e35a3c86bca26",
+        "tempo:34177ffcdba05fac39b9994d349aaa90",
+        "tempo:1ecfd06e08db29d2c9f9877b4765b3ad",
+        "tempo:968eb2cc3784ee0855d84549e2624d6d",
+        "tempo:37f5489a2b2b641772651fffcecc9c63",
+        "tempo:708f9baa474f6a31c1c264d3d8820912",
+        "tempo:56e1107ebebc31a3ad1429a7e6fa4696",
+        "tempo:78339bd6bf86384d6f2189ac26171b3d",
+        "tempo:80fee4f5d7ac7aa489cdcc981c888d94",
+        "tempo:9f109a66ed3947ac38632d468e0e86c0",
+        "tempo:ddc1ea5ffa12cf4bc93a56febb2eea9c",
+        "tempo:f9c7703d8ebb04efeea0ce7aae73f662",
+        "tempo:b3e798393f557e78774cc8c768934cd6",
+        "tempo:b3d9a3d5bcc97ae019459e3b219c6908",
+        "tempo:7fd47adb088acd309ff774035d7d29ee",
+        "tempo:bd2ca83df12c00eff9a920f5d9578da7",
+        "tempo:9da5d24c3630cd8287b385e358784e73",
+        "tempo:6212b1b69f2e071a8acebb5fd583ae8e",
+        "tempo:96902c3f57fc2a34539c5f2e9ffba6d2",
+        "tempo:9cfd11adc1694625be7b9d770e33601",
+        "tempo:2d8e066975816de3d213264d998cd85e",
+        "tempo:7939e28c5fc6508c21f97ad7757ad5dd",
+        "tempo:1dcbca0970341ad9a1416c94cafa85b"
+      ]
+    },
+    "recent_deploy_diff": {
+      "value": false,
+      "evidence_refs": []
+    },
+    "downstream_error_origin": {
+      "value": 1.0,
+      "detail": {
+        "erroring_traces": 16,
+        "downstream_origin": 16
+      },
+      "evidence_refs": [
+        "tempo:78339bd6bf86384d6f2189ac26171b3d",
+        "tempo:80fee4f5d7ac7aa489cdcc981c888d94",
+        "tempo:9f109a66ed3947ac38632d468e0e86c0",
+        "tempo:ddc1ea5ffa12cf4bc93a56febb2eea9c",
+        "tempo:f9c7703d8ebb04efeea0ce7aae73f662",
+        "tempo:b3e798393f557e78774cc8c768934cd6",
+        "tempo:b3d9a3d5bcc97ae019459e3b219c6908",
+        "tempo:7fd47adb088acd309ff774035d7d29ee",
+        "tempo:bd2ca83df12c00eff9a920f5d9578da7",
+        "tempo:9da5d24c3630cd8287b385e358784e73",
+        "tempo:6212b1b69f2e071a8acebb5fd583ae8e",
+        "tempo:96902c3f57fc2a34539c5f2e9ffba6d2",
+        "tempo:9cfd11adc1694625be7b9d770e33601",
+        "tempo:2d8e066975816de3d213264d998cd85e",
+        "tempo:7939e28c5fc6508c21f97ad7757ad5dd",
+        "tempo:1dcbca0970341ad9a1416c94cafa85b"
+      ]
+    },
+    "container_start_failures": {
+      "value": 0,
+      "evidence_refs": []
+    },
+    "downstream_latency_share": {
+      "value": 0.4288787452045897,
+      "detail": {
+        "traces_measured": 20
+      },
+      "evidence_refs": [
+        "tempo:968eb2cc3784ee0855d84549e2624d6d",
+        "tempo:37f5489a2b2b641772651fffcecc9c63",
+        "tempo:708f9baa474f6a31c1c264d3d8820912",
+        "tempo:56e1107ebebc31a3ad1429a7e6fa4696",
+        "tempo:78339bd6bf86384d6f2189ac26171b3d",
+        "tempo:80fee4f5d7ac7aa489cdcc981c888d94",
+        "tempo:9f109a66ed3947ac38632d468e0e86c0",
+        "tempo:ddc1ea5ffa12cf4bc93a56febb2eea9c",
+        "tempo:f9c7703d8ebb04efeea0ce7aae73f662",
+        "tempo:b3e798393f557e78774cc8c768934cd6",
+        "tempo:b3d9a3d5bcc97ae019459e3b219c6908",
+        "tempo:7fd47adb088acd309ff774035d7d29ee",
+        "tempo:bd2ca83df12c00eff9a920f5d9578da7",
+        "tempo:9da5d24c3630cd8287b385e358784e73",
+        "tempo:6212b1b69f2e071a8acebb5fd583ae8e",
+        "tempo:96902c3f57fc2a34539c5f2e9ffba6d2",
+        "tempo:9cfd11adc1694625be7b9d770e33601",
+        "tempo:2d8e066975816de3d213264d998cd85e",
+        "tempo:7939e28c5fc6508c21f97ad7757ad5dd",
+        "tempo:1dcbca0970341ad9a1416c94cafa85b"
+      ]
+    },
+    "deploy_symptom_lag_seconds": {
+      "value": null,
+      "evidence_refs": []
+    },
+    "dependency_error_correlation": {
+      "value": false,
+      "evidence_refs": []
+    }
+  },
+  "scoring": {
+    "outcome": "PASS",
+    "rca_correct": true,
+    "abstained": false,
+    "false_positive": false,
+    "predicted_category": "memory_exhaustion"
+  }
+}
