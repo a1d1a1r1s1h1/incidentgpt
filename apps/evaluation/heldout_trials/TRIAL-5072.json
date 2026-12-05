@@ -45,8 +45,8 @@
     "expected_budget_seconds": 495,
     "stalled": false
   },
-  "excluded": false,
-  "excluded_reason": null,
+  "excluded": true,
+  "excluded_reason": "the AI diagnosis timed out during the trial (fallback_reason timeout), so the trial ran as rules_only with no model and no case library instead of under the frozen configuration (full, google/gemini-3.8-flash): an apparatus failure, not a result. The evidence is complete and the rules-only outcome (PASS, failed_deployment) is kept in this record, not counted. Marked excluded on the owner's instruction on 2026-12-05",
   "pipeline": {
     "configuration": "rules_only",
     "diagnosis_mode": "ai",
